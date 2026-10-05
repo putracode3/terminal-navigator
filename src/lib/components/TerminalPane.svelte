@@ -5,6 +5,7 @@
 	import { Terminal } from "@xterm/xterm";
 	import { FitAddon } from "@xterm/addon-fit";
 	import { fitTerminal } from "$lib/terminal-fit";
+	import { preserveSoftWrapOnErase } from "$lib/terminal-wrap";
 	import { WebLinksAddon } from "@xterm/addon-web-links";
 	import "@xterm/xterm/css/xterm.css";
 	import { openUrl } from "@tauri-apps/plugin-opener";
@@ -139,6 +140,13 @@
 					settingsStore.windowTransparency,
 				),
 			});
+			// Before any PTY output is written: zsh's line editor erases each
+			// wrapped row of a long command, and stock xterm.js drops the row's
+			// wrap flag on that erase, so the command copied as two lines
+			// (debugger session 2026-10-05 — see terminal-wrap.ts).
+			if (!preserveSoftWrapOnErase(newTerm)) {
+				console.warn("preserveSoftWrapOnErase: xterm internals not found; copy may split wrapped lines");
+			}
 			const newFitAddon = new FitAddon();
 			newTerm.loadAddon(newFitAddon);
 			newTerm.loadAddon(new WebLinksAddon(openTerminalLink));

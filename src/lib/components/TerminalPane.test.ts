@@ -99,6 +99,11 @@ vi.mock("$lib/api", () => ({
 	attachTerminal: (...args: unknown[]) => attachTerminalMock(...args),
 }));
 
+const preserveSoftWrapOnEraseMock = vi.fn().mockReturnValue(true);
+vi.mock("$lib/terminal-wrap", () => ({
+	preserveSoftWrapOnErase: (...args: unknown[]) => preserveSoftWrapOnEraseMock(...args),
+}));
+
 import TerminalPane from "./TerminalPane.svelte";
 import { Terminal } from "@xterm/xterm";
 import { settingsStore } from "$lib/stores/settings.svelte";
@@ -184,6 +189,12 @@ describe("TerminalPane — initial fit timing (see the code comment above the fi
 	it("loads the fit and web-links addons, never @xterm/addon-webgl (ADR-0006 revisit: WebGL creates a healthy context but never actually paints — debugger session 2026-07-21, see docs/qa/test-plan.md §5.1)", () => {
 		render(TerminalPane, { sessionId: "s1", onFocus: vi.fn(), onExit: vi.fn() });
 		expect(termInstance.loadAddon).toHaveBeenCalledTimes(2);
+	});
+
+	it("regression: installs the soft-wrap-on-erase fix on the new terminal, so a long zsh command copies as one line (debugger session 2026-10-05, see terminal-wrap.ts)", () => {
+		preserveSoftWrapOnEraseMock.mockClear();
+		render(TerminalPane, { sessionId: "s1", onFocus: vi.fn(), onExit: vi.fn() });
+		expect(preserveSoftWrapOnEraseMock).toHaveBeenCalledExactlyOnceWith(termInstance);
 	});
 
 	it("does NOT call fit() synchronously on mount", () => {
