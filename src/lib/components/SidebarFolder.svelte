@@ -3,6 +3,7 @@
 	import type { FolderDto, ProjectDto, MoveDestinationDto } from "$lib/api";
 	import type { SidebarDragKind } from "$lib/stores/app.svelte";
 	import { computeSidebarDropBand, type SidebarDropBand } from "$lib/sidebar-drop-zones";
+	import Menu, { type MenuItemDef } from "./Menu.svelte";
 
 	// components.md — "Sidebar Folder" (FR-11, v1.8): a flat, drag-and-drop
 	// managed category of projects. Distinct from — and composes with —
@@ -20,6 +21,7 @@
 		onDragStart,
 		onDragEnd,
 		onRename,
+		onAddProject,
 		memberRow,
 	}: {
 		folder: FolderDto;
@@ -57,6 +59,11 @@
 		 *  previous name" edge case is therefore satisfied before this prop
 		 *  is even called, not by whatever it does with the value. */
 		onRename: (name: string) => void;
+		/** FR-11 (design v3.7, "Add project here"): opens the Add Project form
+		 *  with this folder fixed as the destination. The folder itself never
+		 *  creates the project — the form does, appending it here and
+		 *  force-expanding the folder. */
+		onAddProject: () => void;
 		/** Renders exactly one member row. Kept as a snippet rather than a
 		 *  fixed set of forwarded props so this component never needs to
 		 *  know or duplicate `Sidebar Project List Item`'s own (already
@@ -81,6 +88,21 @@
 	let renameInputEl: HTMLInputElement | undefined = $state();
 	let dragging = $state(false);
 	let dropBand = $state<SidebarDropBand | null>(null);
+	// v3.7: the folder's Menu (right-click context + anchored ⋮), identical
+	// items either way — Menu's own parity rule, which is what keeps every
+	// folder action keyboard-reachable.
+	let menuOpen = $state(false);
+	let menuAnchor = $state<{ x: number; y: number } | null>(null);
+	/** JS-tracked rather than pure CSS `:hover`, same reason and same fix as
+	 *  `Sidebar Project List Item`: some webviews (WebKitGTK on Linux) leave
+	 *  `:hover` stuck on the right-clicked row after its native contextmenu
+	 *  handling, even once the popup closes. */
+	let hovering = $state(false);
+
+	const menuItems: MenuItemDef[] = $derived([
+		{ label: "Add project here", onSelect: onAddProject },
+		{ label: "Rename", onSelect: startRename },
+	]);
 
 	const validDropBand = $derived<SidebarDropBand | null>(
 		sidebarDragId && sidebarDragId !== folder.id && !(dropBand === "merge" && sidebarDragKind === "folder")
@@ -112,21 +134,46 @@
 		renaming = true;
 	}
 
-	/** components.md v2.4: rename is a right-click (context-menu) gesture, not
-	 *  a left-click one. Left-click on the name now falls through to the
-	 *  header's expand/collapse, matching every other click on the row — the
-	 *  previous "left-click the name = edit it" made the folder's most common
-	 *  action (expand/collapse) unreachable on the widest part of the row and
-	 *  surprised the user into rename mode. `preventDefault` suppresses the
-	 *  webview's native context menu, same as `Sidebar Project List Item`'s
-	 *  own right-click handler. */
+	/** components.md v3.7: right-click now opens the folder's **context** Menu
+	 *  rather than renaming directly. v2.4's "a one-item menu is ceremony" was
+	 *  true only while rename was the folder's sole menu-worthy action; with a
+	 *  second action the Menu component's anchored/context parity rule can no
+	 *  longer be satisfied by a header with no anchored trigger. `preventDefault`
+	 *  suppresses the webview's native context menu, same as `Sidebar Project
+	 *  List Item`'s own right-click handler. */
 	function handleHeaderContextMenu(e: MouseEvent) {
 		// Already renaming: leave the webview's native context menu alone so
 		// the text field keeps its cut/copy/paste menu.
 		if (renaming) return;
 		e.preventDefault();
 		e.stopPropagation();
-		startRename();
+		// Focus the header *before* the menu opens, so Menu's "return focus to
+		// whatever was focused before" rule lands here rather than on <body>
+		// (components.md, Sidebar Folder Accessibility). The tabindex="-1" that
+		// makes this possible is programmatic-only — the header never joins the
+		// Tab order; its own toggle button and ⋮ do that.
+		(e.currentTarget as HTMLElement).focus();
+		menuAnchor = { x: e.clientX, y: e.clientY };
+		menuOpen = true;
+	}
+
+	/** The anchored ⋮ variant — the price of the second action, and the reason
+	 *  the context variant above is not a mouse-only path. Focus is set here
+	 *  explicitly (not left to the webview's mousedown default) so Escape
+	 *  returns here on every platform, including the WebKit builds that don't
+	 *  focus a button on click. */
+	function openAnchoredMenu(e: MouseEvent) {
+		e.stopPropagation();
+		(e.currentTarget as HTMLElement).focus();
+		menuAnchor = null;
+		menuOpen = !menuOpen;
+	}
+
+	function handleMenuClose() {
+		// `menuAnchor` is only set for the context variant — force hover off
+		// just for that one, since that's the one that leaves it stuck.
+		if (menuAnchor) hovering = false;
+		menuOpen = false;
 	}
 
 	/** Keyboard equivalent for rename, preserving components.md's Accessibility
@@ -194,15 +241,20 @@
 <div class="folder">
 	<!-- svelte-ignore a11y_click_events_have_key_events -- the click here (expand/collapse) is a mouse-only convenience redundant with the chevron button below, which is independently focusable and keyboard-activatable (Enter/Space) via native <button> semantics — components.md's accessibility note requires the toggle to have its own focusable control, not that every element performing it also be one. -->
 	<!-- svelte-ignore a11y_no_static_element_interactions -- same reasoning, plus this element is also a drag source/drop target (FR-11): drag has no keyboard equivalent anywhere in this app (documented gap, components.md Sidebar Folder Accessibility). -->
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex -- tabindex="-1" is never in the Tab order; it exists only so the right-click Menu's Escape can return focus to this header instead of <body> (components.md, Sidebar Folder Accessibility) -->
 	<div
 		class="header"
 		class:dragging
+		class:hovering
 		class:drop-before={validDropBand === "before"}
 		class:drop-merge={validDropBand === "merge"}
 		class:drop-after={validDropBand === "after"}
+		tabindex="-1"
 		draggable={!renaming}
 		onclick={toggleExpanded}
 		oncontextmenu={handleHeaderContextMenu}
+		onmouseenter={() => (hovering = true)}
+		onmouseleave={() => (hovering = false)}
 		ondragstart={handleHeaderDragStart}
 		ondragend={handleHeaderDragEnd}
 		ondragover={handleHeaderDragOver}
@@ -231,7 +283,7 @@
 				onblur={commitRename}
 			/>
 		{:else}
-			<button class="name" title="Right-click to rename" onkeydown={handleNameKeydown}>
+			<button class="name" title="Right-click for folder actions" onkeydown={handleNameKeydown}>
 				{folder.name}
 			</button>
 		{/if}
@@ -241,6 +293,19 @@
 		>
 			({folder.members.length})
 		</span>
+		<!-- v3.7: the anchored Menu trigger — ordered after the count so the
+		     count stays adjacent to the name it counts. Reveal-on-hover/focus
+		     matches Sidebar Project List Item's own trailing controls. -->
+		<div class="menu-wrap">
+			<button
+				type="button"
+				class="menu-btn"
+				aria-label={`More actions for ${folder.name}`}
+				aria-expanded={menuOpen}
+				onclick={openAnchoredMenu}
+			>⋮</button>
+			<Menu open={menuOpen} items={menuItems} anchorPosition={menuAnchor} onClose={handleMenuClose} />
+		</div>
 	</div>
 	{#if expanded}
 		<div class="members">
@@ -362,6 +427,37 @@
 		flex-shrink: 0;
 		font-size: var(--text-xs);
 		color: var(--color-text-muted);
+	}
+
+	.menu-wrap {
+		position: relative;
+	}
+
+	.menu-btn {
+		background: transparent;
+		border: none;
+		color: var(--color-text-muted);
+		cursor: pointer;
+		padding: var(--space-1);
+		border-radius: var(--radius-sm);
+		font-size: var(--text-xs);
+		line-height: 1;
+		visibility: hidden;
+	}
+
+	.header.hovering .menu-btn,
+	.header:focus-within .menu-btn {
+		visibility: visible;
+	}
+
+	.menu-btn:hover {
+		background: var(--color-surface);
+		color: var(--color-text);
+	}
+
+	.menu-btn:focus-visible {
+		outline: 2px solid var(--color-focus);
+		outline-offset: -2px;
 	}
 
 	.members {

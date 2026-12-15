@@ -935,3 +935,137 @@ describe("terminalStore — moveFocus across a 2x2 grid (perpendicular-axis alig
 		expect(focusedAfter(tabId, idB, "down")).toBe(idD);
 	});
 });
+
+// FR-19 (ADR-0015): snapshot()/restore() round-trip the workspace layout.
+describe("terminalStore — FR-19 session snapshot/restore", () => {
+	function twoPaneTab() {
+		const tab = terminalStore.openTab("proj-1", "demo", "/a");
+		const first = (tab.root as { sessionId: string }).sessionId;
+		terminalStore.splitPane(tab.id, first, "row", "/b");
+		return tab.id;
+	}
+
+	it("snapshot() carries layout only — tree, sizes, focus index, cwd, project — plus runtime ids for live-cwd lookup", () => {
+		const tabId = twoPaneTab();
+		const snap = terminalStore.snapshot();
+
+		expect(snap.version).toBe(1);
+		expect(snap.activeTabId).toBe(tabId);
+		expect(snap.tabs).toHaveLength(1);
+		const tab = snap.tabs[0];
+		expect(tab).toMatchObject({ projectId: "proj-1", projectName: "demo", focusedLeaf: 1 });
+		expect(tab.root).toMatchObject({ type: "split", direction: "row" });
+		const root = tab.root as Extract<typeof tab.root, { type: "split" }>;
+		expect(root.children.map((c) => (c as { cwd: string }).cwd)).toEqual(["/a", "/b"]);
+		expect(root.children.every((c) => typeof (c as { sessionId?: string }).sessionId === "string")).toBe(true);
+		// status / restored are runtime-only and must not leak into the snapshot
+		expect(JSON.stringify(snap)).not.toMatch(/status|restored|errorMessage/);
+	});
+
+	it("restore() rebuilds the same tree with fresh ids, marks every leaf restored, and returns each leaf to spawn", () => {
+		twoPaneTab();
+		const saved = JSON.parse(JSON.stringify(terminalStore.snapshot()));
+		const oldIds = terminalStore.tabs.flatMap((t) => leafIds(t.root));
+		terminalStore.tabs = [];
+		terminalStore.activeTabId = null;
+
+		const spawns = terminalStore.restore(saved);
+
+		expect(spawns.map((s) => s.cwd)).toEqual(["/a", "/b"]);
+		const restoredTab = terminalStore.tabs[0];
+		expect(restoredTab.projectId).toBe("proj-1");
+		expect(paneCount(restoredTab.root)).toBe(2);
+		const newIds = leafIds(restoredTab.root);
+		expect(newIds.some((id) => oldIds.includes(id))).toBe(false); // session ids are runtime-only
+		expect(spawns.map((s) => s.sessionId)).toEqual(newIds);
+		const leaves = restoredTab.root.type === "split" ? restoredTab.root.children : [];
+		expect(leaves.every((l) => l.type === "leaf" && l.restored === true && l.status === "running")).toBe(true);
+		expect(restoredTab.focusedPaneId).toBe(newIds[1]); // focusedLeaf: 1 survived the round-trip
+		expect(terminalStore.activeTabId).toBe(restoredTab.id);
+	});
+
+	it("restore() keeps split proportions, picks the saved active tab, and recomputes per-project session ordinals", () => {
+		const layout = {
+			version: 1,
+			activeTabId: "t2",
+			tabs: [
+				{ id: "t1", projectId: "p", projectName: "p", focusedLeaf: 0, root: { type: "leaf" as const, cwd: "/x" } },
+				{
+					id: "t2",
+					projectId: "p",
+					projectName: "p",
+					focusedLeaf: 0,
+					root: {
+						type: "split" as const,
+						direction: "column" as const,
+						sizes: [0.25, 0.75],
+						children: [
+							{ type: "leaf" as const, cwd: "/y" },
+							{ type: "leaf" as const, cwd: "/z" },
+						],
+					},
+				},
+			],
+		};
+
+		terminalStore.restore(layout);
+
+		expect(terminalStore.tabs.map((t) => t.sessionOrdinal)).toEqual([1, 2]);
+		expect(terminalStore.activeTabId).toBe(terminalStore.tabs[1].id);
+		const root = terminalStore.tabs[1].root;
+		expect(root.type === "split" && root.sizes).toEqual([0.25, 0.75]);
+	});
+
+	it("restore() is a no-op when a tab is already open, or the layout is empty", () => {
+		terminalStore.openTab(null, "Home", "/home");
+		expect(terminalStore.restore({ version: 1, activeTabId: null, tabs: [] })).toEqual([]);
+		const layout = {
+			version: 1,
+			activeTabId: "t",
+			tabs: [{ id: "t", projectId: null, projectName: "x", focusedLeaf: 0, root: { type: "leaf" as const, cwd: "/q" } }],
+		};
+		expect(terminalStore.restore(layout)).toEqual([]);
+		expect(terminalStore.tabs).toHaveLength(1);
+	});
+
+	it("markPaneUsed() clears only that pane's restored flag, and leaves state untouched for a pane that isn't restored", () => {
+		const layout = {
+			version: 1,
+			activeTabId: "t",
+			tabs: [
+				{
+					id: "t",
+					projectId: null,
+					projectName: "x",
+					focusedLeaf: 0,
+					root: {
+						type: "split" as const,
+						direction: "row" as const,
+						sizes: [0.5, 0.5],
+						children: [
+							{ type: "leaf" as const, cwd: "/a" },
+							{ type: "leaf" as const, cwd: "/b" },
+						],
+					},
+				},
+			],
+		};
+		const [first, second] = terminalStore.restore(layout);
+
+		terminalStore.markPaneUsed(first.sessionId);
+		const root = terminalStore.tabs[0].root;
+		const flags = root.type === "split" ? root.children.map((c) => c.type === "leaf" && c.restored) : [];
+		expect(flags).toEqual([false, true]);
+
+		const before = terminalStore.tabs;
+		terminalStore.markPaneUsed(first.sessionId); // already used
+		terminalStore.markPaneUsed("unknown-session");
+		expect(terminalStore.tabs).toBe(before); // no churn on every keystroke
+		expect(second.sessionId).toBeTruthy();
+	});
+
+	it("a normally-opened pane is never marked restored", () => {
+		const tab = terminalStore.openTab(null, "Home", "/home");
+		expect(tab.root.type === "leaf" && tab.root.restored).toBeFalsy();
+	});
+});

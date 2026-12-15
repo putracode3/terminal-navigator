@@ -13,6 +13,7 @@ use crate::config_sync;
 use crate::error::AppError;
 use crate::project_store::{Folder, MoveDestination, Project, ProjectInput, ProjectStore, SidebarEntry};
 use crate::pty_manager::PtyManager;
+use crate::session_store::{self, SessionLayout};
 use crate::settings_store::{self, Settings, SidebarPosition, ThemeMode};
 
 /// Shared app state: `None` until `init_store`/`migrate_and_load` populates
@@ -33,6 +34,12 @@ pub struct AppState {
     /// before this existed.
     pub home_dir: Option<PathBuf>,
     pub pty_manager: PtyManager,
+    /// FR-19 (ADR-0015): where the machine-local session layout lives, and
+    /// the latest snapshot the frontend sent — kept in memory so the window
+    /// close hook can flush it (re-resolving live cwds) without the frontend.
+    /// Also the lock that serialises writes to the file.
+    pub session_file: PathBuf,
+    pub session_latest: Mutex<Option<SessionLayout>>,
 }
 
 fn parse_uuid(raw: &str) -> Result<Uuid, AppError> {
@@ -165,6 +172,10 @@ pub struct SettingsDto {
     pub theme_preset: String,
     pub keybindings: std::collections::HashMap<String, String>,
     pub sidebar_position: SidebarPosition,
+    /// FR-18 — see `settings_store::Settings::sidebar_width`. `default` here
+    /// too, so a frontend that predates this field still round-trips.
+    #[serde(default = "crate::settings_store::default_sidebar_width")]
+    pub sidebar_width: u32,
     /// FR-14 — see `settings_store::Settings::glass_intensity`. `default`
     /// here too, so a frontend that predates this field still round-trips.
     #[serde(default)]
@@ -179,6 +190,11 @@ pub struct SettingsDto {
     /// here too, so a frontend that predates this field still round-trips.
     #[serde(default)]
     pub folder_expanded: std::collections::HashMap<String, bool>,
+    /// FR-19 — see `settings_store::Settings::restore_session`. Default on,
+    /// so a frontend that predates this field doesn't switch restore off by
+    /// round-tripping a missing key as `false`.
+    #[serde(default = "crate::settings_store::default_restore_session")]
+    pub restore_session: bool,
 }
 
 impl From<Settings> for SettingsDto {
@@ -187,10 +203,12 @@ impl From<Settings> for SettingsDto {
             theme_preset: s.theme_preset,
             keybindings: s.keybindings,
             sidebar_position: s.sidebar_position,
+            sidebar_width: s.sidebar_width,
             glass_intensity: s.glass_intensity,
             window_transparency: s.window_transparency,
             theme_mode: s.theme_mode,
             folder_expanded: s.folder_expanded,
+            restore_session: s.restore_session,
         }
     }
 }
@@ -201,10 +219,12 @@ impl From<SettingsDto> for Settings {
             theme_preset: dto.theme_preset,
             keybindings: dto.keybindings,
             sidebar_position: dto.sidebar_position,
+            sidebar_width: dto.sidebar_width,
             glass_intensity: dto.glass_intensity,
             window_transparency: dto.window_transparency,
             theme_mode: dto.theme_mode,
             folder_expanded: dto.folder_expanded,
+            restore_session: dto.restore_session,
         }
     }
 }
@@ -251,10 +271,22 @@ pub fn list_sidebar_entries(state: State<AppState>) -> Result<Vec<SidebarEntryDt
 }
 
 #[tauri::command]
-pub fn add_project(input: ProjectInputDto, state: State<AppState>) -> Result<ProjectDto, AppError> {
+pub fn add_project(
+    input: ProjectInputDto,
+    destination: Option<MoveDestinationDto>,
+    state: State<AppState>,
+) -> Result<ProjectDto, AppError> {
+    // FR-11 "Add project here" (design v3.7) — the same destination shape
+    // `move_project` already takes; `None` is the plain Add Project form.
+    let destination = match destination {
+        Some(MoveDestinationDto::TopLevel) | None => MoveDestination::TopLevel,
+        Some(MoveDestinationDto::Folder { folder_id }) => {
+            MoveDestination::Folder(parse_uuid(&folder_id)?)
+        }
+    };
     let mut guard = state.store.lock().unwrap();
     let store = guard.as_mut().ok_or_else(AppError::not_ready)?;
-    let project = store.add(input.into())?;
+    let project = store.add_to(input.into(), destination)?;
     Ok((&project).into())
 }
 
@@ -551,6 +583,73 @@ pub fn import_config(source: String, state: State<AppState>) -> Result<Vec<Sideb
     Ok(entries)
 }
 
+/// Resolves each leaf's live cwd through `pty_manager`, keyed by its runtime
+/// session id (unparseable ids are simply "unknown").
+fn resolve_live_cwds(layout: &mut SessionLayout, state: &AppState) {
+    layout.resolve_live_cwds(|sid| {
+        let id = Uuid::parse_str(sid).ok()?;
+        state.pty_manager.live_cwd(id).map(|p| p.to_string_lossy().into_owned())
+    });
+}
+
+/// Writes `layout` to `session.json` under the `session_latest` lock, so a
+/// debounced frontend save and the window-close flush can never interleave.
+fn persist_session(state: &AppState, mut layout: SessionLayout) -> Result<(), AppError> {
+    let mut latest = state.session_latest.lock().unwrap();
+    resolve_live_cwds(&mut layout, state);
+    let result = session_store::save(&state.session_file, &layout);
+    // Keep the snapshot *with* its runtime ids so the close hook can resolve
+    // live cwds again later — they are stripped only when written.
+    *latest = Some(layout);
+    result.map_err(|e| AppError { kind: "io", message: e.to_string() })
+}
+
+/// Called by the `CloseRequested` hook in `lib.rs` (every close path, not just
+/// the title bar's button): re-resolves live cwds against the last snapshot
+/// and writes it, before any PTY is torn down. A no-op if the frontend never
+/// sent a snapshot this run — so a launch that never got that far cannot
+/// overwrite a good saved layout with nothing. Best-effort: closing must
+/// never fail or hang on this.
+pub fn flush_session_on_close(state: &AppState) {
+    let latest = state.session_latest.lock().unwrap().clone();
+    if let Some(layout) = latest {
+        if let Err(e) = persist_session(state, layout) {
+            eprintln!("warning: failed to save the session layout on close: {}", e.message);
+        }
+    }
+}
+
+/// FR-19: the previous session's layout, validated for restore (ADR-0015), or
+/// `None` if there is nothing usable — never an error for a missing/corrupt
+/// file. Missing directories fall back to the home directory; projects that
+/// no longer exist are nulled out. Does not check the `restore_session`
+/// preference — the frontend owns that decision (it already holds settings).
+#[tauri::command]
+pub fn get_session(state: State<AppState>) -> Result<Option<SessionLayout>, AppError> {
+    let guard = state.store.lock().unwrap();
+    let store = guard.as_ref().ok_or_else(AppError::not_ready)?;
+    let home = state
+        .home_dir
+        .as_ref()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "/".to_string());
+    Ok(session_store::load(
+        &state.session_file,
+        |p| std::path::Path::new(p).is_dir(),
+        |id| Uuid::parse_str(id).ok().and_then(|id| store.find_project(id)).is_some(),
+        &home,
+    ))
+}
+
+/// FR-19: records the workspace layout. The frontend debounces and sends a
+/// snapshot after every layout change (plus a slow refresh, since a `cd`
+/// raises no layout event); the live cwd of each pane is resolved here, at
+/// save time. No store-readiness check: it touches no project data.
+#[tauri::command]
+pub fn save_session(layout: SessionLayout, state: State<AppState>) -> Result<(), AppError> {
+    persist_session(&state, layout)
+}
+
 /// Reads current settings (FR-13). Deliberately does **not** check
 /// `state.store` — settings must be readable before `init_store` is ever
 /// called, unlike every project-data command above.
@@ -566,7 +665,11 @@ pub fn get_settings(state: State<AppState>) -> Result<SettingsDto, AppError> {
 /// reasoning as `get_settings`.
 #[tauri::command]
 pub fn save_settings(settings: SettingsDto, state: State<AppState>) -> Result<SettingsDto, AppError> {
-    let settings: Settings = settings.into();
+    let mut settings: Settings = settings.into();
+    // FR-18: clamp before saving *and* before returning, so the frontend's
+    // in-memory width always matches what actually landed on disk (settings_store::save
+    // clamps defensively on its own as well).
+    settings.sidebar_width = settings_store::clamp_sidebar_width(settings.sidebar_width);
     settings_store::save(&state.settings_file, &settings)?;
     Ok(settings.into())
 }
@@ -616,5 +719,38 @@ mod tests {
         let parsed: MoveDestinationDto =
             serde_json::from_str(r#"{"type":"topLevel"}"#).expect("frontend topLevel payload must deserialize");
         assert!(matches!(parsed, MoveDestinationDto::TopLevel));
+    }
+
+    /// FR-11 "Add project here" (design v3.7): `add_project` takes its
+    /// destination as `Option<MoveDestinationDto>` — the plain Add Project
+    /// form sends JSON `null` explicitly, so that shape must deserialize to
+    /// `None` rather than erroring. Deserializing the *whole argument object*
+    /// (not a bare `"null"`, which would be a tautology about `Option`) is the
+    /// layer that actually matters: it is the shape Tauri hands the command.
+    #[test]
+    fn add_project_deserializes_the_frontend_argument_object() {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct AddProjectArgs {
+            input: ProjectInputDto,
+            destination: Option<MoveDestinationDto>,
+        }
+
+        let plain = r#"{"input":{"name":"demo","path":"/tmp/demo","setupCommands":["nvm use"],"notes":""},"destination":null}"#;
+        let parsed: AddProjectArgs =
+            serde_json::from_str(plain).expect("a plain add sends destination: null");
+        assert!(parsed.destination.is_none());
+        assert_eq!(parsed.input.name, "demo");
+        assert_eq!(parsed.input.setup_commands, vec!["nvm use".to_string()]);
+
+        let into_folder = r#"{"input":{"name":"demo","path":"/tmp/demo","setupCommands":[],"notes":""},"destination":{"type":"folder","folderId":"3f2504e0-4f89-11d3-9a0c-0305e82c3301"}}"#;
+        let parsed: AddProjectArgs = serde_json::from_str(into_folder)
+            .expect("an 'Add project here' sends the folder destination");
+        match parsed.destination {
+            Some(MoveDestinationDto::Folder { folder_id }) => {
+                assert_eq!(folder_id, "3f2504e0-4f89-11d3-9a0c-0305e82c3301");
+            }
+            other => panic!("expected Folder, got {other:?}"),
+        }
     }
 }

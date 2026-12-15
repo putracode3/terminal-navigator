@@ -151,6 +151,29 @@ describe("SidebarProjectListItem — 1-session mode", () => {
 
 });
 
+describe("SidebarProjectListItem — active-row background tint (v3.5)", () => {
+	it("applies has-session to a row with an open session", () => {
+		const { container } = render(
+			SidebarProjectListItem,
+			baseProps({ sessions: [session("tab-1", 1)], activeTabId: "tab-1" }),
+		);
+		expect(container.querySelector(".item")).toHaveClass("has-session");
+	});
+
+	it("applies has-session to a grouped row too (project-scope, not tab-scope)", () => {
+		const { container } = render(
+			SidebarProjectListItem,
+			baseProps({ sessions: [session("tab-1", 1), session("tab-2", 2)] }),
+		);
+		expect(container.querySelector(".item")).toHaveClass("has-session");
+	});
+
+	it("does not apply has-session to a 0-session row", () => {
+		const { container } = render(SidebarProjectListItem, baseProps());
+		expect(container.querySelector(".item")).not.toHaveClass("has-session");
+	});
+});
+
 describe("SidebarProjectListItem — grouped (2+ session) mode (FR-08 v1.4)", () => {
 	const sessions = [session("tab-1", 1), session("tab-2", 2)];
 
@@ -201,6 +224,23 @@ describe("SidebarProjectListItem — grouped (2+ session) mode (FR-08 v1.4)", ()
 
 		expect(onForceNewTab).toHaveBeenCalledOnce();
 	});
+
+	it("the grouped row is programmatically focusable (tabindex -1, still out of the Tab order) so its Menu can restore focus to it", async () => {
+		vi.useFakeTimers();
+		try {
+			const { container } = render(SidebarProjectListItem, baseProps({ sessions }));
+			const row = container.querySelector(".item") as HTMLElement;
+			expect(row).toHaveAttribute("tabindex", "-1");
+
+			await fireEvent.contextMenu(row);
+			await vi.runAllTimersAsync();
+			window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+
+			expect(document.activeElement).toBe(row);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });
 
 describe("SidebarProjectListItem — Menu (right-click context + overflow anchored)", () => {
@@ -225,12 +265,54 @@ describe("SidebarProjectListItem — Menu (right-click context + overflow anchor
 
 	it("the overflow '⋮' button opens the identical menu (anchored variant)", async () => {
 		render(SidebarProjectListItem, baseProps());
+		const trigger = screen.getByRole("button", { name: "More actions for my-project" });
+		expect(trigger).toHaveAttribute("aria-expanded", "false");
 
-		await fireEvent.click(screen.getByRole("button", { name: "More actions for my-project" }));
+		await fireEvent.click(trigger);
 
+		expect(trigger).toHaveAttribute("aria-expanded", "true");
 		expect(screen.getByRole("menuitem", { name: "Open in new tab" })).toBeInTheDocument();
 		expect(screen.getByRole("menuitem", { name: "Edit" })).toBeInTheDocument();
 		expect(screen.getByRole("menuitem", { name: "Delete" })).toBeInTheDocument();
+	});
+
+	it("Escape returns focus to the row — never to <body> (Menu's Escape rule, context variant)", async () => {
+		vi.useFakeTimers();
+		try {
+			const { container } = render(SidebarProjectListItem, baseProps());
+			const row = container.querySelector(".item") as HTMLElement;
+
+			await fireEvent.contextMenu(row);
+			// Menu attaches its window listeners one macrotask late (so the
+			// opening click can't immediately close it) — flush that wait
+			// deterministically instead of sleeping.
+			await vi.runAllTimersAsync();
+			expect(document.activeElement).not.toBe(row);
+
+			window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+
+			expect(document.activeElement).toBe(row);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("Escape returns focus to the ⋮ trigger (anchored variant)", async () => {
+		vi.useFakeTimers();
+		try {
+			render(SidebarProjectListItem, baseProps());
+			const trigger = screen.getByRole("button", { name: "More actions for my-project" });
+
+			await fireEvent.click(trigger);
+			await vi.runAllTimersAsync();
+			expect(document.activeElement).not.toBe(trigger);
+
+			window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+
+			expect(document.activeElement).toBe(trigger);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("selecting 'Open in new tab' calls onForceNewTab, not onOpen", async () => {

@@ -57,6 +57,12 @@
 	$effect(() => {
 		if (!open) return;
 
+		// components.md (Menu → Accessibility): Escape returns focus to
+		// whatever had focus before the menu opened — the ⋮ button for the
+		// anchored variant, the row for the context variant. Captured here,
+		// before the microtask below moves focus to the first menuitem.
+		const previouslyFocused = document.activeElement as HTMLElement | null;
+
 		function handleClickOutside(e: MouseEvent) {
 			if (menuEl && !menuEl.contains(e.target as Node)) onClose();
 		}
@@ -64,6 +70,9 @@
 			if (e.key === "Escape") {
 				e.preventDefault();
 				onClose();
+				// Only on Escape: selecting an item or clicking outside is a
+				// deliberate move elsewhere and must not yank focus back.
+				previouslyFocused?.focus?.();
 			} else if (e.key === "ArrowDown") {
 				e.preventDefault();
 				moveFocus(1);

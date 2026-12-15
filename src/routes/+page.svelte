@@ -8,14 +8,18 @@
 	import { appStore } from "$lib/stores/app.svelte";
 	import { terminalStore } from "$lib/stores/terminal.svelte";
 	import { settingsStore } from "$lib/stores/settings.svelte";
-	import { autoOpenHomeOnLaunch } from "$lib/launch";
+	import { launchWorkspace } from "$lib/launch";
 	import { initStore, openTerminal, errorMessage, isAppError, type ProjectDto } from "$lib/api";
 
 	// FR-13: settings load independently of the project store — must be
 	// ready even at the migration prompt (theme/sidebar-position apply
 	// without waiting on project data at all).
+	// FR-19: the launch decision below needs the `restoreSession` preference,
+	// so it waits on this promise (a settings failure just leaves the default,
+	// which is "on").
+	let settingsReady: Promise<unknown> = Promise.resolve();
 	onMount(() => {
-		settingsStore.load().catch((err) => console.error("failed to load settings:", err));
+		settingsReady = settingsStore.load().catch((err) => console.error("failed to load settings:", err));
 	});
 
 	// ADR-0014: replaces the old unlock-on-submit flow. Resolves directly
@@ -23,9 +27,10 @@
 	// encrypted format, in which case `MigrationPrompt` takes over.
 	onMount(() => {
 		initStore()
-			.then((entries) => {
+			.then(async (entries) => {
 				appStore.finishLoading(entries);
-				autoOpenHomeOnLaunch().catch((err) => console.error("launch auto-open failed:", errorMessage(err)));
+				await settingsReady;
+				await launchWorkspace().catch((err) => console.error("launch failed:", errorMessage(err)));
 			})
 			.catch((err) => {
 				if (isAppError(err) && err.kind === "needs_migration") {

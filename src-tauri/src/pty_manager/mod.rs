@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -424,6 +424,17 @@ impl PtyManager {
         }
     }
 
+    /// The shell's *current* working directory (FR-19, ADR-0015), read from
+    /// the OS rather than tracked: a `cd` raises no event this app could hear,
+    /// and OSC 7 would need per-shell configuration. `None` when it can't be
+    /// determined — no such session, the shell has exited, or a non-Linux
+    /// build — and the caller then falls back to the pane's spawn cwd.
+    /// Read-only: never persists or mutates anything.
+    pub fn live_cwd(&self, session_id: Uuid) -> Option<PathBuf> {
+        let pid = self.sessions.lock().unwrap().get(&session_id)?.child.process_id()?;
+        read_process_cwd(pid)
+    }
+
     /// Tears down exactly this session — never affects any other pane's session.
     pub fn close(&self, session_id: Uuid) -> Result<(), PtyError> {
         let mut sessions = self.sessions.lock().unwrap();
@@ -432,6 +443,24 @@ impl PtyManager {
         let _ = session.child.kill();
         Ok(())
     }
+}
+
+/// `/proc/<pid>/cwd` on Linux; `None` elsewhere (ADR-0015, risk §9.8).
+#[cfg(target_os = "linux")]
+fn read_process_cwd(pid: u32) -> Option<PathBuf> {
+    let target = std::fs::read_link(format!("/proc/{pid}/cwd")).ok()?;
+    // The kernel appends " (deleted)" to the link target of a removed
+    // directory; that string is not a usable path, so report "unknown" and
+    // let the caller fall back.
+    if target.to_string_lossy().ends_with(" (deleted)") {
+        return None;
+    }
+    Some(target)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn read_process_cwd(_pid: u32) -> Option<PathBuf> {
+    None
 }
 
 fn default_shell() -> String {
@@ -460,6 +489,45 @@ mod tests {
             }
         }
         false
+    }
+
+    #[test]
+    fn live_cwd_is_none_for_an_unknown_session() {
+        assert_eq!(PtyManager::new().live_cwd(Uuid::new_v4()), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn read_process_cwd_reads_a_real_process_directory() {
+        let here = std::env::current_dir().unwrap().canonicalize().unwrap();
+        assert_eq!(read_process_cwd(std::process::id()), Some(here));
+        assert_eq!(read_process_cwd(u32::MAX), None, "a pid that does not exist is 'unknown', not an error");
+    }
+
+    /// FR-19's point: the directory is where the shell *is now*, not where it
+    /// was spawned — a `cd` raises no event, so this is only knowable by
+    /// asking the OS.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn live_cwd_follows_a_cd_inside_the_shell() {
+        let manager = PtyManager::new();
+        let dir = tempdir().unwrap();
+        let sub = dir.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        let session_id = Uuid::new_v4();
+        let (tx, rx) = mpsc::channel::<String>();
+        manager
+            .spawn(session_id, dir.path(), move |c| { let _ = tx.send(c.to_string()); }, || {})
+            .unwrap();
+        manager.attach(session_id);
+
+        assert_eq!(manager.live_cwd(session_id), Some(dir.path().canonicalize().unwrap()));
+
+        manager.write(session_id, "cd sub && echo CD-DONE-$((6*7))\n").unwrap();
+        assert!(wait_for_output(&rx, "CD-DONE-42", Duration::from_secs(5)));
+        assert_eq!(manager.live_cwd(session_id), Some(sub.canonicalize().unwrap()));
+
+        manager.close(session_id).unwrap();
     }
 
     #[test]

@@ -6,6 +6,7 @@ mod error;
 mod git_status;
 mod project_store;
 mod pty_manager;
+mod session_store;
 mod settings_store;
 
 use std::sync::Mutex;
@@ -58,6 +59,8 @@ pub fn run() {
                 settings_file: data_dir.join("settings.json"),
                 home_dir,
                 pty_manager: PtyManager::new(),
+                session_file: data_dir.join("session.json"),
+                session_latest: Mutex::new(None),
             });
 
             // tauri.conf.json's `"maximized": true` alone is unreliable on Linux:
@@ -84,6 +87,13 @@ pub fn run() {
 
             Ok(())
         })
+        .on_window_event(|window, event| {
+            // FR-19 (ADR-0015): flush the layout on *any* close path, while
+            // the PTYs still exist to be asked for their live cwd.
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                commands::flush_session_on_close(&window.state::<AppState>());
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             commands::init_store,
             commands::migrate_and_load,
@@ -109,6 +119,8 @@ pub fn run() {
             commands::get_git_branch,
             commands::get_settings,
             commands::save_settings,
+            commands::get_session,
+            commands::save_session,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

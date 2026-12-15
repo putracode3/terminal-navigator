@@ -6,6 +6,11 @@
 	import ProjectFormModal from "./ProjectFormModal.svelte";
 	import { appStore } from "$lib/stores/app.svelte";
 	import { settingsStore } from "$lib/stores/settings.svelte";
+	import {
+		SIDEBAR_WIDTH_DEFAULT,
+		SIDEBAR_WIDTH_MAX,
+		SIDEBAR_WIDTH_MIN,
+	} from "$lib/stores/settings.svelte";
 	import { terminalStore, type TabState } from "$lib/stores/terminal.svelte";
 	import type { SidebarDropBand } from "$lib/sidebar-drop-zones";
 	import {
@@ -18,6 +23,7 @@
 		reorderFolder,
 		renameFolder,
 		listSidebarEntries,
+		type FolderDto,
 		type ProjectDto,
 		type MoveDestinationDto,
 	} from "$lib/api";
@@ -35,6 +41,10 @@
 
 	let formOpen = $state(false);
 	let editingProject = $state<ProjectDto | undefined>(undefined);
+	/** FR-11 "Add project here" (design v3.7): the folder the Add Project form
+	 *  was opened from. Mutually exclusive with `editingProject` — one modal,
+	 *  either an edit or a fixed-destination add. */
+	let addToFolder = $state<FolderDto | undefined>(undefined);
 	let pendingDelete = $state<ProjectDto | undefined>(undefined);
 	let deleteError = $state("");
 	let invalidProjectIds = $state<Set<string>>(new Set());
@@ -83,14 +93,44 @@
 	// flat "search mode" is simple to reason about and doesn't require
 	// inventing nested-match-highlighting UI this pass wasn't asked for.
 	const searching = $derived(appStore.search.trim().length > 0);
-	const filteredProjects = $derived(
+	/** v3.5: project-scope "active" — at least one open terminal session,
+	 *  regardless of whether that session's tab is the currently active one.
+	 *  Deliberately not "the active tab's project": filtering to that would
+	 *  leave a one-row sidebar. */
+	const activeOnly = $derived(appStore.sidebarFilter === "active");
+	/** Both search and the active-only filter render a flat project list
+	 *  rather than the tree, extending search's existing simplification. In
+	 *  either filtered view the visible order is not the real tree order, so
+	 *  sidebar reorder/merge/ungrouped drop targets are disabled while one is
+	 *  active; drag-to-split still works (it does not depend on list order). */
+	const filteredView = $derived(searching || activeOnly);
+	const filteredProjects = $derived.by(() => {
+		if (!filteredView) return [];
+		const query = appStore.search.trim().toLowerCase();
+		return appStore.allProjects
+			.filter((p) => !searching || p.name.toLowerCase().includes(query))
+			.filter((p) => !activeOnly || terminalStore.sessionsForProject(p.id).length > 0);
+	});
+	const emptyMessage = $derived(
 		searching
-			? appStore.allProjects.filter((p) => p.name.toLowerCase().includes(appStore.search.trim().toLowerCase()))
-			: [],
+			? activeOnly
+				? "No matching active projects."
+				: "No matching projects."
+			: "No active projects.",
 	);
 
 	function openEditForm(project: ProjectDto) {
 		editingProject = project;
+		addToFolder = undefined;
+		formOpen = true;
+	}
+
+	/** FR-11 (design v3.7): "Add project here" — the same Add Project form,
+	 *  with the folder fixed as the destination. Creating the project is the
+	 *  form's job; this only carries the folder across. */
+	function openAddToFolder(folder: FolderDto) {
+		editingProject = undefined;
+		addToFolder = folder;
 		formOpen = true;
 	}
 
@@ -187,17 +227,168 @@
 		}
 	}
 
+	// ── FR-18 (design v3.7): user-resizable width ────────────────────────
+	let sidebarEl = $state<HTMLElement>();
+	let resizing = $state(false);
+	/** Window width, tracked so the effective max can be capped at 50% of the
+	 *  app width (components.md, Sidebar layout). A plain viewport listener,
+	 *  not Tauri's `onResized`: this is a CSS-layout question, and the
+	 *  webview already reports the answer. */
+	let viewportWidth = $state(typeof window === "undefined" ? 0 : window.innerWidth);
+
+	$effect(() => {
+		const onWindowResize = () => (viewportWidth = window.innerWidth);
+		window.addEventListener("resize", onWindowResize);
+		return () => window.removeEventListener("resize", onWindowResize);
+	});
+
+	/** The token bound is the normal case; the 50%-of-window cap keeps a
+	 *  maximum-width sidebar from taking most of a small window.
+	 *  `--sidebar-width-min` stays a hard floor with no window exception: on
+	 *  a window too narrow for both sides' minimums the sidebar keeps 180px
+	 *  and the terminal area takes the squeeze (Ctrl+B is one keystroke away). */
+	const maxSidebarWidth = $derived(
+		Math.max(SIDEBAR_WIDTH_MIN, Math.min(SIDEBAR_WIDTH_MAX, Math.floor(viewportWidth / 2))),
+	);
+	const sidebarWidth = $derived(Math.min(settingsStore.sidebarWidth, maxSidebarWidth));
+
+	/** Persists the width through the store's *token* clamp only — deliberately
+	 *  not `maxSidebarWidth`. The 50%-of-window cap is a display constraint
+	 *  (components.md, Sidebar layout; PRD FR-18 edge cases): the stored value
+	 *  is the user's intent, so a narrow window must never rewrite a 480px
+	 *  preference down to the temporary 300px it can show. Drags persist their
+	 *  already-capped preview separately, because a drag *is* an explicit
+	 *  choice of the width the user can see. */
+	function persistSidebarWidth(px: number) {
+		settingsStore.setSidebarWidth(px).catch((e) => flashError(errorMessage(e)));
+	}
+
+	function startResizeDrag(e: PointerEvent) {
+		if (!sidebarEl || e.button !== 0) return;
+		// The whole drag is a pointer gesture, not a text selection or a native
+		// drag; canceling the default also keeps the webview from starting one.
+		// It would otherwise also suppress the mousedown default that gives the
+		// handle focus, so focus is restored by hand right below — arrow keys
+		// must work after a click, without a Tab in between.
+		e.preventDefault();
+		const handleEl = e.currentTarget as HTMLElement;
+		handleEl.focus();
+		const startRect = sidebarEl.getBoundingClientRect();
+		const dockedRight = settingsStore.sidebarPosition === "right";
+		/** The width to put back if the gesture is cancelled mid-drag. */
+		const startWidth = settingsStore.sidebarWidth;
+		resizing = true;
+		let moved = false;
+		// Held for the whole drag: over the terminal area the pointer would
+		// otherwise show a text/pointer cursor, and text selection would smear
+		// the drag across the UI.
+		const previousUserSelect = document.body.style.userSelect;
+		const previousCursor = document.body.style.cursor;
+		document.body.style.userSelect = "none";
+		document.body.style.cursor = "col-resize";
+		// Feature-guarded because jsdom has no pointer capture at all. It keeps
+		// the drag alive once the pointer leaves the handle's 6px hit area and
+		// crosses the terminal area — without it a fast drag stops tracking.
+		handleEl.setPointerCapture?.(e.pointerId);
+
+		function endDrag() {
+			window.removeEventListener("pointermove", onMove);
+			window.removeEventListener("pointerup", onUp);
+			window.removeEventListener("pointercancel", cancelDrag);
+			window.removeEventListener("blur", cancelDrag);
+			// Releasing a pointer id this element never captured throws in real
+			// browsers, so check first — jsdom has neither method.
+			if (handleEl.hasPointerCapture?.(e.pointerId)) handleEl.releasePointerCapture?.(e.pointerId);
+			document.body.style.userSelect = previousUserSelect;
+			document.body.style.cursor = previousCursor;
+			resizing = false;
+		}
+		function onMove(ev: PointerEvent) {
+			moved = true;
+			const raw = dockedRight ? startRect.right - ev.clientX : ev.clientX - startRect.left;
+			// Preview only — a drag emits dozens of these per second, and none
+			// of them is a decision worth writing to settings.json.
+			settingsStore.previewSidebarWidth(raw, maxSidebarWidth);
+		}
+		function onUp() {
+			// Read before `endDrag` clears the drag state, and after the last
+			// preview so the width the user actually saw is what sticks.
+			const width = settingsStore.sidebarWidth;
+			endDrag();
+			// A click that never moved is not a resize — nothing to persist
+			// (this is also what keeps a double-click's two down/up pairs from
+			// saving before the reset's own save).
+			if (!moved) return;
+			// A drag that ends *at* the display cap couldn't express anything
+			// wider, so it is not evidence that the user wants a narrower
+			// sidebar than they already had — keep the stored width in that
+			// case. Rectifying a real jump (480 → 300) is fine, silently
+			// rewriting a 480px preference because a small window has a 300px
+			// ceiling is the same bug the keyboard path above avoids.
+			const atCap = width >= maxSidebarWidth;
+			persistSidebarWidth(atCap && startWidth > width ? startWidth : width);
+		}
+		/** The webview can cancel the gesture (OS gesture takeover, the pointer
+		 *  lost to another window) without ever sending pointerup; a window
+		 *  `blur` means the same thing for our purposes. Neither is a resize,
+		 *  so nothing is persisted — and the live preview is rolled back to the
+		 *  width the drag started from, so the sidebar never keeps a width that
+		 *  settings.json doesn't have. The drag's global side effects (body
+		 *  cursor/selection, `resizing`) are cleaned up either way. */
+		function cancelDrag() {
+			settingsStore.previewSidebarWidth(startWidth);
+			endDrag();
+		}
+		window.addEventListener("pointermove", onMove);
+		window.addEventListener("pointerup", onUp);
+		window.addEventListener("pointercancel", cancelDrag);
+		window.addEventListener("blur", cancelDrag);
+	}
+
+	function handleResizeKeydown(e: KeyboardEvent) {
+		// The keys move the *divider* in its own geometric direction, so a
+		// right-docked sidebar grows when the arrow points left — no remapping.
+		// Home/End are the bounds themselves (min/max width), independent of
+		// which side the sidebar is docked on.
+		const screenDelta = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+		let next: number | null = null;
+		if (screenDelta !== 0) {
+			const widthDelta = settingsStore.sidebarPosition === "right" ? -screenDelta : screenDelta;
+			// Steps start from the *stored* width, not the rendered one: on a
+			// narrow window the rendered value is the temporary 50% cap, and
+			// stepping from it would persist that cap over the user's choice.
+			next = settingsStore.sidebarWidth + widthDelta * (e.shiftKey ? 64 : 16);
+		} else if (e.key === "Home") {
+			next = SIDEBAR_WIDTH_MIN;
+		} else if (e.key === "End") {
+			// The visible max — except when the stored width is already wider
+			// than a narrow window can show, in which case End must not shrink
+			// that stored preference down to the cap (same rule as `persistSidebarWidth`).
+			next = Math.max(maxSidebarWidth, settingsStore.sidebarWidth);
+		}
+		if (next === null) return;
+		e.preventDefault();
+		persistSidebarWidth(next);
+	}
+
+	function resetSidebarWidth() {
+		persistSidebarWidth(SIDEBAR_WIDTH_DEFAULT);
+	}
+
 	/** FR-11: dropping on genuinely empty list space (below the last row) —
 	 *  the "ungrouped" drop target — moves a dragged project back to the very
 	 *  end of the top level. Row-level drops call `stopPropagation()` so this
 	 *  only ever fires for a drop that no row itself claimed. */
 	function handleListDragOver(e: DragEvent) {
-		if (!appStore.sidebarDrag) return;
+		if (!appStore.sidebarDrag || filteredView) return;
 		e.preventDefault();
 	}
 
 	async function handleListDrop(e: DragEvent) {
 		e.preventDefault();
+		// Filtered views have no meaningful tree position to drop into — see
+		// `filteredView` above.
+		if (filteredView) return;
 		const dragged = appStore.sidebarDrag;
 		appStore.stopDraggingSidebarEntry();
 		if (!dragged || dragged.kind !== "project") return;
@@ -237,21 +428,23 @@
 			terminalStore.stopDragging();
 			appStore.stopDraggingSidebarEntry();
 		}}
-		sidebarDragId={appStore.sidebarDrag?.id ?? null}
-		sidebarDragKind={appStore.sidebarDrag?.kind ?? null}
-		onSidebarDrop={(band) => handleSidebarDrop(band, project.id, destination, index)}
+		sidebarDragId={filteredView ? null : (appStore.sidebarDrag?.id ?? null)}
+		sidebarDragKind={filteredView ? null : (appStore.sidebarDrag?.kind ?? null)}
+		onSidebarDrop={filteredView
+			? undefined
+			: (band) => handleSidebarDrop(band, project.id, destination, index)}
 	/>
 {/snippet}
 
-<aside class="sidebar">
+<aside class="sidebar" bind:this={sidebarEl} style={`--sidebar-width: ${sidebarWidth}px`}>
 	<!-- svelte-ignore a11y_no_static_element_interactions -- FR-11 "ungrouped" drop target: a project dragged onto genuinely empty list space (below the last row) moves back to top level. Drag has no keyboard equivalent anywhere in this app (documented gap, components.md Sidebar Folder Accessibility) — this container is a drop *target* only, never itself clicked/focused. -->
 	<div class="list" ondragover={handleListDragOver} ondrop={handleListDrop}>
-		{#if searching}
+		{#if filteredView}
 			{#each filteredProjects as project, i (project.id)}
 				{@render memberRow(project, i, { type: "topLevel" })}
 			{/each}
 			{#if filteredProjects.length === 0}
-				<p class="empty">No matching projects.</p>
+				<p class="empty">{emptyMessage}</p>
 			{/if}
 		{:else}
 			{#each appStore.entries as entry, topIndex (entry.id)}
@@ -268,6 +461,7 @@
 						onDragStart={() => appStore.startDraggingSidebarEntry("folder", entry.id)}
 						onDragEnd={() => appStore.stopDraggingSidebarEntry()}
 						onRename={(name) => handleRenameFolder(entry.id, name)}
+						onAddProject={() => openAddToFolder(entry)}
 						{memberRow}
 					/>
 				{/if}
@@ -285,7 +479,40 @@
 	{/if}
 </aside>
 
-<ProjectFormModal open={formOpen} project={editingProject} onClose={() => (formOpen = false)} />
+<!-- FR-18 (v3.7) — the sidebar's terminal-facing edge. It reuses
+     PaneNodeView's exact divider mechanic (a 1px line plus a 6px-per-side
+     invisible `::after` hit area) rather than inventing a second resize
+     vocabulary. Rendered as a flex *sibling after* the aside, so the app
+     shell's existing `row-reverse` puts it on the terminal side for a
+     right-docked sidebar too — never mirrored by hand. Not rendered while
+     the sidebar is hidden, because this whole component isn't. -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -- WAI-ARIA "window splitter" pattern: a focusable, keyboard-resizable separator (the same role PaneNodeView's dividers carry) -->
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -- same: pointer/keyboard handlers are required for this pattern -->
+<div
+	class="resize-handle"
+	class:dragging={resizing}
+	role="separator"
+	aria-orientation="vertical"
+	aria-label="Resize sidebar"
+	aria-valuenow={sidebarWidth}
+	aria-valuemin={SIDEBAR_WIDTH_MIN}
+	aria-valuemax={maxSidebarWidth}
+	tabindex="0"
+	onpointerdown={startResizeDrag}
+	onkeydown={handleResizeKeydown}
+	ondblclick={resetSidebarWidth}
+></div>
+
+<ProjectFormModal
+	open={formOpen}
+	project={editingProject}
+	destinationFolder={addToFolder}
+	onClose={() => {
+		formOpen = false;
+		// Cleared only on close, not on open: the modal reads it during save.
+		addToFolder = undefined;
+	}}
+/>
 
 <Modal
 	open={!!pendingDelete}
@@ -316,12 +543,38 @@
 		   (whole-app scope). Stacks over body's scrim, so it is always MORE
 		   opaque than the root — never give it a lower alpha (design.md §4.7). */
 		background: var(--color-surface-scrim);
-		border-right: var(--border-width-sm) solid var(--color-border);
+		/* v3.7: no border here anymore — the 1px divider between sidebar and
+		   terminal area is the resize handle's own background (one line, not
+		   two), which also follows sidebarPosition via flex order. */
 	}
 
-	:global([data-sidebar-position="right"]) .sidebar {
-		border-right: none;
-		border-left: var(--border-width-sm) solid var(--color-border);
+	/* FR-18 (v3.7) — reuses PaneNodeView's `.divider-row` mechanic verbatim:
+	   1px line, 6px-per-side invisible hit area via `::after`. Hover/drag
+	   recolor the same 1px line instead of thickening it — a thickness change
+	   would shift the terminal area every time the pointer crossed the edge.
+	   No width transition, ever: the panel must follow the pointer directly. */
+	.resize-handle {
+		flex-shrink: 0;
+		width: var(--pane-divider-width);
+		background: var(--color-border);
+		cursor: col-resize;
+		position: relative;
+	}
+
+	.resize-handle::after {
+		content: "";
+		position: absolute;
+		inset: 0 calc(var(--pane-divider-hit-area) * -1);
+	}
+
+	.resize-handle:hover,
+	.resize-handle.dragging {
+		background: var(--color-primary);
+	}
+
+	.resize-handle:focus-visible {
+		outline: 2px solid var(--color-focus);
+		outline-offset: 2px;
 	}
 
 	.list {

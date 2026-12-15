@@ -28,6 +28,7 @@ beforeEach(() => {
 	appStore.needsMigration = false;
 	appStore.entries = [];
 	appStore.sidebarHidden = false;
+	appStore.sidebarFilter = "all";
 	appStore.sidebarDrag = null;
 });
 
@@ -189,5 +190,13 @@ describe("appStore", () => {
 		expect(appStore.sidebarHidden).toBe(true);
 		appStore.toggleSidebar();
 		expect(appStore.sidebarHidden).toBe(false);
+	});
+
+	it("toggleSidebarFilter() flips sidebarFilter between all and active", () => {
+		expect(appStore.sidebarFilter).toBe("all");
+		appStore.toggleSidebarFilter();
+		expect(appStore.sidebarFilter).toBe("active");
+		appStore.toggleSidebarFilter();
+		expect(appStore.sidebarFilter).toBe("all");
 	});
 });

@@ -117,6 +117,18 @@
 			return;
 		}
 
+		// v3.6: focuses the Title Bar's project search field. Checked before
+		// the tab/pane guard for the same reason as sidebar.toggle — search is
+		// sidebar chrome, not a pane operation, so it must work on the
+		// empty-state view too. The Title Bar owns the actual element and
+		// reacts to the counter this bump invalidates.
+		if (matchesCombo(e, kb["sidebar.search"])) {
+			e.preventDefault();
+			e.stopPropagation();
+			appStore.focusSearch();
+			return;
+		}
+
 		const tabId = terminalStore.activeTabId;
 		const tab = terminalStore.activeTab;
 		if (!tabId || !tab) return;

@@ -10,6 +10,7 @@ type FakeTerm = {
 	loadAddon: ReturnType<typeof vi.fn>;
 	open: ReturnType<typeof vi.fn>;
 	onData: ReturnType<typeof vi.fn>;
+	onKey: ReturnType<typeof vi.fn>;
 	dispose: ReturnType<typeof vi.fn>;
 	focus: ReturnType<typeof vi.fn>;
 	refresh: ReturnType<typeof vi.fn>;
@@ -31,6 +32,7 @@ vi.mock("@xterm/xterm", () => ({
 			loadAddon: vi.fn(),
 			open: vi.fn(),
 			onData: vi.fn(),
+			onKey: vi.fn(),
 			dispose: vi.fn(),
 			focus: vi.fn(),
 			refresh: vi.fn(),
@@ -91,6 +93,7 @@ beforeEach(() => {
 	terminalStore.activeTabId = null;
 	settingsStore.keybindings = { ...DEFAULT_KEYBINDINGS };
 	appStore.sidebarHidden = false;
+	appStore.searchFocusRequest = 0;
 	vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => setTimeout(() => cb(0), 0));
 	vi.stubGlobal(
 		"ResizeObserver",
@@ -673,5 +676,55 @@ describe("TerminalArea — sidebar.toggle shortcut (Ctrl+B)", () => {
 
 		await fireEvent.keyDown(window, { altKey: true, shiftKey: true, code: "KeyS" });
 		expect(appStore.sidebarHidden).toBe(true);
+	});
+});
+
+describe("TerminalArea — sidebar.search shortcut (Ctrl+F)", () => {
+	function ctrlF(target: Window | Element = window) {
+		return fireEvent.keyDown(target, { ctrlKey: true, code: "KeyF" });
+	}
+
+	it("bumps appStore.searchFocusRequest", async () => {
+		render(TerminalArea);
+		expect(appStore.searchFocusRequest).toBe(0);
+
+		await ctrlF();
+		expect(appStore.searchFocusRequest).toBe(1);
+
+		await ctrlF();
+		expect(appStore.searchFocusRequest).toBe(2);
+	});
+
+	it("works with no active tab, like sidebar.toggle", async () => {
+		render(TerminalArea);
+		expect(terminalStore.activeTabId).toBeNull();
+
+		await expect(ctrlF()).resolves.not.toThrow();
+		expect(appStore.searchFocusRequest).toBe(1);
+	});
+
+	it("owns the keystroke fully — Ctrl+F must not also reach xterm as terminal input", async () => {
+		render(TerminalArea);
+		terminalStore.openTab("proj-a", "a", "/a");
+		await flush();
+
+		const event = new KeyboardEvent("keydown", { ctrlKey: true, code: "KeyF", bubbles: true, cancelable: true });
+		const stopPropagationSpy = vi.spyOn(event, "stopPropagation");
+		window.dispatchEvent(event);
+		await flush();
+
+		expect(stopPropagationSpy).toHaveBeenCalled();
+		expect(event.defaultPrevented).toBe(true);
+	});
+
+	it("respects a rebound combo instead of a hardcoded Ctrl+F", async () => {
+		settingsStore.keybindings = { ...DEFAULT_KEYBINDINGS, "sidebar.search": "Alt+Shift+F" };
+		render(TerminalArea);
+
+		await ctrlF();
+		expect(appStore.searchFocusRequest).toBe(0);
+
+		await fireEvent.keyDown(window, { altKey: true, shiftKey: true, code: "KeyF" });
+		expect(appStore.searchFocusRequest).toBe(1);
 	});
 });

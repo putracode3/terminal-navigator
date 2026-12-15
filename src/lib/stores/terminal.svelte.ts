@@ -1,3 +1,5 @@
+import type { SessionLayoutDto, SessionPaneDto } from "$lib/api";
+
 // Tab + pane state (FR-08) — a tree per tab, since a pane can be split into
 // two along either axis, and each of those can be split again. A "single"
 // tab (components.md's default case) is simply a tree whose root is a leaf.
@@ -10,6 +12,10 @@ export interface LeafPane {
 	cwd: string;
 	status: PaneStatus;
 	errorMessage?: string;
+	/** FR-19: this pane was rebuilt by session restore and has not been used
+	 *  yet — drives the header's "Restored" chip (components.md v3.8). Runtime
+	 *  only: never saved, cleared on the first user input. */
+	restored?: boolean;
 }
 
 export interface SplitPane {
@@ -495,6 +501,87 @@ class TerminalStore {
 			this.activeTabId = this.tabs.at(-1)?.id ?? null;
 		}
 		return sessionIds;
+	}
+
+	/** FR-19: serialises the workspace for `save_session`. Reads only layout
+	 *  fields (never `status`/`restored`), so reactive effects built on it do
+	 *  not re-run when a pane merely finishes spawning. Leaves carry their
+	 *  runtime `sessionId` so the backend can resolve each pane's live cwd. */
+	snapshot(): SessionLayoutDto {
+		const toDto = (node: PaneNode): SessionPaneDto =>
+			node.type === "leaf"
+				? { type: "leaf", cwd: node.cwd, sessionId: node.sessionId }
+				: { type: "split", direction: node.direction, sizes: [...node.sizes], children: node.children.map(toDto) };
+		return {
+			version: 1,
+			activeTabId: this.activeTabId,
+			tabs: this.tabs.map((tab) => ({
+				id: tab.id,
+				projectId: tab.projectId,
+				projectName: tab.projectName,
+				focusedLeaf: Math.max(0, collectLeafIds(tab.root).indexOf(tab.focusedPaneId)),
+				root: toDto(tab.root),
+			})),
+		};
+	}
+
+	/** FR-19: rebuilds the workspace from a saved layout (ADR-0015). Every
+	 *  session id is freshly generated and every leaf is marked `restored`.
+	 *  Returns the leaves the caller must now spawn as **plain shells** — never
+	 *  through the auto-run path (FR-04). A no-op returning `[]` if any tab is
+	 *  already open: restore is a launch-time operation only. */
+	restore(layout: SessionLayoutDto): { sessionId: string; cwd: string }[] {
+		if (this.tabs.length > 0 || layout.tabs.length === 0) return [];
+		const spawns: { sessionId: string; cwd: string }[] = [];
+		const build = (node: SessionPaneDto): PaneNode => {
+			if (node.type === "leaf") {
+				const sessionId = crypto.randomUUID();
+				spawns.push({ sessionId, cwd: node.cwd });
+				return { type: "leaf", sessionId, cwd: node.cwd, status: "running", restored: true };
+			}
+			return {
+				type: "split",
+				id: crypto.randomUUID(),
+				direction: node.direction,
+				children: node.children.map(build),
+				sizes: [...node.sizes],
+			};
+		};
+		const ordinals = new Map<string, number>();
+		const idMap = new Map<string, string>();
+		const tabs: TabState[] = layout.tabs.map((saved) => {
+			const root = build(saved.root);
+			const leafIds = collectLeafIds(root);
+			// Recomputed, not saved: "Session {n}" is just creation order per
+			// project, and a restored workspace is created in saved order.
+			const next = saved.projectId ? (ordinals.get(saved.projectId) ?? 0) + 1 : 1;
+			if (saved.projectId) ordinals.set(saved.projectId, next);
+			const id = crypto.randomUUID();
+			idMap.set(saved.id, id);
+			return {
+				id,
+				projectId: saved.projectId,
+				projectName: saved.projectName,
+				root,
+				focusedPaneId: leafIds[saved.focusedLeaf] ?? leafIds[0],
+				sessionOrdinal: next,
+			};
+		});
+		this.tabs = tabs;
+		this.activeTabId = (layout.activeTabId && idMap.get(layout.activeTabId)) || tabs[0].id;
+		return spawns;
+	}
+
+	/** FR-19: the user has typed into / pasted into this pane, so the
+	 *  "Restored" chip has done its job. A no-op for any pane that isn't
+	 *  restored — called on every keystroke, so it must not churn state. */
+	markPaneUsed(sessionId: string) {
+		const isRestored = this.tabs.some((tab) => findLeaf(tab.root, sessionId)?.restored);
+		if (!isRestored) return;
+		this.tabs = this.tabs.map((tab) => ({
+			...tab,
+			root: mapLeaf(tab.root, sessionId, (leaf) => ({ ...leaf, restored: false })),
+		}));
 	}
 
 	startDraggingTab(tabId: string) {

@@ -11,7 +11,13 @@ vi.mock("$lib/api", async (importOriginal) => {
 	};
 });
 
-import { settingsStore } from "./settings.svelte";
+import {
+	settingsStore,
+	SIDEBAR_WIDTH_DEFAULT,
+	SIDEBAR_WIDTH_MAX,
+	SIDEBAR_WIDTH_MIN,
+	clampSidebarWidth,
+} from "./settings.svelte";
 import { DEFAULT_KEYBINDINGS } from "$lib/keybindings";
 import type { SettingsDto } from "$lib/api";
 
@@ -20,10 +26,12 @@ function dto(overrides: Partial<SettingsDto> = {}): SettingsDto {
 		themePreset: "app-default",
 		keybindings: { ...DEFAULT_KEYBINDINGS },
 		sidebarPosition: "left",
+		sidebarWidth: 260,
 		glassIntensity: 0,
 		windowTransparency: 0,
 		themeMode: "dark",
 		folderExpanded: {},
+		restoreSession: true,
 		...overrides,
 	};
 }
@@ -37,10 +45,12 @@ beforeEach(() => {
 	settingsStore.themePreset = "app-default";
 	settingsStore.keybindings = { ...DEFAULT_KEYBINDINGS };
 	settingsStore.sidebarPosition = "left";
+	settingsStore.sidebarWidth = SIDEBAR_WIDTH_DEFAULT;
 	settingsStore.glassIntensity = 0;
 	settingsStore.windowTransparency = 0;
 	settingsStore.themeMode = "dark";
 	settingsStore.folderExpanded = {};
+	settingsStore.restoreSession = true;
 	settingsStore.loaded = false;
 });
 
@@ -225,5 +235,103 @@ describe("settingsStore.isFolderExpanded() / setFolderExpanded() — FR-11", () 
 
 		expect(settingsStore.isFolderExpanded("folder-1")).toBe(false);
 		expect(settingsStore.isFolderExpanded("folder-2")).toBe(true);
+	});
+});
+
+describe("settingsStore — sidebar width (FR-18, design v3.7)", () => {
+	it("starts at the design token default before load() resolves (no placeholder width flash)", () => {
+		expect(settingsStore.sidebarWidth).toBe(SIDEBAR_WIDTH_DEFAULT);
+		expect(SIDEBAR_WIDTH_DEFAULT).toBe(260);
+	});
+
+	it("pins the clamp range to the design tokens' px equivalents (180–480)", () => {
+		expect(SIDEBAR_WIDTH_MIN).toBe(180);
+		expect(SIDEBAR_WIDTH_MAX).toBe(480);
+	});
+
+	it("clamps out-of-range widths rather than passing them through", async () => {
+		await settingsStore.setSidebarWidth(9999);
+		expect(settingsStore.sidebarWidth).toBe(SIDEBAR_WIDTH_MAX);
+		expect(saveSettingsMock).toHaveBeenLastCalledWith(
+			expect.objectContaining({ sidebarWidth: SIDEBAR_WIDTH_MAX }),
+		);
+
+		await settingsStore.setSidebarWidth(1);
+		expect(settingsStore.sidebarWidth).toBe(SIDEBAR_WIDTH_MIN);
+	});
+
+	it("applies the caller's 50%-of-window cap, but never below the hard floor", () => {
+		// A 400px window would cap at 200px.
+		expect(clampSidebarWidth(400, 200)).toBe(200);
+		// A tiny 200px window must not drag the sidebar under its floor.
+		expect(clampSidebarWidth(400, 100)).toBe(SIDEBAR_WIDTH_MIN);
+		// The token max still wins over a very wide window.
+		expect(clampSidebarWidth(900, 5000)).toBe(SIDEBAR_WIDTH_MAX);
+	});
+
+	it("rounds fractional drag coordinates to whole pixels (persisted as an integer)", async () => {
+		await settingsStore.setSidebarWidth(301.6);
+		expect(settingsStore.sidebarWidth).toBe(302);
+		expect(saveSettingsMock).toHaveBeenLastCalledWith(expect.objectContaining({ sidebarWidth: 302 }));
+	});
+
+	it("previewSidebarWidth updates the rendered width without saving", () => {
+		settingsStore.previewSidebarWidth(340);
+
+		expect(settingsStore.sidebarWidth).toBe(340);
+		expect(saveSettingsMock).not.toHaveBeenCalled();
+	});
+
+	it("rolls back to the last *persisted* width when the drag-end save fails — not to the last previewed one", async () => {
+		await settingsStore.setSidebarWidth(300);
+		settingsStore.previewSidebarWidth(420);
+		saveSettingsMock.mockRejectedValueOnce(new Error("disk full"));
+
+		await expect(settingsStore.setSidebarWidth(420)).rejects.toThrow("disk full");
+
+		expect(settingsStore.sidebarWidth).toBe(300);
+	});
+
+	it("round-trips through load() like every other field, clamping a hand-edited file", async () => {
+		getSettingsMock.mockResolvedValue(dto({ sidebarWidth: 9000 }));
+		await settingsStore.load();
+		expect(settingsStore.sidebarWidth).toBe(SIDEBAR_WIDTH_MAX);
+
+		getSettingsMock.mockResolvedValue(dto({ sidebarWidth: 315 }));
+		await settingsStore.load();
+		expect(settingsStore.sidebarWidth).toBe(315);
+	});
+});
+
+describe("settingsStore.restoreSession — FR-19", () => {
+	it("defaults to on before load() has run", () => {
+		expect(settingsStore.restoreSession).toBe(true);
+	});
+
+	it("load() applies the stored value, and treats a payload that lacks the field as on", async () => {
+		getSettingsMock.mockResolvedValue(dto({ restoreSession: false }));
+		await settingsStore.load();
+		expect(settingsStore.restoreSession).toBe(false);
+
+		const withoutField: Partial<SettingsDto> = dto();
+		delete withoutField.restoreSession;
+		getSettingsMock.mockResolvedValue(withoutField);
+		await settingsStore.load();
+		expect(settingsStore.restoreSession).toBe(true);
+	});
+
+	it("setRestoreSession() saves the new value alongside every other setting", async () => {
+		await settingsStore.setRestoreSession(false);
+
+		expect(settingsStore.restoreSession).toBe(false);
+		expect(saveSettingsMock).toHaveBeenCalledWith(
+			expect.objectContaining({ restoreSession: false, themePreset: "app-default" }),
+		);
+	});
+
+	it("rolls the in-memory value back if the save fails", async () => {
+		saveSettingsMock.mockRejectedValue(new Error("disk full"));
+		await expect(settingsStore.setRestoreSession(false)).rejects.toThrow("disk full");
+		expect(settingsStore.restoreSession).toBe(true);
 	});
 });

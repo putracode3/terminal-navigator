@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render } from "@testing-library/svelte";
+import { render, fireEvent, screen } from "@testing-library/svelte";
 
 // This suite covers what jsdom *can* verify: that the initial fit() is
 // deferred rather than synchronous. It cannot reproduce the real browser
@@ -12,6 +12,7 @@ const proposeDimensionsMock = vi.fn();
 const openMock = vi.fn();
 const disposeMock = vi.fn();
 let onDataCallback: ((data: string) => void) | undefined;
+let onKeyCallback: (() => void) | undefined;
 let keyEventHandler: ((event: KeyboardEvent) => boolean) | undefined;
 let wheelEventHandler: ((event: WheelEvent) => boolean) | undefined;
 let resizeObserverCallback: (() => void) | undefined;
@@ -25,6 +26,9 @@ const termInstance = {
 	onData: vi.fn((cb: (data: string) => void) => {
 		onDataCallback = cb;
 	}),
+	onKey: vi.fn((cb: () => void) => {
+		onKeyCallback = cb;
+	}),
 	dispose: disposeMock,
 	focus: vi.fn(),
 	refresh: refreshMock,
@@ -36,6 +40,8 @@ const termInstance = {
 		wheelEventHandler = handler;
 	}),
 	getSelection: getSelectionMock,
+	hasSelection: () => !!getSelectionMock(),
+	modes: { mouseTrackingMode: "none" as string },
 	paste: pasteMock,
 	rows: 24,
 	cols: 80,
@@ -153,6 +159,7 @@ beforeEach(() => {
 	openUrlMock.mockReset();
 	openUrlMock.mockResolvedValue(undefined);
 	onDataCallback = undefined;
+	onKeyCallback = undefined;
 	keyEventHandler = undefined;
 	wheelEventHandler = undefined;
 	webLinksHandler = undefined;
@@ -207,6 +214,23 @@ describe("TerminalPane — initial fit timing (see the code comment above the fi
 		await vi.runAllTimersAsync();
 		expect(fitMock).toHaveBeenCalledOnce();
 		expect(resizeTerminalMock).toHaveBeenCalledWith("s1", 24, 80);
+	});
+});
+
+describe("TerminalPane — FR-19 'Restored' chip retirement", () => {
+	// The chip must go away on the first *user* key press — and only then.
+	// `onData` also carries the terminal's own automatic replies, so wiring the
+	// chip to it would clear it before the user touched anything.
+	it("marks the pane used on a user key press (onKey), not on terminal-generated data (onData)", async () => {
+		const { terminalStore } = await import("$lib/stores/terminal.svelte");
+		const spy = vi.spyOn(terminalStore, "markPaneUsed");
+		render(TerminalPane, { sessionId: "restored-1", onFocus: vi.fn(), onExit: vi.fn() });
+
+		onDataCallback!("\u001b[?1;2c"); // e.g. a device-attributes reply the terminal sends by itself
+		expect(spy).not.toHaveBeenCalled();
+
+		onKeyCallback!();
+		expect(spy).toHaveBeenCalledWith("restored-1");
 	});
 });
 
@@ -275,6 +299,69 @@ describe("TerminalPane — initial-resize gating (regression: keystrokes typed r
 		await Promise.resolve();
 
 		expect(writeTerminalMock).toHaveBeenCalledWith("s1", "t");
+	});
+});
+
+describe("TerminalPane — Copy as paragraph (shortcut + right-click menu)", () => {
+	const WRAPPED = "  baris satu yang\n  lanjutannya di sini";
+	const JOINED = "baris satu yang lanjutannya di sini";
+
+	function altCopy(): KeyboardEvent {
+		return { type: "keydown", ctrlKey: true, altKey: true, shiftKey: false, code: "KeyC", preventDefault: vi.fn() } as unknown as KeyboardEvent;
+	}
+
+	it("Ctrl+Alt+C copies the selection with hard-wrapped lines re-joined", () => {
+		getSelectionMock.mockReturnValue(WRAPPED);
+		render(TerminalPane, { sessionId: "s1", onFocus: vi.fn(), onExit: vi.fn() });
+		const handled = keyEventHandler!(altCopy());
+		expect(handled).toBe(false);
+		expect(writeTextMock).toHaveBeenCalledWith(JOINED);
+	});
+
+	it("plain Ctrl+Shift+C still copies verbatim (no joining)", () => {
+		getSelectionMock.mockReturnValue(WRAPPED);
+		render(TerminalPane, { sessionId: "s1", onFocus: vi.fn(), onExit: vi.fn() });
+		keyEventHandler!({ type: "keydown", ctrlKey: true, shiftKey: true, code: "KeyC", preventDefault: vi.fn() } as unknown as KeyboardEvent);
+		expect(writeTextMock).toHaveBeenCalledWith(WRAPPED);
+	});
+
+	it("right-click with a selection offers Copy / Copy as paragraph / Paste; Copy as paragraph joins", async () => {
+		getSelectionMock.mockReturnValue(WRAPPED);
+		const { container } = render(TerminalPane, { sessionId: "s1", onFocus: vi.fn(), onExit: vi.fn() });
+		await fireEvent.contextMenu(container.querySelector(".pane")!);
+		expect(screen.getByRole("menuitem", { name: "Copy" })).toBeTruthy();
+		expect(screen.getByRole("menuitem", { name: "Paste" })).toBeTruthy();
+		await fireEvent.click(screen.getByRole("menuitem", { name: "Copy as paragraph" }));
+		expect(writeTextMock).toHaveBeenCalledWith(JOINED);
+	});
+
+	it("returns keyboard focus to the terminal after a menu item is chosen (the menu's button unmounts, which would otherwise leave focus on <body>)", async () => {
+		getSelectionMock.mockReturnValue(WRAPPED);
+		const { container } = render(TerminalPane, { sessionId: "s1", onFocus: vi.fn(), onExit: vi.fn() });
+		termInstance.focus.mockClear();
+		await fireEvent.contextMenu(container.querySelector(".pane")!);
+		await fireEvent.click(screen.getByRole("menuitem", { name: "Copy" }));
+		expect(termInstance.focus).toHaveBeenCalled();
+	});
+
+	it("right-click without a selection offers only Paste", async () => {
+		getSelectionMock.mockReturnValue("");
+		const { container } = render(TerminalPane, { sessionId: "s1", onFocus: vi.fn(), onExit: vi.fn() });
+		await fireEvent.contextMenu(container.querySelector(".pane")!);
+		expect(screen.queryByRole("menuitem", { name: "Copy as paragraph" })).toBeNull();
+		expect(screen.getByRole("menuitem", { name: "Paste" })).toBeTruthy();
+	});
+
+	it("right-click is left to a full-screen app that tracks the mouse", async () => {
+		getSelectionMock.mockReturnValue(WRAPPED);
+		termInstance.modes.mouseTrackingMode = "any";
+		try {
+			const { container } = render(TerminalPane, { sessionId: "s1", onFocus: vi.fn(), onExit: vi.fn() });
+			await fireEvent.contextMenu(container.querySelector(".pane")!);
+			expect(screen.queryByRole("menuitem", { name: "Paste" })).toBeNull();
+		} finally {
+			termInstance.modes.mouseTrackingMode = "none";
+		}
 	});
 });
 

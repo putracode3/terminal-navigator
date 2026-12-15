@@ -33,11 +33,39 @@ pub enum ThemeMode {
     System,
 }
 
+/// FR-18 (design v3.7): the sidebar's width in px. These three constants are
+/// the backend half of a clamp that is deliberately stated in three places —
+/// here (a hand-edited settings.json must degrade to a usable width, not an
+/// off-screen sidebar), `tokens.css`'s `--sidebar-width*` (what the design
+/// system renders), and `settings.svelte.ts`'s own copy (the drag speaks
+/// pixels while the tokens are rem). Keep them in lockstep.
+pub const SIDEBAR_WIDTH_DEFAULT: u32 = 260;
+pub const SIDEBAR_WIDTH_MIN: u32 = 180;
+pub const SIDEBAR_WIDTH_MAX: u32 = 480;
+
+/// Clamps any width into the documented range. Called on load *and* on save,
+/// so neither a hand-edited file nor a caller can persist an unusable value.
+pub fn clamp_sidebar_width(width: u32) -> u32 {
+    width.clamp(SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX)
+}
+
+/// `#[serde(default = ...)]` target for `sidebar_width` — see that field.
+pub fn default_sidebar_width() -> u32 {
+    SIDEBAR_WIDTH_DEFAULT
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     pub theme_preset: String,
     pub keybindings: HashMap<String, String>,
     pub sidebar_position: SidebarPosition,
+    /// FR-18 (design v3.7): the user-resizable sidebar's width in px, beside
+    /// `sidebar_position` because it is the same kind of non-sensitive chrome
+    /// preference (ADR-0009, NFR-8). Absent key → the default, which is also
+    /// what double-clicking the resize handle resets to. `#[serde(default)]`
+    /// for the same backward-compatibility reason as the fields below.
+    #[serde(default = "default_sidebar_width")]
+    pub sidebar_width: u32,
     /// App-chrome light/dark/system (design.md §4.1a, v2.5). `#[serde(default)]`
     /// for the same backward-compatibility reason as `glass_intensity` below —
     /// every settings.json written before this field existed must still load.
@@ -73,6 +101,17 @@ pub struct Settings {
     /// field existed would fail to parse.
     #[serde(default)]
     pub folder_expanded: HashMap<String, bool>,
+    /// FR-19: "Restore previous session on launch". The layout itself lives
+    /// in `session_store` (ADR-0015); only the on/off preference is here.
+    /// Default **on** — and `#[serde(default = ...)]`, not a bare
+    /// `#[serde(default)]`, because a bare one would give `false`, silently
+    /// turning the feature off for every existing install.
+    #[serde(default = "default_restore_session")]
+    pub restore_session: bool,
+}
+
+pub fn default_restore_session() -> bool {
+    true
 }
 
 impl Default for Settings {
@@ -81,6 +120,8 @@ impl Default for Settings {
             theme_preset: "app-default".to_string(),
             keybindings: default_keybindings(),
             sidebar_position: SidebarPosition::Left,
+            // FR-18: components.md's `--sidebar-width` default (260px).
+            sidebar_width: SIDEBAR_WIDTH_DEFAULT,
             // design.md §4.1a: dark remains the default app-chrome theme.
             theme_mode: ThemeMode::Dark,
             // design.md §4.6: the app looks exactly as it does today until
@@ -91,6 +132,7 @@ impl Default for Settings {
             // components.md: no folder has been collapsed yet, so nothing
             // to record — absence already means expanded.
             folder_expanded: HashMap::new(),
+            restore_session: true,
         }
     }
 }
@@ -101,6 +143,7 @@ impl Default for Settings {
 fn default_keybindings() -> HashMap<String, String> {
     [
         ("clipboard.copy", "Ctrl+Shift+C"),
+        ("clipboard.copyParagraph", "Ctrl+Alt+C"),
         ("clipboard.paste", "Ctrl+Shift+V"),
         ("pane.splitBottom", "Alt+Shift+D"),
         ("pane.splitRight", "Alt+Shift+R"),
@@ -118,6 +161,7 @@ fn default_keybindings() -> HashMap<String, String> {
         ("terminal.nextTab", "Ctrl+Tab"),
         ("terminal.previousTab", "Ctrl+Shift+Tab"),
         ("sidebar.toggle", "Ctrl+B"),
+        ("sidebar.search", "Ctrl+F"),
     ]
     .into_iter()
     .map(|(action, combo)| (action.to_string(), combo.to_string()))
@@ -149,6 +193,10 @@ pub fn load(path: &Path) -> Result<Settings, SettingsStoreError> {
     }
     let raw = std::fs::read_to_string(path)?;
     let mut settings: Settings = serde_json::from_str(&raw).map_err(|_| SettingsStoreError::Corrupted)?;
+    // FR-18: a hand-edited/out-of-range width degrades to a usable one and the
+    // app still starts — no error surfaced, same tolerance `folder_expanded`
+    // and the keybinding map already get.
+    settings.sidebar_width = clamp_sidebar_width(settings.sidebar_width);
     backfill_missing_keybindings(&mut settings);
     Ok(settings)
 }
@@ -177,8 +225,13 @@ fn backfill_missing_keybindings(settings: &mut Settings) {
 /// rename in the same directory — crash-safe, same reasoning as ADR-0010
 /// even though this file holds nothing sensitive).
 pub fn save(path: &Path, settings: &Settings) -> Result<(), SettingsStoreError> {
-    validate(settings)?;
-    let json = serde_json::to_string_pretty(settings).map_err(|_| SettingsStoreError::Corrupted)?;
+    // FR-18: clamp here rather than rejecting, so an out-of-range width can
+    // never reach the file no matter which caller produced it. The command
+    // layer also clamps before returning, so the frontend sees what was saved.
+    let mut settings = settings.clone();
+    settings.sidebar_width = clamp_sidebar_width(settings.sidebar_width);
+    validate(&settings)?;
+    let json = serde_json::to_string_pretty(&settings).map_err(|_| SettingsStoreError::Corrupted)?;
     write_atomic(path, json.as_bytes())?;
     Ok(())
 }
@@ -234,10 +287,75 @@ mod tests {
         assert_eq!(settings, Settings::default());
     }
 
+    /// FR-18: the default width is the design package's `--sidebar-width`
+    /// (260px) — the same value double-clicking the resize handle resets to.
     #[test]
-    fn defaults_include_all_eighteen_registry_actions() {
+    fn sidebar_width_defaults_to_the_design_token_value() {
+        assert_eq!(Settings::default().sidebar_width, 260);
+    }
+
+    /// FR-18: an out-of-range width in a hand-edited settings.json must
+    /// degrade to a usable one and still load — never an error, never an
+    /// off-screen sidebar (components.md, Sidebar layout).
+    #[test]
+    fn load_clamps_an_out_of_range_sidebar_width() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(
+            &path,
+            r#"{
+                "theme_preset": "app-default",
+                "keybindings": {},
+                "sidebar_position": "left",
+                "sidebar_width": 5000
+            }"#,
+        )
+        .unwrap();
+
+        assert_eq!(load(&path).unwrap().sidebar_width, SIDEBAR_WIDTH_MAX);
+
+        std::fs::write(&path, std::fs::read_to_string(&path).unwrap().replace("5000", "10")).unwrap();
+        assert_eq!(load(&path).unwrap().sidebar_width, SIDEBAR_WIDTH_MIN);
+    }
+
+    /// FR-18: a settings.json written before this field existed still loads,
+    /// without the field's absence being mistaken for corruption.
+    #[test]
+    fn load_accepts_settings_file_written_before_sidebar_width_existed() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(
+            &path,
+            r#"{
+                "theme_preset": "app-default",
+                "keybindings": {"clipboard.copy": "Ctrl+Shift+C"},
+                "sidebar_position": "left"
+            }"#,
+        )
+        .unwrap();
+
+        assert_eq!(load(&path).unwrap().sidebar_width, SIDEBAR_WIDTH_DEFAULT);
+    }
+
+    /// FR-18: `save` clamps too, so no caller can put an unusable width in
+    /// the file — and the clamped value is what a subsequent load returns.
+    #[test]
+    fn save_clamps_an_out_of_range_sidebar_width() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut settings = Settings::default();
+        settings.sidebar_width = 9_999;
+
+        save(&path, &settings).unwrap();
+
+        assert_eq!(load(&path).unwrap().sidebar_width, SIDEBAR_WIDTH_MAX);
+    }
+
+    #[test]
+    fn defaults_include_all_twenty_registry_actions() {
         let settings = Settings::default();
-        assert_eq!(settings.keybindings.len(), 18);
+        assert_eq!(settings.keybindings.len(), 20);
+        assert_eq!(settings.keybindings.get("clipboard.copyParagraph"), Some(&"Ctrl+Alt+C".to_string()));
         assert_eq!(settings.keybindings.get("clipboard.copy"), Some(&"Ctrl+Shift+C".to_string()));
         assert_eq!(settings.keybindings.get("pane.moveFocusDown"), Some(&"Alt+ArrowDown".to_string()));
         assert_eq!(settings.keybindings.get("pane.moveLeft"), Some(&"Alt+Shift+ArrowLeft".to_string()));
@@ -250,6 +368,7 @@ mod tests {
         assert_eq!(settings.keybindings.get("terminal.nextTab"), Some(&"Ctrl+Tab".to_string()));
         assert_eq!(settings.keybindings.get("terminal.previousTab"), Some(&"Ctrl+Shift+Tab".to_string()));
         assert_eq!(settings.keybindings.get("sidebar.toggle"), Some(&"Ctrl+B".to_string()));
+        assert_eq!(settings.keybindings.get("sidebar.search"), Some(&"Ctrl+F".to_string()));
     }
 
     /// Regression: adding `glass_intensity` (FR-14) must not orphan the
@@ -501,6 +620,27 @@ mod tests {
         let loaded = load(&path).unwrap();
         assert_eq!(loaded.glass_intensity, 0.8);
         assert_eq!(loaded.window_transparency, 0.3);
+    }
+
+    #[test]
+    fn load_accepts_settings_file_written_before_restore_session_existed_and_defaults_it_on() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut value = serde_json::to_value(Settings::default()).unwrap();
+        value.as_object_mut().unwrap().remove("restore_session");
+        std::fs::write(&path, serde_json::to_string(&value).unwrap()).unwrap();
+
+        let loaded = load(&path).unwrap();
+        assert!(loaded.restore_session, "a pre-FR-19 file must mean 'on', not serde's bool default of false");
+    }
+
+    #[test]
+    fn restore_session_off_persists_through_save_and_load() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let settings = Settings { restore_session: false, ..Settings::default() };
+        save(&path, &settings).unwrap();
+        assert!(!load(&path).unwrap().restore_session);
     }
 
     #[test]

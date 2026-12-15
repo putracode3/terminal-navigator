@@ -1,22 +1,29 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/svelte";
+import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 
 const addProjectMock = vi.fn();
 const updateProjectMock = vi.fn();
+// v3.7 "Add project here": a folder destination refetches the tree and
+// force-expands the folder, both of which go through IPC.
+const listSidebarEntriesMock = vi.fn();
+const saveSettingsMock = vi.fn();
 vi.mock("$lib/api", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("$lib/api")>();
 	return {
 		...actual,
 		addProject: (...args: unknown[]) => addProjectMock(...args),
 		updateProject: (...args: unknown[]) => updateProjectMock(...args),
+		listSidebarEntries: (...args: unknown[]) => listSidebarEntriesMock(...args),
+		saveSettings: (...args: unknown[]) => saveSettingsMock(...args),
 	};
 });
 
 import ProjectFormModal from "./ProjectFormModal.svelte";
 import { appStore } from "$lib/stores/app.svelte";
-import type { ProjectDto } from "$lib/api";
+import { settingsStore } from "$lib/stores/settings.svelte";
+import type { FolderDto, ProjectDto } from "$lib/api";
 
 const existingProject: ProjectDto = {
 	id: "proj-1",
@@ -29,7 +36,11 @@ const existingProject: ProjectDto = {
 beforeEach(() => {
 	addProjectMock.mockReset();
 	updateProjectMock.mockReset();
+	listSidebarEntriesMock.mockReset();
+	saveSettingsMock.mockReset();
+	saveSettingsMock.mockResolvedValue(undefined);
 	appStore.entries = [];
+	settingsStore.folderExpanded = {};
 });
 
 describe("ProjectFormModal — add mode", () => {
@@ -49,12 +60,17 @@ describe("ProjectFormModal — add mode", () => {
 
 		await fireEvent.click(screen.getByRole("button", { name: "Save project" }));
 
-		expect(addProjectMock).toHaveBeenCalledWith({
-			name: "new-project",
-			path: "/tmp/new-project",
-			setupCommands: ["nvm use", "docker-compose up"],
-			notes: "n",
-		});
+		expect(addProjectMock).toHaveBeenCalledWith(
+			{
+				name: "new-project",
+				path: "/tmp/new-project",
+				setupCommands: ["nvm use", "docker-compose up"],
+				notes: "n",
+			},
+			// v3.7: the plain Add Project form sends an explicit null
+			// destination — no folder is fixed.
+			null,
+		);
 		expect(updateProjectMock).not.toHaveBeenCalled();
 	});
 
@@ -168,5 +184,88 @@ describe("ProjectFormModal — duplicate path warning (FR-01 edge case: warn, do
 		await fireEvent.click(screen.getByRole("button", { name: "Save project" }));
 
 		expect(addProjectMock).toHaveBeenCalled();
+	});
+});
+
+// FR-11 "Add project here" (design v3.7): the folder's Menu opens this same
+// form with the destination fixed. The folder is stated as one muted line,
+// never as a picker, and saving appends the project to that folder rather
+// than to the top level.
+describe("ProjectFormModal — fixed folder destination (v3.7)", () => {
+	const folder: FolderDto = { id: "folder-1", name: "My Folder", members: [] };
+
+	it("states the fixed folder above the Name field", () => {
+		render(ProjectFormModal, { open: true, onClose: vi.fn(), destinationFolder: folder });
+
+		expect(screen.getByText(/Adding to/)).toHaveTextContent("Adding to My Folder");
+	});
+
+	it("renders no 'Adding to' line and no picker for a plain add", () => {
+		render(ProjectFormModal, { open: true, onClose: vi.fn() });
+
+		expect(screen.queryByText(/Adding to/)).toBeNull();
+		expect(screen.queryByRole("combobox")).toBeNull();
+	});
+
+	it("sends the folder as the add_project destination", async () => {
+		addProjectMock.mockResolvedValue({ ...existingProject, id: "new-id" });
+		listSidebarEntriesMock.mockResolvedValue([{ type: "folder", ...folder }]);
+		render(ProjectFormModal, { open: true, onClose: vi.fn(), destinationFolder: folder });
+
+		await fireEvent.input(screen.getByLabelText("Name"), { target: { value: "new-project" } });
+		await fireEvent.click(screen.getByRole("button", { name: "Save project" }));
+
+		expect(addProjectMock).toHaveBeenCalledWith(expect.objectContaining({ name: "new-project" }), {
+			type: "folder",
+			folderId: "folder-1",
+		});
+	});
+
+	it("refetches the whole tree instead of replaying it client-side, and force-expands the folder", async () => {
+		const refreshed = [
+			{ type: "folder" as const, ...folder, members: [{ ...existingProject, id: "new-id" }] },
+		];
+		addProjectMock.mockResolvedValue({ ...existingProject, id: "new-id" });
+		listSidebarEntriesMock.mockResolvedValue(refreshed);
+		settingsStore.folderExpanded = { "folder-1": false };
+		const onClose = vi.fn();
+		render(ProjectFormModal, { open: true, onClose, destinationFolder: folder });
+
+		await fireEvent.input(screen.getByLabelText("Name"), { target: { value: "new-project" } });
+		await fireEvent.click(screen.getByRole("button", { name: "Save project" }));
+		// The fixed-destination path awaits two IPCs (add_project, then the tree
+		// refetch) plus the force-expand save, so only the close is observable
+		// synchronously from the test's side.
+		await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+
+		expect(listSidebarEntriesMock).toHaveBeenCalledOnce();
+		expect(appStore.entries).toEqual(refreshed);
+		expect(settingsStore.isFolderExpanded("folder-1")).toBe(true);
+	});
+
+	it("still saves and closes when the force-expand save fails (expansion is cosmetic)", async () => {
+		addProjectMock.mockResolvedValue({ ...existingProject, id: "new-id" });
+		listSidebarEntriesMock.mockResolvedValue([]);
+		saveSettingsMock.mockRejectedValue(new Error("disk full"));
+		const onClose = vi.fn();
+		render(ProjectFormModal, { open: true, onClose, destinationFolder: folder });
+
+		await fireEvent.input(screen.getByLabelText("Name"), { target: { value: "new-project" } });
+		await fireEvent.click(screen.getByRole("button", { name: "Save project" }));
+		await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+
+		expect(screen.queryByText("disk full")).toBeNull();
+	});
+
+	it("shows the backend error and does not close when the folder destination is rejected", async () => {
+		addProjectMock.mockRejectedValue({ kind: "not_found", message: "That folder no longer exists." });
+		const onClose = vi.fn();
+		render(ProjectFormModal, { open: true, onClose, destinationFolder: folder });
+
+		await fireEvent.click(screen.getByRole("button", { name: "Save project" }));
+
+		expect(await screen.findByText("That folder no longer exists.")).toBeInTheDocument();
+		expect(onClose).not.toHaveBeenCalled();
+		expect(listSidebarEntriesMock).not.toHaveBeenCalled();
 	});
 });

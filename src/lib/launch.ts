@@ -1,6 +1,8 @@
 import { appStore } from "$lib/stores/app.svelte";
 import { terminalStore } from "$lib/stores/terminal.svelte";
-import { homeDir, openHomeTerminal, openPlainTerminal, errorMessage } from "$lib/api";
+import { settingsStore } from "$lib/stores/settings.svelte";
+import { enableSessionAutosave } from "$lib/session.svelte";
+import { getSession, homeDir, openHomeTerminal, openPlainTerminal, errorMessage, type SessionLayoutDto } from "$lib/api";
 
 async function spawnInto(sessionId: string, spawn: () => Promise<void>) {
 	try {
@@ -47,4 +49,43 @@ export async function autoOpenHomeOnLaunch(): Promise<void> {
 	if (tab.root.type !== "leaf") return;
 	const sessionId = tab.root.sessionId;
 	await spawnInto(sessionId, () => openHomeTerminal(sessionId));
+}
+
+/** FR-19: rebuilds the saved workspace and spawns every pane as a **plain
+ *  shell** at its saved directory — `openPlainTerminal`, never `openTerminal`,
+ *  so no project's auto-run commands (FR-04) execute on restore (the same
+ *  guarantee, and the same reason, as the FR-01 Home auto-open above: nothing
+ *  may run setup commands without a deliberate click). Returns whether
+ *  anything was restored. Shells start concurrently; the layout is on screen
+ *  before any of them is ready (NFR-1). */
+export async function restoreSessionLayout(layout: SessionLayoutDto): Promise<boolean> {
+	const spawns = terminalStore.restore(layout);
+	if (spawns.length === 0) return false;
+	await Promise.all(spawns.map(({ sessionId, cwd }) => spawnInto(sessionId, () => openPlainTerminal(sessionId, cwd))));
+	return true;
+}
+
+/** The launch decision (FR-19 + FR-01): restore the previous session if the
+ *  preference is on and there is one; otherwise fall back to FR-01's Home
+ *  auto-open, exactly as before. Restore *replaces* the Home auto-open — it
+ *  never adds a second terminal on top of it. Whatever happens, layout saving
+ *  is switched on only afterwards, so the empty pre-launch workspace can never
+ *  overwrite the saved layout (ADR-0015). Needs settings and the project store
+ *  already loaded. */
+export async function launchWorkspace(): Promise<void> {
+	try {
+		let restored = false;
+		if (settingsStore.restoreSession) {
+			try {
+				const layout = await getSession();
+				if (layout) restored = await restoreSessionLayout(layout);
+			} catch (err) {
+				// A broken restore must never leave the user with no terminal.
+				console.error("session restore failed:", errorMessage(err));
+			}
+		}
+		if (!restored) await autoOpenHomeOnLaunch();
+	} finally {
+		enableSessionAutosave();
+	}
 }

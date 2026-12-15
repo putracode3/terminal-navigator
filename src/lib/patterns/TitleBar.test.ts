@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/svelte";
+import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
+import { tick } from "svelte";
 // imported as JSON (tsconfig `resolveJsonModule`) rather than read via node:fs
 // — this repo has no @types/node, so fs/path/url builtins fail `npm run check`
 import capabilities from "../../../src-tauri/capabilities/default.json";
@@ -42,6 +43,8 @@ beforeEach(() => {
 	appStore.ready = true;
 	appStore.search = "";
 	appStore.sidebarHidden = false;
+	appStore.sidebarFilter = "all";
+	appStore.searchFocusRequest = 0;
 });
 
 describe("TitleBar — window controls", () => {
@@ -84,6 +87,120 @@ describe("TitleBar — sidebar toggle (relocated from Sidebar.svelte, v2.8)", ()
 		await fireEvent.click(screen.getByRole("button", { name: "Hide sidebar" }));
 
 		expect(appStore.sidebarHidden).toBe(true);
+	});
+});
+
+describe("TitleBar — sidebar active-only filter (v3.5)", () => {
+	it("toggles appStore.sidebarFilter and swaps its label", async () => {
+		render(TitleBar);
+
+		await fireEvent.click(screen.getByRole("button", { name: "Show only active projects" }));
+
+		expect(appStore.sidebarFilter).toBe("active");
+		expect(screen.getByRole("button", { name: "Show all projects" })).toBeInTheDocument();
+
+		await fireEvent.click(screen.getByRole("button", { name: "Show all projects" }));
+
+		expect(appStore.sidebarFilter).toBe("all");
+		expect(screen.getByRole("button", { name: "Show only active projects" })).toBeInTheDocument();
+	});
+});
+
+describe("TitleBar — project search focus (v3.6, Ctrl+F)", () => {
+	it("does not autofocus the search field on mount", async () => {
+		render(TitleBar);
+		await tick();
+
+		expect(document.activeElement).not.toBe(screen.getByPlaceholderText("Search projects…"));
+	});
+
+	it("focuses the search field and selects its current query when appStore.focusSearch() runs", async () => {
+		appStore.search = "term";
+		render(TitleBar);
+		const input = screen.getByPlaceholderText("Search projects…") as HTMLInputElement;
+
+		appStore.focusSearch();
+		await waitFor(() => expect(document.activeElement).toBe(input));
+
+		expect(input.selectionStart).toBe(0);
+		expect(input.selectionEnd).toBe("term".length);
+	});
+});
+
+describe("TitleBar — search clear control (design v3.7)", () => {
+	it("no clear button while the query is empty and the filter is off", () => {
+		render(TitleBar);
+		expect(screen.queryByRole("button", { name: /^Clear/ })).toBeNull();
+	});
+
+	it("a whitespace-only query is not clearable — it filters nothing (Sidebar trims it)", () => {
+		appStore.search = "   ";
+		render(TitleBar);
+
+		expect(screen.queryByRole("button", { name: /^Clear/ })).toBeNull();
+	});
+
+	it("shows 'Clear search' when only a query is set", async () => {
+		appStore.search = "term";
+		render(TitleBar);
+
+		const button = screen.getByRole("button", { name: "Clear search" });
+		await fireEvent.click(button);
+
+		expect(appStore.search).toBe("");
+		expect(appStore.sidebarFilter).toBe("all");
+	});
+
+	it("shows 'Clear filter' when only the active-only filter is on", async () => {
+		appStore.sidebarFilter = "active";
+		render(TitleBar);
+
+		await fireEvent.click(screen.getByRole("button", { name: "Clear filter" }));
+
+		expect(appStore.sidebarFilter).toBe("all");
+		expect(appStore.search).toBe("");
+	});
+
+	it("shows 'Clear search and filter' when both are set, and clears both (user's explicit choice)", async () => {
+		appStore.search = "term";
+		appStore.sidebarFilter = "active";
+		render(TitleBar);
+
+		await fireEvent.click(screen.getByRole("button", { name: "Clear search and filter" }));
+
+		expect(appStore.search).toBe("");
+		expect(appStore.sidebarFilter).toBe("all");
+	});
+
+	it("returns focus to the field after clearing, so typing replaces the old query", async () => {
+		appStore.search = "term";
+		render(TitleBar);
+		const input = screen.getByPlaceholderText("Search projects…");
+
+		await fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+
+		expect(document.activeElement).toBe(input);
+	});
+
+	it("Escape in the field is the same action as clicking the clear button", async () => {
+		appStore.search = "term";
+		appStore.sidebarFilter = "active";
+		render(TitleBar);
+
+		await fireEvent.keyDown(screen.getByPlaceholderText("Search projects…"), { key: "Escape" });
+
+		expect(appStore.search).toBe("");
+		expect(appStore.sidebarFilter).toBe("all");
+	});
+
+	it("Escape with nothing clearable is not intercepted (must not steal the key from the app)", async () => {
+		render(TitleBar);
+		const input = screen.getByPlaceholderText("Search projects…");
+
+		const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+		input.dispatchEvent(event);
+
+		expect(event.defaultPrevented).toBe(false);
 	});
 });
 

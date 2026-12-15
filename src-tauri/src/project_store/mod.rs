@@ -310,7 +310,29 @@ impl ProjectStore {
     }
 
     pub fn add(&mut self, input: ProjectInput) -> Result<Project, ProjectStoreError> {
+        self.add_to(input, MoveDestination::TopLevel)
+    }
+
+    /// FR-11 (design v3.7, "Add project here"): creates a project directly in
+    /// `destination` — the one folder-population path that drag can never
+    /// express, because there is no project row to drag yet. `Folder` appends
+    /// to the end of that folder's member list, exactly where a drop on the
+    /// folder header itself would put it.
+    ///
+    /// Unlike `move_project`, which already holds a project it must not lose,
+    /// the destination is validated *before* anything is inserted: a missing
+    /// folder leaves the store (and the file) untouched.
+    pub fn add_to(
+        &mut self,
+        input: ProjectInput,
+        destination: MoveDestination,
+    ) -> Result<Project, ProjectStoreError> {
         validate_input(&input)?;
+        if let MoveDestination::Folder(folder_id) = destination {
+            if self.find_folder_mut(folder_id).is_none() {
+                return Err(ProjectStoreError::NotFound(folder_id));
+            }
+        }
         let now = Utc::now();
         let project = Project {
             id: Uuid::new_v4(),
@@ -321,7 +343,14 @@ impl ProjectStore {
             created_at: now,
             updated_at: now,
         };
-        self.entries.push(SidebarEntry::Project(project.clone()));
+        match destination {
+            MoveDestination::TopLevel => self.entries.push(SidebarEntry::Project(project.clone())),
+            MoveDestination::Folder(folder_id) => self
+                .find_folder_mut(folder_id)
+                .expect("existence checked above, before anything was inserted")
+                .members
+                .push(project.clone()),
+        }
         self.persist()?;
         Ok(project)
     }
@@ -1253,6 +1282,75 @@ mod tests {
 
         let folder = folder_by_id(&store, folder_id);
         assert_eq!(folder.members.iter().map(|p| p.id).collect::<Vec<_>>(), vec![b.id, a.id, c.id]);
+    }
+
+    /// FR-11 "Add project here" (design v3.7): the one folder-population path
+    /// drag can never express. Appends to the end of the folder's members —
+    /// the exact position a drop directly on the folder header produces.
+    #[test]
+    fn add_to_a_folder_appends_the_new_project_to_its_member_list() {
+        let dir = tempdir().unwrap();
+        let mut store = ProjectStore::load(dir.path().join("projects.enc"), None).unwrap();
+        let a = store.add(input("a", dir.path().to_path_buf())).unwrap();
+        let b = store.add(input("b", dir.path().to_path_buf())).unwrap();
+        let folder_id = store.merge_or_join(a.id, b.id).unwrap();
+
+        let added = store
+            .add_to(input("added-here", dir.path().to_path_buf()), MoveDestination::Folder(folder_id))
+            .unwrap();
+
+        let folder = folder_by_id(&store, folder_id);
+        assert_eq!(
+            folder.members.iter().map(|p| p.id).collect::<Vec<_>>(),
+            vec![b.id, a.id, added.id],
+            "appended at the end, matching a drop on the folder header"
+        );
+        assert_eq!(
+            store.entries().iter().filter(|e| matches!(e, SidebarEntry::Project(_))).count(),
+            0,
+            "the new project never also appears at top level"
+        );
+    }
+
+    /// FR-18/FR-11 edge case: adding into a folder that no longer exists must
+    /// not silently drop the project somewhere else (unlike `move_project`,
+    /// which has a project in hand and must not lose it). Nothing is inserted
+    /// and nothing is persisted.
+    #[test]
+    fn add_to_a_missing_folder_fails_without_inserting_the_project() {
+        let dir = tempdir().unwrap();
+        let data_file = dir.path().join("projects.enc");
+        let mut store = ProjectStore::load(data_file.clone(), None).unwrap();
+        store.add(input("existing", dir.path().to_path_buf())).unwrap();
+        let before = std::fs::read(&data_file).unwrap();
+
+        let result = store.add_to(
+            input("never-added", dir.path().to_path_buf()),
+            MoveDestination::Folder(Uuid::new_v4()),
+        );
+
+        assert!(matches!(result, Err(ProjectStoreError::NotFound(_))));
+        assert_eq!(store.entries().len(), 1, "no orphan project at top level");
+        assert_eq!(std::fs::read(&data_file).unwrap(), before, "no write at all");
+    }
+
+    /// FR-11: `add` (the plain Add Project form) stays a top-level append —
+    /// this pins that `add_to`'s folder branch didn't leak into the default
+    /// path.
+    #[test]
+    fn add_without_a_destination_still_appends_at_top_level() {
+        let dir = tempdir().unwrap();
+        let mut store = ProjectStore::load(dir.path().join("projects.enc"), None).unwrap();
+        let folder_id = store
+            .add(input("anchor", dir.path().to_path_buf()))
+            .map(|p| p.id)
+            .unwrap();
+        let other = store.add(input("other", dir.path().to_path_buf())).unwrap();
+        store.merge_or_join(other.id, folder_id).unwrap();
+
+        let added = store.add(input("plain", dir.path().to_path_buf())).unwrap();
+
+        assert_eq!(project_at(&store, 1).id, added.id);
     }
 
     /// Regression, code review M1: dragging a 1-member folder's sole member

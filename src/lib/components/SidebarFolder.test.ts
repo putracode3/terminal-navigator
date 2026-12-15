@@ -48,6 +48,7 @@ function baseProps(overrides: Partial<Record<string, unknown>> = {}) {
 		onDragStart: vi.fn(),
 		onDragEnd: vi.fn(),
 		onRename: vi.fn(),
+		onAddProject: vi.fn(),
 		memberRow,
 		...overrides,
 	};
@@ -125,16 +126,15 @@ describe("SidebarFolder — expand/collapse", () => {
 
 // components.md v2.4: rename moved from left-click to right-click. Left-click
 // on the name now falls through to the header's expand/collapse like every
-// other click on the row.
-describe("SidebarFolder — rename (FR-11)", () => {
-	function startRenaming(container: HTMLElement) {
-		return fireEvent.contextMenu(container.querySelector(".header") as HTMLElement);
-	}
-
-	it("right-clicking the header enters renaming mode with the current name pre-filled", async () => {
+// other click on the row. v3.7: right-click opens the folder's Menu instead
+// of renaming directly — rename is chosen from it (or via F2).
+describe("SidebarFolder — Folder Menu (v3.7)", () => {
+	it("right-clicking the header opens a context menu with 'Add project here' then 'Rename'", async () => {
 		const { container } = render(SidebarFolder, baseProps());
-		await startRenaming(container);
-		expect(screen.getByLabelText("Rename My Folder")).toHaveValue("My Folder");
+		await fireEvent.contextMenu(container.querySelector(".header") as HTMLElement);
+
+		const items = screen.getAllByRole("menuitem").map((el) => el.textContent);
+		expect(items).toEqual(["Add project here", "Rename"]);
 	});
 
 	it("right-clicking suppresses the webview's own context menu", async () => {
@@ -142,6 +142,109 @@ describe("SidebarFolder — rename (FR-11)", () => {
 		const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
 		(container.querySelector(".header") as HTMLElement).dispatchEvent(event);
 		expect(event.defaultPrevented).toBe(true);
+	});
+
+	it("the trailing ⋮ button opens the identical menu (anchored variant)", async () => {
+		render(SidebarFolder, baseProps());
+		await fireEvent.click(screen.getByRole("button", { name: "More actions for My Folder" }));
+
+		const items = screen.getAllByRole("menuitem").map((el) => el.textContent);
+		expect(items).toEqual(["Add project here", "Rename"]);
+	});
+
+	it("Escape returns focus to the header — never to <body> (Menu's Escape rule, context variant)", async () => {
+		vi.useFakeTimers();
+		try {
+			const { container } = render(SidebarFolder, baseProps());
+			const header = container.querySelector(".header") as HTMLElement;
+			// Programmatic-only focus target: the header must not join the Tab order.
+			expect(header).toHaveAttribute("tabindex", "-1");
+
+			await fireEvent.contextMenu(header);
+			// Menu attaches its window listeners one macrotask late (so the
+			// opening click can't immediately close it) — flushed deterministically.
+			await vi.runAllTimersAsync();
+			expect(document.activeElement).not.toBe(header);
+
+			window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+
+			expect(document.activeElement).toBe(header);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("Escape returns focus to the ⋮ trigger (anchored variant)", async () => {
+		vi.useFakeTimers();
+		try {
+			render(SidebarFolder, baseProps());
+			const trigger = screen.getByRole("button", { name: "More actions for My Folder" });
+
+			await fireEvent.click(trigger);
+			await vi.runAllTimersAsync();
+			expect(document.activeElement).not.toBe(trigger);
+
+			window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+
+			expect(document.activeElement).toBe(trigger);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("the ⋮ trigger reports its own open state (aria-expanded)", async () => {
+		render(SidebarFolder, baseProps());
+		const trigger = screen.getByRole("button", { name: "More actions for My Folder" });
+		expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+		await fireEvent.click(trigger);
+
+		expect(trigger).toHaveAttribute("aria-expanded", "true");
+	});
+
+	it("selecting 'Add project here' calls onAddProject, not onRename", async () => {
+		const onAddProject = vi.fn();
+		const onRename = vi.fn();
+		const { container } = render(SidebarFolder, baseProps({ onAddProject, onRename }));
+
+		await fireEvent.contextMenu(container.querySelector(".header") as HTMLElement);
+		await fireEvent.click(screen.getByRole("menuitem", { name: "Add project here" }));
+
+		expect(onAddProject).toHaveBeenCalledOnce();
+		expect(onRename).not.toHaveBeenCalled();
+	});
+
+	it("the header's name no longer promises a rename on right-click", () => {
+		render(SidebarFolder, baseProps());
+		expect(screen.getByRole("button", { name: "My Folder" })).toHaveAttribute(
+			"title",
+			"Right-click for folder actions",
+		);
+	});
+
+	it("right-clicking while already renaming leaves the field's native menu alone and summons no Menu", async () => {
+		const { container } = render(SidebarFolder, baseProps());
+		await fireEvent.contextMenu(container.querySelector(".header") as HTMLElement);
+		await fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+
+		const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+		screen.getByLabelText("Rename My Folder").dispatchEvent(event);
+
+		expect(event.defaultPrevented).toBe(false);
+		expect(screen.queryByRole("menu")).toBeNull();
+	});
+});
+
+describe("SidebarFolder — rename (FR-11)", () => {
+	async function startRenaming(container: HTMLElement) {
+		await fireEvent.contextMenu(container.querySelector(".header") as HTMLElement);
+		await fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+	}
+
+	it("choosing 'Rename' enters renaming mode with the current name pre-filled", async () => {
+		const { container } = render(SidebarFolder, baseProps());
+		await startRenaming(container);
+		expect(screen.getByLabelText("Rename My Folder")).toHaveValue("My Folder");
 	});
 
 	it("left-clicking the name toggles expand/collapse instead of renaming", async () => {
@@ -159,16 +262,6 @@ describe("SidebarFolder — rename (FR-11)", () => {
 		await fireEvent.keyDown(screen.getByRole("button", { name: "My Folder" }), { key: "F2" });
 
 		expect(screen.getByLabelText("Rename My Folder")).toHaveValue("My Folder");
-	});
-
-	it("right-clicking while already renaming leaves the field's native menu alone", async () => {
-		const { container } = render(SidebarFolder, baseProps());
-		await startRenaming(container);
-
-		const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
-		screen.getByLabelText("Rename My Folder").dispatchEvent(event);
-
-		expect(event.defaultPrevented).toBe(false);
 	});
 
 	it("Enter commits a changed, non-blank name", async () => {
@@ -236,6 +329,7 @@ describe("SidebarFolder — drag source (reorder-only, components.md Do/Don't)",
 	it("is not draggable while renaming", async () => {
 		const { container } = render(SidebarFolder, baseProps());
 		await fireEvent.contextMenu(container.querySelector(".header") as HTMLElement);
+		await fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
 		expect(container.querySelector(".header")).toHaveAttribute("draggable", "false");
 	});
 

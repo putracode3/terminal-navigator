@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/svelte";
+import { tick } from "svelte";
 
 const deleteProjectMock = vi.fn();
 const pathExistsMock = vi.fn();
@@ -9,6 +10,9 @@ const moveProjectMock = vi.fn();
 const reorderFolderMock = vi.fn();
 const renameFolderMock = vi.fn();
 const listSidebarEntriesMock = vi.fn();
+// FR-18 (v3.7): the resize handle persists through settingsStore.setSidebarWidth,
+// which calls saveSettings — mocked here like every other IPC in this file.
+const saveSettingsMock = vi.fn();
 vi.mock("$lib/api", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("$lib/api")>();
 	return {
@@ -21,12 +25,19 @@ vi.mock("$lib/api", async (importOriginal) => {
 		reorderFolder: (...args: unknown[]) => reorderFolderMock(...args),
 		renameFolder: (...args: unknown[]) => renameFolderMock(...args),
 		listSidebarEntries: (...args: unknown[]) => listSidebarEntriesMock(...args),
+		saveSettings: (...args: unknown[]) => saveSettingsMock(...args),
 	};
 });
 
 import Sidebar from "./Sidebar.svelte";
 import { appStore } from "$lib/stores/app.svelte";
 import { terminalStore } from "$lib/stores/terminal.svelte";
+import {
+	settingsStore,
+	SIDEBAR_WIDTH_DEFAULT,
+	SIDEBAR_WIDTH_MAX,
+	SIDEBAR_WIDTH_MIN,
+} from "$lib/stores/settings.svelte";
 import type { ProjectDto, SidebarEntryDto } from "$lib/api";
 
 function projectEntry(overrides: Partial<ProjectDto> = {}): SidebarEntryDto {
@@ -76,12 +87,17 @@ beforeEach(() => {
 	reorderFolderMock.mockReset();
 	renameFolderMock.mockReset();
 	listSidebarEntriesMock.mockReset();
+	saveSettingsMock.mockReset();
+	saveSettingsMock.mockResolvedValue(undefined);
 	closeTerminalMock.mockResolvedValue(undefined);
 	deleteProjectMock.mockResolvedValue(undefined);
 	pathExistsMock.mockResolvedValue(true);
 	appStore.entries = [];
 	appStore.sidebarHidden = false;
+	appStore.sidebarFilter = "all";
 	appStore.sidebarDrag = null;
+	settingsStore.sidebarWidth = SIDEBAR_WIDTH_DEFAULT;
+	settingsStore.sidebarPosition = "left";
 	terminalStore.tabs = [];
 	terminalStore.activeTabId = null;
 });
@@ -114,6 +130,71 @@ describe("Sidebar — invalid path indicator (FR-01 edge case)", () => {
 		await fireEvent.click(row);
 
 		expect(onOpenProject).toHaveBeenCalledOnce();
+	});
+});
+
+describe("Sidebar — active-only filter (v3.5)", () => {
+	it("shows only projects with at least one open session", async () => {
+		appStore.entries = [
+			projectEntry({ id: "a", name: "alpha", path: "/alpha" }),
+			projectEntry({ id: "b", name: "beta", path: "/beta" }),
+		];
+		terminalStore.openTab("a", "alpha", "/alpha");
+		appStore.sidebarFilter = "active";
+
+		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+
+		expect(await screen.findByText("alpha")).toBeInTheDocument();
+		expect(screen.queryByText("beta")).toBeNull();
+	});
+
+	it("shows a dedicated empty message when nothing is running", async () => {
+		appStore.entries = [projectEntry({ id: "a", name: "alpha", path: "/alpha" })];
+		appStore.sidebarFilter = "active";
+
+		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+
+		expect(await screen.findByText("No active projects.")).toBeInTheDocument();
+	});
+
+	it("renders a flat list, setting folder grouping aside like search mode", async () => {
+		appStore.entries = [
+			folderEntry("folder-1", "My Folder", [
+				project({ id: "a", name: "alpha" }),
+				project({ id: "b", name: "beta" }),
+			]),
+		];
+		terminalStore.openTab("a", "alpha", "/tmp/demo");
+		appStore.sidebarFilter = "active";
+
+		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+
+		expect(await screen.findByText("alpha")).toBeInTheDocument();
+		expect(screen.queryByText("beta")).toBeNull();
+		expect(screen.queryByText("My Folder")).toBeNull();
+	});
+
+	it("disables sidebar reorder/merge drop targets while filtering (visible order is not tree order)", async () => {
+		appStore.entries = [
+			projectEntry({ id: "a", name: "alpha", path: "/alpha" }),
+			projectEntry({ id: "b", name: "beta", path: "/beta" }),
+		];
+		terminalStore.openTab("a", "alpha", "/alpha");
+		terminalStore.openTab("b", "beta", "/beta");
+		appStore.sidebarFilter = "active";
+		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+
+		appStore.startDraggingSidebarEntry("project", "a");
+		await flush();
+		const targetRow = screen.getByText("beta").closest(".item") as HTMLElement;
+		stubRect(targetRow, 0, 40);
+		dragOverAt(targetRow, 20); // middle band would normally mean "merge"
+		await fireEvent.drop(targetRow);
+		await flush();
+
+		expect(targetRow).not.toHaveClass("drop-merge");
+		expect(mergeProjectsMock).not.toHaveBeenCalled();
+		expect(moveProjectMock).not.toHaveBeenCalled();
 	});
 });
 
@@ -321,8 +402,10 @@ describe("Sidebar — FR-11 sidebar folder drag-drop", () => {
 		listSidebarEntriesMock.mockResolvedValue([folderEntry("folder-1", "New Name", [project({ id: "m1" })])]);
 		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 
-		// components.md v2.4: rename is a right-click gesture now.
+		// components.md v3.7: rename is chosen from the folder's Menu (right-
+		// click or ⋮), no longer a direct right-click gesture.
 		await fireEvent.contextMenu(screen.getByText("Old Name").closest(".header") as HTMLElement);
+		await fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
 		const input = screen.getByLabelText("Rename Old Name");
 		await fireEvent.input(input, { target: { value: "New Name" } });
 		await fireEvent.keyDown(input, { key: "Enter" });
@@ -330,6 +413,45 @@ describe("Sidebar — FR-11 sidebar folder drag-drop", () => {
 
 		expect(renameFolderMock).toHaveBeenCalledWith("folder-1", "New Name");
 		expect(listSidebarEntriesMock).toHaveBeenCalledOnce();
+	});
+
+	// FR-11 "Add project here" (design v3.7): the folder's Menu opens the
+	// Add Project modal with that folder fixed as the destination.
+	it("choosing 'Add project here' opens the Add Project form stating that folder", async () => {
+		appStore.entries = [folderEntry("folder-1", "My Folder", [project({ id: "m1" })])];
+		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+
+		await fireEvent.click(screen.getByRole("button", { name: "More actions for My Folder" }));
+		await fireEvent.click(screen.getByRole("menuitem", { name: "Add project here" }));
+		await flush();
+
+		expect(screen.getByRole("dialog", { name: "Add project" })).toBeInTheDocument();
+		expect(screen.getByText(/Adding to/)).toHaveTextContent("Adding to My Folder");
+	});
+
+	it("'Add project here' does not also start a rename", async () => {
+		appStore.entries = [folderEntry("folder-1", "My Folder", [project({ id: "m1" })])];
+		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+
+		await fireEvent.click(screen.getByRole("button", { name: "More actions for My Folder" }));
+		await fireEvent.click(screen.getByRole("menuitem", { name: "Add project here" }));
+		await flush();
+
+		expect(screen.queryByLabelText("Rename My Folder")).toBeNull();
+	});
+
+	it("closing the fixed-destination form clears the folder so the next Add is a plain one", async () => {
+		appStore.entries = [folderEntry("folder-1", "My Folder", [project({ id: "m1" })])];
+		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+
+		await fireEvent.click(screen.getByRole("button", { name: "More actions for My Folder" }));
+		await fireEvent.click(screen.getByRole("menuitem", { name: "Add project here" }));
+		await flush();
+		await fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
+		await flush();
+
+		expect(screen.queryByRole("dialog", { name: "Add project" })).toBeNull();
+		expect(screen.queryByText(/Adding to/)).toBeNull();
 	});
 
 	it("dropping a dragged item onto itself is a no-op (no backend call)", async () => {
@@ -409,5 +531,404 @@ describe("Sidebar — transient error banner lifecycle (drag/rename/move failure
 		await vi.advanceTimersByTimeAsync(8000);
 
 		expect(screen.queryByText("move failed")).toBeNull();
+	});
+});
+
+// FR-18 (design v3.7): the sidebar's user-resizable width. The handle is a
+// `role="separator"` window splitter — a 1px line with a wider invisible hit
+// area — with pointer drag, arrow-key steps, Home/End bounds, and
+// double-click reset.
+describe("Sidebar — FR-18 resize handle", () => {
+	function stubSidebarRect(el: HTMLElement, left = 0, right = 260) {
+		vi.spyOn(el, "getBoundingClientRect").mockReturnValue({
+			top: 0,
+			height: 600,
+			bottom: 600,
+			left,
+			right,
+			width: right - left,
+			x: left,
+			y: 0,
+			toJSON() {},
+		} as DOMRect);
+	}
+
+	function pointer(type: string, clientX: number) {
+		// A real PointerEvent (jsdom has one) rather than an Event with assigned
+		// fields: the handler reads `button` and `pointerId`, so a plain Event
+		// would arrive with `button === undefined` and be ignored as a
+		// non-primary-button press.
+		return new PointerEvent(type, { bubbles: true, cancelable: true, clientX, button: 0, pointerId: 1 });
+	}
+
+	it("renders a focusable vertical separator with the full aria-value trio", () => {
+		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		const handle = container.querySelector(".resize-handle") as HTMLElement;
+
+		expect(handle).toHaveAttribute("role", "separator");
+		expect(handle).toHaveAttribute("aria-orientation", "vertical");
+		expect(handle).toHaveAttribute("aria-valuenow", String(SIDEBAR_WIDTH_DEFAULT));
+		expect(handle).toHaveAttribute("aria-valuemin", String(SIDEBAR_WIDTH_MIN));
+		expect(handle).toHaveAttribute("aria-valuemax", String(SIDEBAR_WIDTH_MAX));
+		expect(handle).toHaveAttribute("tabindex", "0");
+	});
+
+	it("reflects the persisted width in the sidebar's own inline width and aria-valuenow", () => {
+		settingsStore.sidebarWidth = 320;
+		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+
+		expect((container.querySelector(".sidebar") as HTMLElement).style.getPropertyValue("--sidebar-width")).toBe("320px");
+		expect(container.querySelector(".resize-handle")).toHaveAttribute("aria-valuenow", "320");
+	});
+
+	it("caps the effective width at 50% of the window, never below the hard floor", async () => {
+		const original = window.innerWidth;
+		const setWindowWidth = (width: number) => {
+			Object.defineProperty(window, "innerWidth", { value: width, configurable: true });
+			window.dispatchEvent(new Event("resize"));
+		};
+		try {
+			setWindowWidth(600);
+			settingsStore.sidebarWidth = 480;
+			const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+			const handle = container.querySelector(".resize-handle") as HTMLElement;
+			const aside = container.querySelector(".sidebar") as HTMLElement;
+
+			// 50% of 600 = 300, so the rendered width is capped even though the
+			// persisted setting is still 480.
+			expect(handle).toHaveAttribute("aria-valuemax", "300");
+			expect(aside.style.getPropertyValue("--sidebar-width")).toBe("300px");
+
+			// 50% of 300 = 150, which is *below* the 180px minimum: the floor has
+			// no window-width exception, so it wins and the terminal area takes
+			// the squeeze.
+			setWindowWidth(300);
+			await tick();
+			expect(handle).toHaveAttribute("aria-valuemax", String(SIDEBAR_WIDTH_MIN));
+			expect(aside.style.getPropertyValue("--sidebar-width")).toBe(`${SIDEBAR_WIDTH_MIN}px`);
+
+			// Neither cap touched the stored preference.
+			expect(settingsStore.sidebarWidth).toBe(480);
+		} finally {
+			Object.defineProperty(window, "innerWidth", { value: original, configurable: true });
+			window.dispatchEvent(new Event("resize"));
+		}
+	});
+
+	it("keyboard resize never persists the temporary window cap over the stored width", async () => {
+		const original = window.innerWidth;
+		try {
+			Object.defineProperty(window, "innerWidth", { value: 600, configurable: true });
+			settingsStore.sidebarWidth = 480;
+			const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+			const handle = container.querySelector(".resize-handle") as HTMLElement;
+
+			// The window can only show 300 of the stored 480 — End is the
+			// *visible* max, so it must leave the stored width alone instead of
+			// rewriting it down to the cap.
+			await fireEvent.keyDown(handle, { key: "End" });
+			await flush();
+			expect(settingsStore.sidebarWidth).toBe(480);
+			expect(saveSettingsMock).toHaveBeenLastCalledWith(expect.objectContaining({ sidebarWidth: 480 }));
+
+			// Arrow steps likewise start from the stored width, not the cap.
+			await fireEvent.keyDown(handle, { key: "ArrowLeft" });
+			await flush();
+			expect(settingsStore.sidebarWidth).toBe(480 - 16);
+		} finally {
+			Object.defineProperty(window, "innerWidth", { value: original, configurable: true });
+			window.dispatchEvent(new Event("resize"));
+		}
+	});
+
+	it("End still jumps to the window cap when the stored width is below it", async () => {
+		const original = window.innerWidth;
+		try {
+			Object.defineProperty(window, "innerWidth", { value: 600, configurable: true });
+			settingsStore.sidebarWidth = 200;
+			const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+
+			await fireEvent.keyDown(container.querySelector(".resize-handle") as HTMLElement, { key: "End" });
+			await flush();
+
+			expect(settingsStore.sidebarWidth).toBe(300);
+		} finally {
+			Object.defineProperty(window, "innerWidth", { value: original, configurable: true });
+			window.dispatchEvent(new Event("resize"));
+		}
+	});
+
+	it("pointer drag previews the width live and persists only once, on pointerup", async () => {
+		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		const sidebar = container.querySelector(".sidebar") as HTMLElement;
+		stubSidebarRect(sidebar, 0, 260);
+		const handle = container.querySelector(".resize-handle") as HTMLElement;
+
+		handle.dispatchEvent(pointer("pointerdown", 260));
+		window.dispatchEvent(pointer("pointermove", 300));
+		window.dispatchEvent(pointer("pointermove", 340));
+
+		expect(settingsStore.sidebarWidth).toBe(340);
+		expect(saveSettingsMock).not.toHaveBeenCalled();
+
+		window.dispatchEvent(pointer("pointerup", 340));
+		await flush();
+
+		expect(saveSettingsMock).toHaveBeenCalledOnce();
+		expect(saveSettingsMock).toHaveBeenLastCalledWith(expect.objectContaining({ sidebarWidth: 340 }));
+	});
+
+	it("drag clamps at both ends of the range", async () => {
+		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		stubSidebarRect(container.querySelector(".sidebar") as HTMLElement, 0, 260);
+		const handle = container.querySelector(".resize-handle") as HTMLElement;
+
+		handle.dispatchEvent(pointer("pointerdown", 260));
+		window.dispatchEvent(pointer("pointermove", 5000));
+		expect(settingsStore.sidebarWidth).toBe(SIDEBAR_WIDTH_MAX);
+		window.dispatchEvent(pointer("pointermove", -5000));
+		expect(settingsStore.sidebarWidth).toBe(SIDEBAR_WIDTH_MIN);
+		window.dispatchEvent(pointer("pointerup", 0));
+		await flush();
+	});
+
+	it("a drag that ends at the display cap does not lower a wider stored width", async () => {
+		const original = window.innerWidth;
+		try {
+			Object.defineProperty(window, "innerWidth", { value: 600, configurable: true });
+			settingsStore.sidebarWidth = 480;
+			const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+			stubSidebarRect(container.querySelector(".sidebar") as HTMLElement, 0, 260);
+			const handle = container.querySelector(".resize-handle") as HTMLElement;
+
+			// The window can only show 300, so the drag's preview stops there —
+			// it cannot express anything wider, so it is not evidence that the
+			// user wants 300 instead of their stored 480.
+			handle.dispatchEvent(pointer("pointerdown", 260));
+			window.dispatchEvent(pointer("pointermove", 350));
+			expect(settingsStore.sidebarWidth).toBe(300);
+			window.dispatchEvent(pointer("pointerup", 350));
+			await flush();
+
+			expect(saveSettingsMock).toHaveBeenCalledOnce();
+			expect(saveSettingsMock).toHaveBeenLastCalledWith(expect.objectContaining({ sidebarWidth: 480 }));
+			expect(settingsStore.sidebarWidth).toBe(480);
+		} finally {
+			Object.defineProperty(window, "innerWidth", { value: original, configurable: true });
+			window.dispatchEvent(new Event("resize"));
+		}
+	});
+
+	it("a drag that visibly ends below the cap still persists the smaller width", async () => {
+		const original = window.innerWidth;
+		try {
+			Object.defineProperty(window, "innerWidth", { value: 600, configurable: true });
+			settingsStore.sidebarWidth = 480;
+			const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+			stubSidebarRect(container.querySelector(".sidebar") as HTMLElement, 0, 260);
+			const handle = container.querySelector(".resize-handle") as HTMLElement;
+
+			handle.dispatchEvent(pointer("pointerdown", 260));
+			window.dispatchEvent(pointer("pointermove", 280));
+			window.dispatchEvent(pointer("pointerup", 280));
+			await flush();
+
+			expect(saveSettingsMock).toHaveBeenCalledOnce();
+			expect(saveSettingsMock).toHaveBeenLastCalledWith(expect.objectContaining({ sidebarWidth: 280 }));
+		} finally {
+			Object.defineProperty(window, "innerWidth", { value: original, configurable: true });
+			window.dispatchEvent(new Event("resize"));
+		}
+	});
+
+	it("drag on a right-docked sidebar grows when the pointer moves left (the divider follows the cursor)", async () => {
+		settingsStore.sidebarPosition = "right";
+		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		// Right-docked: sidebar occupies 740..1000 of a 1000px window.
+		stubSidebarRect(container.querySelector(".sidebar") as HTMLElement, 740, 1000);
+		const handle = container.querySelector(".resize-handle") as HTMLElement;
+
+		handle.dispatchEvent(pointer("pointerdown", 740));
+		window.dispatchEvent(pointer("pointermove", 700));
+
+		expect(settingsStore.sidebarWidth).toBe(300);
+		window.dispatchEvent(pointer("pointerup", 700));
+		await flush();
+	});
+
+	it("suppresses text selection and sets the col-resize cursor for the duration of the drag only", async () => {
+		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		stubSidebarRect(container.querySelector(".sidebar") as HTMLElement, 0, 260);
+		const handle = container.querySelector(".resize-handle") as HTMLElement;
+
+		handle.dispatchEvent(pointer("pointerdown", 260));
+		expect(document.body.style.userSelect).toBe("none");
+		expect(document.body.style.cursor).toBe("col-resize");
+		// Canceling the pointerdown default would otherwise cost the handle the
+		// focus a mousedown gives it — arrow keys must work straight after a click.
+		expect(document.activeElement).toBe(handle);
+
+		window.dispatchEvent(pointer("pointerup", 260));
+		await flush();
+
+		expect(document.body.style.userSelect).not.toBe("none");
+		expect(document.body.style.cursor).not.toBe("col-resize");
+	});
+
+	it("a click that never moves is not a resize and persists nothing", async () => {
+		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		stubSidebarRect(container.querySelector(".sidebar") as HTMLElement, 0, 260);
+		const handle = container.querySelector(".resize-handle") as HTMLElement;
+
+		handle.dispatchEvent(pointer("pointerdown", 260));
+		window.dispatchEvent(pointer("pointerup", 260));
+		await flush();
+
+		expect(saveSettingsMock).not.toHaveBeenCalled();
+	});
+
+	it("a double-click resets once, not once per pointerup pair plus the reset", async () => {
+		settingsStore.sidebarWidth = 400;
+		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		stubSidebarRect(container.querySelector(".sidebar") as HTMLElement, 0, 260);
+		const handle = container.querySelector(".resize-handle") as HTMLElement;
+
+		// What a real double-click on the handle produces: two motionless
+		// down/up pairs followed by the dblclick.
+		handle.dispatchEvent(pointer("pointerdown", 260));
+		window.dispatchEvent(pointer("pointerup", 260));
+		handle.dispatchEvent(pointer("pointerdown", 260));
+		window.dispatchEvent(pointer("pointerup", 260));
+		await fireEvent.dblClick(handle);
+		await flush();
+
+		expect(saveSettingsMock).toHaveBeenCalledOnce();
+		expect(saveSettingsMock).toHaveBeenLastCalledWith(
+			expect.objectContaining({ sidebarWidth: SIDEBAR_WIDTH_DEFAULT }),
+		);
+	});
+
+	it("ignores a non-primary button press", async () => {
+		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		stubSidebarRect(container.querySelector(".sidebar") as HTMLElement, 0, 260);
+		const handle = container.querySelector(".resize-handle") as HTMLElement;
+
+		handle.dispatchEvent(
+			new PointerEvent("pointerdown", { bubbles: true, cancelable: true, clientX: 260, button: 2, pointerId: 1 }),
+		);
+		window.dispatchEvent(pointer("pointermove", 340));
+
+		expect(document.body.style.cursor).not.toBe("col-resize");
+		expect(settingsStore.sidebarWidth).toBe(SIDEBAR_WIDTH_DEFAULT);
+	});
+
+	it("pointercancel aborts the drag: no save, preview rolled back, body styles restored", async () => {
+		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		stubSidebarRect(container.querySelector(".sidebar") as HTMLElement, 0, 260);
+		const handle = container.querySelector(".resize-handle") as HTMLElement;
+
+		handle.dispatchEvent(pointer("pointerdown", 260));
+		window.dispatchEvent(pointer("pointermove", 340));
+		expect(settingsStore.sidebarWidth).toBe(340);
+
+		window.dispatchEvent(pointer("pointercancel", 340));
+		await flush();
+
+		expect(saveSettingsMock).not.toHaveBeenCalled();
+		expect(settingsStore.sidebarWidth).toBe(SIDEBAR_WIDTH_DEFAULT);
+		expect(document.body.style.userSelect).not.toBe("none");
+		expect(document.body.style.cursor).not.toBe("col-resize");
+
+		// The drag really is over: a straggling pointerup saves nothing.
+		window.dispatchEvent(pointer("pointerup", 340));
+		await flush();
+		expect(saveSettingsMock).not.toHaveBeenCalled();
+	});
+
+	it("a window blur mid-drag cleans up like pointercancel (the pointerup may never arrive)", async () => {
+		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		stubSidebarRect(container.querySelector(".sidebar") as HTMLElement, 0, 260);
+		const handle = container.querySelector(".resize-handle") as HTMLElement;
+
+		handle.dispatchEvent(pointer("pointerdown", 260));
+		window.dispatchEvent(pointer("pointermove", 340));
+		window.dispatchEvent(new Event("blur"));
+		await flush();
+
+		expect(saveSettingsMock).not.toHaveBeenCalled();
+		expect(settingsStore.sidebarWidth).toBe(SIDEBAR_WIDTH_DEFAULT);
+		expect(document.body.style.cursor).not.toBe("col-resize");
+	});
+
+	it("arrow keys step the width by --space-4 (16px), Shift by --space-16 (64px)", async () => {
+		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		const handle = container.querySelector(".resize-handle") as HTMLElement;
+
+		await fireEvent.keyDown(handle, { key: "ArrowRight" });
+		await flush();
+		expect(settingsStore.sidebarWidth).toBe(SIDEBAR_WIDTH_DEFAULT + 16);
+
+		await fireEvent.keyDown(handle, { key: "ArrowRight", shiftKey: true });
+		await flush();
+		expect(settingsStore.sidebarWidth).toBe(SIDEBAR_WIDTH_DEFAULT + 16 + 64);
+
+		await fireEvent.keyDown(handle, { key: "ArrowLeft" });
+		await flush();
+		expect(settingsStore.sidebarWidth).toBe(SIDEBAR_WIDTH_DEFAULT + 64);
+	});
+
+	it("arrow keys are mirrored for a right-docked sidebar (left arrow grows it)", async () => {
+		settingsStore.sidebarPosition = "right";
+		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+
+		await fireEvent.keyDown(container.querySelector(".resize-handle") as HTMLElement, { key: "ArrowLeft" });
+		await flush();
+
+		expect(settingsStore.sidebarWidth).toBe(SIDEBAR_WIDTH_DEFAULT + 16);
+	});
+
+	it("Home and End jump to the min and the effective max", async () => {
+		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		const handle = container.querySelector(".resize-handle") as HTMLElement;
+
+		await fireEvent.keyDown(handle, { key: "End" });
+		await flush();
+		expect(settingsStore.sidebarWidth).toBe(SIDEBAR_WIDTH_MAX);
+
+		await fireEvent.keyDown(handle, { key: "Home" });
+		await flush();
+		expect(settingsStore.sidebarWidth).toBe(SIDEBAR_WIDTH_MIN);
+	});
+
+	it("double-click resets to the default width", async () => {
+		settingsStore.sidebarWidth = 400;
+		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+
+		await fireEvent.dblClick(container.querySelector(".resize-handle") as HTMLElement);
+		await flush();
+
+		expect(settingsStore.sidebarWidth).toBe(SIDEBAR_WIDTH_DEFAULT);
+		expect(saveSettingsMock).toHaveBeenLastCalledWith(
+			expect.objectContaining({ sidebarWidth: SIDEBAR_WIDTH_DEFAULT }),
+		);
+	});
+
+	// "Not rendered while the sidebar is hidden" is structural, not behavioral:
+	// the handle lives inside Sidebar.svelte itself, and +page.svelte only
+	// renders that component inside `{#if !appStore.sidebarHidden}` — there is
+	// no code path that could show a handle without a sidebar next to it.
+
+	it("a failed drag-end save surfaces through the sidebar's error banner", async () => {
+		saveSettingsMock.mockRejectedValueOnce({ kind: "io", message: "disk full" });
+		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		stubSidebarRect(container.querySelector(".sidebar") as HTMLElement, 0, 260);
+		const handle = container.querySelector(".resize-handle") as HTMLElement;
+
+		handle.dispatchEvent(pointer("pointerdown", 260));
+		window.dispatchEvent(pointer("pointermove", 300));
+		window.dispatchEvent(pointer("pointerup", 300));
+		await flush();
+
+		expect(await screen.findByText("disk full")).toBeInTheDocument();
 	});
 });

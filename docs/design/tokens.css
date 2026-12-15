@@ -202,8 +202,12 @@
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
 
   /* ── Tier 2: Semantic — Breakpoints ───────────────────────
-     Desktop app, single resizable window — used only for
-     sidebar collapse behavior, not page layout. */
+     ORPHANED as of v3.7, kept defined and unused on the same
+     precedent that kept `--tab-height` after v1.3 removed its
+     only consumer: the sidebar's breakpoint collapse is
+     withdrawn in favour of the user-resizable width
+     (components.md, Sidebar layout). Nothing should read this
+     until a spec explicitly revives a breakpoint. */
   --bp-sidebar-collapse: 720px;
 
   /* ── Tier 2: Semantic — Z-index ───────────────────────────*/
@@ -319,7 +323,9 @@
   --pane-divider-hit-area: 6px; /* invisible extra hit area for resize drag */
   --pane-min-width: 160px;
   --pane-min-height: 120px;
-  --sidebar-width: 16.25rem;   /* 260px, design.md §5 */
+  --sidebar-width: 16.25rem;   /* 260px, design.md §5 — default AND the double-click reset target for the user-resizable sidebar (v3.7). A persisted user width overrides this at runtime; the token is never mutated. */
+  --sidebar-width-min: 11.25rem; /* 180px — v3.7 hard floor for the sidebar resize handle; no window-width exception (components.md, Sidebar layout). */
+  --sidebar-width-max: 30rem;    /* 480px — v3.7 ceiling for the resize handle; the effective max is additionally capped at 50% of the app width. */
   --modal-width-form: 30rem;      /* 480px, components.md Modal Sizes */
   --modal-width-confirm: 22.5rem; /* 360px, components.md Modal Sizes */
   --unlock-card-width: 22.5rem;   /* 360px, components.md Patterns: Unlock screen */

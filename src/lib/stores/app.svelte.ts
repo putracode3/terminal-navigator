@@ -73,16 +73,28 @@ class AppStore {
 	 *  migration prompt instead of the normal shell until this resolves. */
 	needsMigration = $state(false);
 	entries = $state<SidebarEntryDto[]>([]);
-	/** Manual full hide/show (v1.4 "Sidebar show/hide toggle") — layered on
-	 *  top of, not replacing, the automatic breakpoint icon-rail collapse
-	 *  that Sidebar.svelte's own CSS still handles independently. */
+	/** Manual full hide/show (v1.4 "Sidebar show/hide toggle"). v3.7 removed
+	 *  the automatic breakpoint icon-rail collapse the FR-18 resize handle
+	 *  replaced, so this is now the sidebar's only visibility switch — and
+	 *  while hidden neither the sidebar nor its resize handle is rendered. */
 	sidebarHidden = $state(false);
+	/** v3.5: sidebar content filter. "all" shows the full tree; "active"
+	 *  shows only projects with at least one open terminal session (project
+	 *  scope, not "currently active tab" scope). Session-only, deliberately
+	 *  not persisted, mirroring `sidebarHidden` rather than a Settings
+	 *  preference. */
+	sidebarFilter = $state<"all" | "active">("all");
 	sidebarDrag = $state<SidebarDragSource | null>(null);
 	/** v2.8: the project search query. Lives here (not local to a single
 	 *  component) because the Title Bar owns the search `Input` while
 	 *  `Sidebar` owns the filtered list it drives — the same
 	 *  shared-cross-pane-state role `sidebarHidden` already plays. */
 	search = $state("");
+	/** v3.6: bumped by the rebindable `sidebar.search` shortcut (Ctrl+F) to
+	 *  ask the Title Bar's search field to take focus. A counter, not a
+	 *  boolean — the Title Bar's focus effect must re-run on every press,
+	 *  including repeat presses while the field already has focus. */
+	searchFocusRequest = $state(0);
 
 	/** Every project regardless of folder membership — see `flattenProjects`. */
 	get allProjects(): ProjectDto[] {
@@ -100,6 +112,16 @@ class AppStore {
 
 	toggleSidebar() {
 		this.sidebarHidden = !this.sidebarHidden;
+	}
+
+	toggleSidebarFilter() {
+		this.sidebarFilter = this.sidebarFilter === "all" ? "active" : "all";
+	}
+
+	/** v3.6: see `searchFocusRequest` — the Title Bar owns the actual
+	 *  `focus()` call, since only it has the input element. */
+	focusSearch() {
+		this.searchFocusRequest += 1;
 	}
 
 	/** ADR-0014: called after either `initStore` or `migrateAndLoad`

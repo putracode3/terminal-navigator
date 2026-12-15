@@ -48,6 +48,22 @@ describe("Menu — anchored + context variants (components.md: identical content
 		expect(onClose).toHaveBeenCalled();
 	});
 
+	it("Escape returns focus to whatever had focus before the menu opened (components.md Menu Accessibility)", async () => {
+		const trigger = document.createElement("button");
+		document.body.appendChild(trigger);
+		trigger.focus();
+
+		const { unmount } = render(Menu, { open: true, items: items(), onClose: vi.fn() });
+		await flush();
+		expect(document.activeElement).not.toBe(trigger);
+
+		window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+		expect(document.activeElement).toBe(trigger);
+
+		unmount();
+		document.body.removeChild(trigger);
+	});
+
 	it("clicking outside the menu closes it", async () => {
 		const onClose = vi.fn();
 		render(Menu, { open: true, items: items(), onClose });

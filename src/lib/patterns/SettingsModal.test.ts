@@ -42,6 +42,7 @@ beforeEach(() => {
 	settingsStore.keybindings = { ...DEFAULT_KEYBINDINGS };
 	settingsStore.sidebarPosition = "left";
 	settingsStore.themeMode = "dark";
+	settingsStore.restoreSession = true;
 	appStore.entries = [];
 });
 
@@ -155,6 +156,28 @@ describe("SettingsModal — sidebar position (autosaves immediately)", () => {
 
 		await waitFor(() => expect(saveSettingsMock).toHaveBeenCalledWith(expect.objectContaining({ sidebarPosition: "right" })));
 		expect(settingsStore.sidebarPosition).toBe("right");
+	});
+});
+
+describe("SettingsModal — Session group (FR-19, components.md v3.8)", () => {
+	it("shows a Session section whose On/Off control reflects the stored preference (default On) and explains what is and isn't restored", () => {
+		render(SettingsModal, { open: true, onClose: vi.fn() });
+
+		expect(screen.getByRole("heading", { name: "Session" })).toBeInTheDocument();
+		const group = screen.getByRole("radiogroup", { name: "Restore previous session on launch" });
+		expect(within(group).getByRole("radio", { name: "On" })).toHaveAttribute("aria-checked", "true");
+		expect(within(group).getByRole("radio", { name: "Off" })).toHaveAttribute("aria-checked", "false");
+		expect(screen.getByText(/running programs and scrollback are not kept/)).toBeInTheDocument();
+	});
+
+	it("choosing Off autosaves restoreSession: false", async () => {
+		render(SettingsModal, { open: true, onClose: vi.fn() });
+		const group = screen.getByRole("radiogroup", { name: "Restore previous session on launch" });
+
+		await fireEvent.click(within(group).getByRole("radio", { name: "Off" }));
+
+		await waitFor(() => expect(saveSettingsMock).toHaveBeenCalledWith(expect.objectContaining({ restoreSession: false })));
+		expect(settingsStore.restoreSession).toBe(false);
 	});
 });
 

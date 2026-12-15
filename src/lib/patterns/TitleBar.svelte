@@ -16,6 +16,57 @@
 
 	const tauriWindow = getCurrentWindow();
 	let maximized = $state(false);
+	let searchInput = $state<HTMLInputElement | null>(null);
+
+	// v3.7 (components.md, Title Bar → Search field & clear control): the ✕
+	// exists only while something is actually clearable, and its accessible
+	// name says what it will clear — the filter half is otherwise invisible to
+	// a screen-reader user, since the funnel's own label lives on another button.
+	// The query test is on the *trimmed* value, matching what actually filters
+	// the list (Sidebar.svelte's own `search.trim()`): a whitespace-only query
+	// narrows nothing, so offering to clear it would be a control with no effect.
+	const clearable = $derived(appStore.search.trim().length > 0 || appStore.sidebarFilter === "active");
+	const clearLabel = $derived(
+		appStore.search.trim().length > 0 && appStore.sidebarFilter === "active"
+			? "Clear search and filter"
+			: appStore.search.trim().length > 0
+				? "Clear search"
+				: "Clear filter",
+	);
+
+	/** v3.7: clears both things that can narrow the list — the query and the
+	 *  active-only filter — because "show me everything again" is the single
+	 *  question the user is asking. Focus returns to the field so typing
+	 *  immediately replaces the old query (the Ctrl+F convention, continued). */
+	function clearSearchAndFilter() {
+		appStore.search = "";
+		appStore.sidebarFilter = "all";
+		searchInput?.focus();
+	}
+
+	function handleSearchKeydown(e: KeyboardEvent) {
+		// Escape is the clear control's keyboard path. With nothing clearable
+		// it is deliberately not intercepted — it must not steal the key from
+		// the rest of the app.
+		if (e.key === "Escape" && clearable) {
+			e.preventDefault();
+			clearSearchAndFilter();
+		}
+	}
+
+	// v3.6: the rebindable `sidebar.search` shortcut (Ctrl+F) bumps
+	// `appStore.searchFocusRequest`; the actual focus call has to happen here
+	// because this component owns the input element. `select()` mirrors the
+	// browser's own Ctrl+F convention — typing immediately replaces the old
+	// query instead of appending to it. Guarding on 0 keeps the first mount
+	// from auto-focusing the field, and the `searchInput` read keeps the
+	// effect correct if the shortcut was pressed before the store was ready
+	// (the field only renders once `appStore.ready` is true).
+	$effect(() => {
+		if (appStore.searchFocusRequest === 0) return;
+		searchInput?.focus();
+		searchInput?.select();
+	});
 
 	// code review M1/M2 fix round: subscribe before reading the initial value
 	// (not the other way around) so a resize landing in the gap between the
@@ -96,22 +147,35 @@
 		</div>
 
 		<div class="zone zone-center">
-			<!-- unspecified: `Input` always renders a visible label line above its
-			     control (label + gap + --control-height-md ≈ 52px), which doesn't
-			     fit inside --titlebar-height (36px). Composed a compact field
-			     locally instead, following Input's own token usage (surface/
-			     border/radius/focus) rather than inventing new values — accessible
-			     name comes from aria-label since there's no room for a visible
-			     label here. Review needed: either give Input a labelless/compact
-			     mode for reuse, or formally document this as the Title Bar's own
-			     bespoke field in components.md. -->
-			<input
-				class="search-input"
-				type="text"
-				placeholder="Search projects…"
-				aria-label="Search projects"
-				bind:value={appStore.search}
-			/>
+			<!-- v3.7 settles the v2.8 "unspecified — review needed" note in favour
+			     of this being the Title Bar's own bespoke field, not the `Input`
+			     component (Input's always-visible label line doesn't fit inside
+			     --titlebar-height; a labelless/compact Input mode would widen a
+			     component five forms depend on for one 36px exception). It is
+			     token-faithful to Input's surface/border/radius/focus states,
+			     and its accessible name comes from aria-label. The ✕ clear
+			     control sits inside this same box and exists only while
+			     something is clearable (components.md, Search field & clear
+			     control). -->
+			<div class="search-field">
+				<input
+					class="search-input"
+					type="text"
+					placeholder="Search projects…"
+					aria-label="Search projects"
+					bind:this={searchInput}
+					bind:value={appStore.search}
+					onkeydown={handleSearchKeydown}
+				/>
+				{#if clearable}
+					<button
+						type="button"
+						class="search-clear"
+						aria-label={clearLabel}
+						onclick={clearSearchAndFilter}
+					>✕</button>
+				{/if}
+			</div>
 			<Button
 				variant="ghost"
 				size="icon"
@@ -154,6 +218,50 @@
 						<path d="M4 4m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z" />
 						<path d="M15 4v16" />
 						<path d="M9 10l2 2l-2 2" />
+					</svg>
+				{/if}
+			</Button>
+			<!-- v3.5: sidebar active-only filter, paired with the show/hide toggle
+			     above. Funnel glyph = "filter" (outline while showing everything,
+			     filled while filtering), following v2.9's outline/filled state
+			     convention so it needs no extra Button variant. -->
+			<Button
+				variant="ghost"
+				size="icon"
+				ariaLabel={appStore.sidebarFilter === "active"
+					? "Show all projects"
+					: "Show only active projects"}
+				onclick={() => appStore.toggleSidebarFilter()}
+			>
+				{#if appStore.sidebarFilter === "active"}
+					<svg
+						width="16"
+						height="16"
+						viewBox="0 0 24 24"
+						fill="currentColor"
+						aria-hidden="true"
+						focusable="false"
+					>
+						<path
+							d="M3 4a1 1 0 0 1 1 -1h16a1 1 0 0 1 1 1v2.172a2 2 0 0 1 -.586 1.414l-5.414 5.414v6a1 1 0 0 1 -.553 .894l-4 2a1 1 0 0 1 -1.447 -.894v-8l-5.414 -5.414a2 2 0 0 1 -.586 -1.414z"
+						/>
+					</svg>
+				{:else}
+					<svg
+						width="16"
+						height="16"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.5"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						aria-hidden="true"
+						focusable="false"
+					>
+						<path
+							d="M3 4a1 1 0 0 1 1 -1h16a1 1 0 0 1 1 1v2.172a2 2 0 0 1 -.586 1.414l-5.414 5.414v6a1 1 0 0 1 -.553 .894l-4 2a1 1 0 0 1 -1.447 -.894v-8l-5.414 -5.414a2 2 0 0 1 -.586 -1.414z"
+						/>
 					</svg>
 				{/if}
 			</Button>
@@ -213,20 +321,59 @@
 		transform: translateX(-50%);
 	}
 
-	.search-input {
+	.search-field {
 		width: 14rem; /* token-exempt: fixed field width for the compact title-bar search box, same category as SettingsModal's .slider-value min-width — no spacing-scale value fits a field-width purpose */
 		height: var(--control-height-sm);
-		padding: 0 var(--space-2);
+		display: flex;
+		align-items: center;
 		background: var(--color-surface);
 		border: var(--border-width-sm) solid var(--color-border-strong);
 		border-radius: var(--radius-sm);
+	}
+
+	/* The wrapper is the field visually, so the focus affordance lives here —
+	   the input itself is borderless inside it. */
+	.search-field:focus-within {
+		border-color: var(--color-primary);
+	}
+
+	.search-input {
+		flex: 1;
+		min-width: 0;
+		height: 100%;
+		padding: 0 var(--space-2);
+		background: transparent;
+		border: none;
 		font-size: var(--text-xs);
+		color: var(--color-text);
+		outline: none;
+	}
+
+	/* v3.7 search clear control: owns the field's trailing 24×24 square
+	   (--control-height-sm = the field's full inner height), which is
+	   design.md §7's minimum hit area. No second box inside a box: only the
+	   glyph changes on hover. */
+	.search-clear {
+		flex-shrink: 0;
+		width: var(--control-height-sm);
+		height: var(--control-height-sm);
+		padding: 0;
+		background: transparent;
+		border: none;
+		border-radius: var(--radius-sm);
+		color: var(--color-text-muted);
+		font-size: var(--text-sm);
+		line-height: 1;
+		cursor: pointer;
+	}
+
+	.search-clear:hover {
 		color: var(--color-text);
 	}
 
-	.search-input:focus-visible {
-		outline: none;
-		border-color: var(--color-primary);
+	.search-clear:focus-visible {
+		outline: 2px solid var(--color-focus);
+		outline-offset: -2px;
 	}
 
 	/* Scoped override, not a fifth Button variant (components.md Title Bar

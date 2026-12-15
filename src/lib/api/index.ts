@@ -73,8 +73,14 @@ export function listSidebarEntries(): Promise<SidebarEntryDto[]> {
 	return invoke("list_sidebar_entries");
 }
 
-export function addProject(input: ProjectInput): Promise<ProjectDto> {
-	return invoke("add_project", { input });
+export function addProject(
+	input: ProjectInput,
+	destination?: MoveDestinationDto | null,
+): Promise<ProjectDto> {
+	// FR-11 "Add project here" (design v3.7): the destination is optional and
+	// sent explicitly as `null` for the plain Add Project form — mirroring
+	// `moveProject`'s payload shape rather than inventing a second one.
+	return invoke("add_project", { input, destination: destination ?? null });
 }
 
 export function updateProject(id: string, input: ProjectInput): Promise<ProjectDto> {
@@ -199,6 +205,10 @@ export interface SettingsDto {
 	themePreset: string;
 	keybindings: Record<string, string>;
 	sidebarPosition: SidebarPosition;
+	/** FR-18 (design v3.7) — the user-resizable sidebar's width in integer px.
+	 *  Clamped to `sidebar.svelte.ts`'s range on the frontend and in
+	 *  settings_store on both read and write. */
+	sidebarWidth: number;
 	/** FR-14 glass intensity, 0..1 (0 = fully opaque). Range is enforced
 	 *  backend-side too — see settings_store::validate. */
 	glassIntensity: number;
@@ -213,6 +223,50 @@ export interface SettingsDto {
 	 *  state, keyed by folder id. A folder id absent from this map renders
 	 *  expanded, the default state per components.md's Anatomy table. */
 	folderExpanded: Record<string, boolean>;
+	/** FR-19 — "Restore previous session on launch". Defaults to on
+	 *  server-side for settings files written before this field existed. */
+	restoreSession: boolean;
+}
+
+/** FR-19 (ADR-0015) — the workspace layout, as sent to / read from
+ *  `session_store`. Mirrors `session_store::SessionLayout`. */
+export interface SessionLeafDto {
+	type: "leaf";
+	cwd: string;
+	/** Runtime id, present only in a snapshot being *saved*, so the backend
+	 *  can look up the pane's live cwd. Never present in a loaded layout. */
+	sessionId?: string;
+}
+export interface SessionSplitDto {
+	type: "split";
+	direction: "row" | "column";
+	sizes: number[];
+	children: SessionPaneDto[];
+}
+export type SessionPaneDto = SessionLeafDto | SessionSplitDto;
+export interface SessionTabDto {
+	id: string;
+	projectId: string | null;
+	projectName: string;
+	/** Index among the tab's leaves, depth-first. */
+	focusedLeaf: number;
+	root: SessionPaneDto;
+}
+export interface SessionLayoutDto {
+	version: number;
+	activeTabId: string | null;
+	tabs: SessionTabDto[];
+}
+
+/** FR-19 — the previous session's layout, already validated backend-side
+ *  (missing dirs → home, deleted projects → null), or `null` if there is
+ *  nothing usable. Needs the project store to be loaded. */
+export function getSession(): Promise<SessionLayoutDto | null> {
+	return invoke("get_session");
+}
+
+export function saveSession(layout: SessionLayoutDto): Promise<void> {
+	return invoke("save_session", { layout });
 }
 
 /** FR-13 — readable/writable independently of `initStore`/`migrateAndLoad`

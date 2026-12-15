@@ -138,6 +138,11 @@
 		return groups;
 	});
 
+	const restoreSessionOptions = [
+		{ value: "on", label: "On" },
+		{ value: "off", label: "Off" },
+	];
+
 	const sidebarPositionOptions = [
 		{ value: "left", label: "Left" },
 		{ value: "right", label: "Right" },
@@ -321,6 +326,26 @@
 				}}
 				ariaLabel="Sidebar position"
 			/>
+		</section>
+
+		<section>
+			<h3>Session</h3>
+			<!-- FR-19 / components.md v3.8: an On/Off Segmented Control, not a new
+			     Switch component. Applies on the next launch and never deletes the
+			     saved layout. -->
+			<p class="hint">Restore previous session on launch</p>
+			<SegmentedControl
+				options={restoreSessionOptions}
+				value={settingsStore.restoreSession ? "on" : "off"}
+				onChange={(value) => {
+					settingsError = "";
+					settingsStore.setRestoreSession(value === "on").catch((e) => (settingsError = errorMessage(e)));
+				}}
+				ariaLabel="Restore previous session on launch"
+			/>
+			<p class="hint">
+				Reopens your tabs and panes where you left off. Shells start fresh — running programs and scrollback are not kept.
+			</p>
 		</section>
 
 		<section>

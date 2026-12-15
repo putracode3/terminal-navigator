@@ -30,6 +30,8 @@ import {
 	renameFolder,
 	isAppError,
 	errorMessage,
+	getSession,
+	saveSession,
 } from "./index";
 
 describe("api/index — IPC command mapping", () => {
@@ -60,10 +62,21 @@ describe("api/index — IPC command mapping", () => {
 		expect(invokeMock).toHaveBeenCalledWith("list_sidebar_entries");
 	});
 
-	it("addProject() invokes 'add_project' with the input under 'input'", () => {
+	it("addProject() invokes 'add_project' with the input under 'input' and a null destination", () => {
 		const input = { name: "n", path: "/p", setupCommands: ["echo hi"], notes: "note" };
 		addProject(input);
-		expect(invokeMock).toHaveBeenCalledWith("add_project", { input });
+		expect(invokeMock).toHaveBeenCalledWith("add_project", { input, destination: null });
+	});
+
+	// FR-11 "Add project here" (design v3.7): the folder-destination add uses
+	// the exact same payload shape `moveProject` already sends.
+	it("addProject() passes a folder destination through unchanged", () => {
+		const input = { name: "n", path: "/p", setupCommands: [], notes: "" };
+		addProject(input, { type: "folder", folderId: "folder-1" });
+		expect(invokeMock).toHaveBeenCalledWith("add_project", {
+			input,
+			destination: { type: "folder", folderId: "folder-1" },
+		});
 	});
 
 	it("updateProject() invokes 'update_project' with camelCase id + input", () => {
@@ -93,6 +106,26 @@ describe("api/index — IPC command mapping", () => {
 	it("openPlainTerminal() maps to split_pane (a plain shell — never open_terminal, which runs setup commands)", () => {
 		openPlainTerminal("sess-1", "/some/path");
 		expect(invokeMock).toHaveBeenCalledWith("split_pane", { sessionId: "sess-1", cwd: "/some/path" });
+	});
+
+	it("getSession() maps to get_session with no arguments (FR-19)", async () => {
+		invokeMock.mockResolvedValue(null);
+		await expect(getSession()).resolves.toBeNull();
+		expect(invokeMock).toHaveBeenCalledWith("get_session");
+	});
+
+	// The layer the FR-11 `folderId` bug lived at: Tauri camel→snake-cases only
+	// top-level argument *names*, never anything nested in the payload, so the
+	// `layout` argument must carry the exact camelCase shape serde expects
+	// (session_store has the matching Rust-side deserialize test).
+	it("saveSession() passes the snapshot as the `layout` argument, nested keys untouched (FR-19)", () => {
+		const layout = {
+			version: 1,
+			activeTabId: "t1",
+			tabs: [{ id: "t1", projectId: null, projectName: "x", focusedLeaf: 0, root: { type: "leaf" as const, cwd: "/a", sessionId: "s1" } }],
+		};
+		saveSession(layout);
+		expect(invokeMock).toHaveBeenCalledWith("save_session", { layout });
 	});
 
 	it("attachTerminal() maps to attach_terminal with the camelCased sessionId", () => {

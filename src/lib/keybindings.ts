@@ -7,6 +7,7 @@
 
 export type ActionId =
 	| "clipboard.copy"
+	| "clipboard.copyParagraph"
 	| "clipboard.paste"
 	| "pane.splitBottom"
 	| "pane.splitRight"
@@ -23,7 +24,8 @@ export type ActionId =
 	| "terminal.closeSession"
 	| "terminal.nextTab"
 	| "terminal.previousTab"
-	| "sidebar.toggle";
+	| "sidebar.toggle"
+	| "sidebar.search";
 
 export interface KeybindingActionDef {
 	id: ActionId;
@@ -31,11 +33,12 @@ export interface KeybindingActionDef {
 	group: "Clipboard" | "Panes" | "Terminal" | "Tabs" | "Sidebar";
 }
 
-/** The 18-action registry (architecture.md §5.6) — order here is the order
+/** The 20-action registry (architecture.md §5.6) — order here is the order
  * rows render in the Settings panel (components.md, Keybinding Row /
  * Settings Panel pattern). */
 export const KEYBINDING_ACTIONS: KeybindingActionDef[] = [
 	{ id: "clipboard.copy", label: "Copy selection", group: "Clipboard" },
+	{ id: "clipboard.copyParagraph", label: "Copy as paragraph", group: "Clipboard" },
 	{ id: "clipboard.paste", label: "Paste", group: "Clipboard" },
 	{ id: "pane.splitBottom", label: "Split pane down", group: "Panes" },
 	{ id: "pane.splitRight", label: "Split pane right", group: "Panes" },
@@ -58,6 +61,11 @@ export const KEYBINDING_ACTIONS: KeybindingActionDef[] = [
 	{ id: "terminal.nextTab", label: "Next tab", group: "Tabs" },
 	{ id: "terminal.previousTab", label: "Previous tab", group: "Tabs" },
 	{ id: "sidebar.toggle", label: "Show/hide sidebar", group: "Sidebar" },
+	// v3.6: moves keyboard focus into the Title Bar's project search field
+	// (and selects its current text, so typing replaces the old query) —
+	// the standard Ctrl+F convention. Works with no active tab, like
+	// sidebar.toggle above, and does not toggle any sidebar state itself.
+	{ id: "sidebar.search", label: "Focus project search", group: "Sidebar" },
 ];
 
 export function actionLabel(id: string): string {
@@ -70,6 +78,7 @@ export function actionLabel(id: string): string {
  * `getSettings()` response arrives, not just after. */
 export const DEFAULT_KEYBINDINGS: Record<ActionId, string> = {
 	"clipboard.copy": "Ctrl+Shift+C",
+	"clipboard.copyParagraph": "Ctrl+Alt+C",
 	"clipboard.paste": "Ctrl+Shift+V",
 	"pane.splitBottom": "Alt+Shift+D",
 	"pane.splitRight": "Alt+Shift+R",
@@ -94,6 +103,7 @@ export const DEFAULT_KEYBINDINGS: Record<ActionId, string> = {
 	"terminal.nextTab": "Ctrl+Tab",
 	"terminal.previousTab": "Ctrl+Shift+Tab",
 	"sidebar.toggle": "Ctrl+B",
+	"sidebar.search": "Ctrl+F",
 };
 
 /** Physical-key based (like the app's existing Ctrl+Shift+C/V checks used

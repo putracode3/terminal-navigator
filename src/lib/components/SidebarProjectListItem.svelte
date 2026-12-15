@@ -87,6 +87,10 @@
 	);
 	const singleSession = $derived(mode === "single" ? sessions[0] : undefined);
 	const isActive = $derived(!!singleSession && singleSession.id === activeTabId);
+	/** v3.5: project-scope — anything running here. Drives the row's
+	 *  translucent primary tint so "active" rows stay visible when the sidebar
+	 *  shows everything, not just when it is filtered to active-only. */
+	const hasSession = $derived(sessions.length > 0);
 	const hasOpenTab = $derived(mode === "single");
 	const draggable = $derived(mode !== "grouped" && !invalid);
 	/** FR-01 (amended): the "Home" entry is the sidebar's permanent default —
@@ -127,12 +131,21 @@
 
 	function handleContextMenu(e: MouseEvent) {
 		e.preventDefault();
+		// Focus the row *before* the menu opens so Menu's "return focus to
+		// whatever was focused before" rule lands here instead of on <body>
+		// (components.md, Menu → Accessibility). Grouped rows carry a
+		// programmatic-only tabindex="-1" for exactly this; they stay out of
+		// the Tab order, their sub-items own that.
+		(e.currentTarget as HTMLElement).focus();
 		menuAnchor = { x: e.clientX, y: e.clientY };
 		menuOpen = true;
 	}
 
 	function openAnchoredMenu(e: MouseEvent) {
 		e.stopPropagation();
+		// Explicit, not left to the webview's mousedown default — see Menu's
+		// Escape rule; WebKit builds don't focus a button on click.
+		(e.currentTarget as HTMLElement).focus();
 		menuAnchor = null;
 		menuOpen = !menuOpen;
 	}
@@ -186,12 +199,13 @@
 	}
 </script>
 
-<!-- svelte-ignore a11y_no_noninteractive_tabindex -- role/tabindex are a matched pair, both conditional on the same `mode`: in `grouped` mode neither is present (components.md: the row is inert for activation, only its Menu control stays focusable), otherwise both are, so the element is never tabindex-without-a-role — the linter just can't see that statically since `role` is a dynamic expression -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -- role and tabindex are a matched pair for activatable rows (both present), and grouped rows carry tabindex="-1" only: it never joins the Tab order, it exists solely so the right-click Menu's Escape can return focus to the row instead of <body>. The linter can't see that statically since both are dynamic expressions -->
 <div
 	class="item"
 	class:active={isActive}
 	class:open={hasOpenTab && !isActive}
 	class:grouped={mode === "grouped"}
+	class:has-session={hasSession}
 	class:invalid
 	class:dragging
 	class:hovering
@@ -199,7 +213,7 @@
 	class:drop-merge={validDropBand === "merge"}
 	class:drop-after={validDropBand === "after"}
 	role={mode === "grouped" ? undefined : "button"}
-	tabindex={mode === "grouped" ? undefined : 0}
+	tabindex={mode === "grouped" ? -1 : 0}
 	draggable={draggable}
 	aria-label={`${project.name}, ${project.path}`}
 	onclick={handleClick}
@@ -226,6 +240,7 @@
 	     closing. -->
 	{#if mode === "single"}
 		<button
+			type="button"
 			class="close-btn"
 			aria-label={`Close ${project.name} terminal`}
 			onclick={(e) => {
@@ -237,7 +252,13 @@
 		</button>
 	{/if}
 	<div class="menu-wrap">
-		<button class="menu-btn" aria-label={`More actions for ${project.name}`} onclick={openAnchoredMenu}>
+		<button
+			type="button"
+			class="menu-btn"
+			aria-label={`More actions for ${project.name}`}
+			aria-expanded={menuOpen}
+			onclick={openAnchoredMenu}
+		>
 			⋮
 		</button>
 		<Menu open={menuOpen} items={menuItems} anchorPosition={menuAnchor} onClose={handleMenuClose} />
@@ -271,8 +292,25 @@
 		cursor: pointer;
 	}
 
+	/* v3.5: a translucent primary wash on every row with an open session
+	   (project scope: 1-session open/active and 2+-session grouped alike).
+	   It uses the existing alpha-based `--color-primary-bg-subtle` token, so
+	   the value stays theme-correct without a new token. */
+	.item.has-session {
+		background: var(--color-primary-bg-subtle);
+	}
+
 	.item.hovering {
 		background: var(--color-surface-elevated);
+	}
+
+	/* Keep the active wash visible through hover by layering the translucent
+	   primary tint over hover's elevated fill, rather than letting the plain
+	   hover rule replace it. */
+	.item.has-session.hovering {
+		background:
+			linear-gradient(var(--color-primary-bg-subtle), var(--color-primary-bg-subtle)),
+			var(--color-surface-elevated);
 	}
 
 	.item:focus-visible {
@@ -284,9 +322,27 @@
 		box-shadow: inset var(--border-width-sm) 0 0 var(--color-border-strong);
 	}
 
+	/* The currently active tab keeps its stronger elevated fill, with the
+	   same v3.5 primary wash layered over it so it stays distinguishable from
+	   merely-open rows at a glance. */
 	.item.active {
-		background: var(--color-surface-elevated);
+		background:
+			linear-gradient(var(--color-primary-bg-subtle), var(--color-primary-bg-subtle)),
+			var(--color-surface-elevated);
 		box-shadow: inset var(--border-width-md) 0 0 var(--color-primary);
+	}
+
+	/* Invalid-path rows skip the wash: in light mode `--color-danger`'s
+	   inline "path no longer exists" message drops below 4.5:1 on the tint
+	   (3.82–3.97:1), so those rows keep the plain surface they had before —
+	   transparent at rest, elevated on hover/active. */
+	.item.has-session.invalid {
+		background: transparent;
+	}
+
+	.item.has-session.invalid.active,
+	.item.has-session.invalid.hovering {
+		background: var(--color-surface-elevated);
 	}
 
 	.item.grouped {

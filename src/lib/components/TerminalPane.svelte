@@ -17,7 +17,10 @@
 	// content — no other component branches on theme.
 	import { themeStore } from "$lib/stores/theme.svelte";
 	import { matchesCombo } from "$lib/keybindings";
+	import { joinWrappedParagraphs } from "$lib/copy-paragraph";
+	import Menu, { type MenuItemDef } from "./Menu.svelte";
 	import { settingsStore } from "$lib/stores/settings.svelte";
+	import { terminalStore } from "$lib/stores/terminal.svelte";
 	import { getTerminalHandle, registerTerminalHandle, type TerminalHandle } from "$lib/terminal-registry";
 
 	let {
@@ -210,6 +213,13 @@
 
 			newTerm.onData((data) => queueWrite(data));
 
+			// FR-19: the first *user* key press in a restored pane retires its
+			// "Restored" chip. `onKey` — not `onData` — on purpose: `onData` also
+			// carries the terminal's own automatic replies (e.g. answers to a
+			// shell's startup queries), which would clear the chip before the
+			// user ever touched the pane.
+			newTerm.onKey(() => terminalStore.markPaneUsed(sessionId));
+
 			// Both listeners must exist before the backend is told to release the
 			// output it has been holding for this session (`attachTerminal`):
 			// events emitted with no listener registered are not queued, so
@@ -266,8 +276,13 @@
 				// (not an inline onkeydown), so the browser/webview's own
 				// default action for the key combo still runs otherwise.
 				event.preventDefault();
-				const selection = term?.getSelection();
-				if (selection) writeText(selection).catch((err) => console.error("clipboard write failed:", err));
+				copySelection(false);
+				return false;
+			}
+
+			if (matchesCombo(event, settingsStore.keybindings["clipboard.copyParagraph"])) {
+				event.preventDefault();
+				copySelection(true);
 				return false;
 			}
 
@@ -286,11 +301,7 @@
 				// Enter press and executing intermediate lines immediately.
 				// It still funnels through the same term.onData → queueWrite
 				// path registered below, so write ordering is unaffected.
-				readText()
-					.then((text) => {
-						if (text) term?.paste(text);
-					})
-					.catch((err) => console.error("clipboard read failed:", err));
+				pasteClipboard();
 				return false;
 			}
 
@@ -437,6 +448,56 @@
 		// on .pane below, not in the xterm theme.
 		term.options.theme = withWindowTransparency(preset.theme, transparency);
 	});
+	/** Copies the current selection. `asParagraph` re-joins text a program
+	 *  hard-wrapped itself (copy-paragraph.ts) — the normal copy never does. */
+	function copySelection(asParagraph: boolean) {
+		const selection = term?.getSelection();
+		if (!selection) return;
+		writeText(asParagraph ? joinWrappedParagraphs(selection) : selection).catch((err) =>
+			console.error("clipboard write failed:", err),
+		);
+	}
+
+	function pasteClipboard() {
+		readText()
+			.then((text) => {
+				if (text) {
+							term?.paste(text);
+							terminalStore.markPaneUsed(sessionId);
+						}
+			})
+			.catch((err) => console.error("clipboard read failed:", err));
+	}
+
+	let menuOpen = $state(false);
+	let menuAnchor = $state<{ x: number; y: number } | null>(null);
+	let menuItems = $state<MenuItemDef[]>([]);
+
+	function handleContextMenu(e: MouseEvent) {
+		// A full-screen app that asked for mouse events owns right-click
+		// (Shift+right-click still reaches the menu, as in other terminals).
+		if (term && term.modes.mouseTrackingMode !== "none" && !e.shiftKey) return;
+		e.preventDefault();
+		const hasSelection = !!term?.hasSelection();
+		// Menu unmounts the button that held focus on select, which would
+		// drop keyboard focus onto <body> — hand it straight back to the
+		// terminal so the user can keep typing.
+		const act = (fn: () => void) => () => {
+			fn();
+			term?.focus();
+		};
+		menuItems = [
+			...(hasSelection
+				? [
+						{ label: "Copy", onSelect: act(() => copySelection(false)) },
+						{ label: "Copy as paragraph", onSelect: act(() => copySelection(true)) },
+					]
+				: []),
+			{ label: "Paste", onSelect: act(pasteClipboard) },
+		];
+		menuAnchor = { x: e.clientX, y: e.clientY };
+		menuOpen = true;
+	}
 </script>
 
 <!-- FR-15: the pane, not xterm, carries the terminal background. xterm
@@ -463,8 +524,10 @@
 	)}
 	onclick={onFocus}
 	onfocusin={onFocus}
+	oncontextmenu={handleContextMenu}
 >
 	<div class="xterm-container" bind:this={containerEl}></div>
+	<Menu open={menuOpen} items={menuItems} anchorPosition={menuAnchor} onClose={() => (menuOpen = false)} />
 </div>
 
 <style>

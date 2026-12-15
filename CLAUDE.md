@@ -9,8 +9,8 @@ This project uses the skill suite. Contract documents are law; check them before
 ### Contract documents
 | Doc | Path | Governs |
 |---|---|---|
-| PRD | `docs/prd-terminal-navigator.md` | scope & FR acceptance criteria (FR-01–FR-17; FR-06 removed by ADR-0014) |
-| Architecture + ADRs | `docs/backend/architecture.md`, `docs/backend/adr/0001`–`0014` | modules, boundaries, cross-cutting decisions (PTY model, storage engine, terminal rendering, settings store, window chrome; ADR-0014 removed the master-password encryption) |
+| PRD | `docs/prd-terminal-navigator.md` | scope & FR acceptance criteria (FR-01–FR-19; FR-06 removed by ADR-0014) |
+| Architecture + ADRs | `docs/backend/architecture.md`, `docs/backend/adr/0001`–`0015` | modules, boundaries, cross-cutting decisions (PTY model, storage engine, terminal rendering, settings store, window chrome; ADR-0014 removed the master-password encryption) |
 | Design system | `docs/design/` (design.md, tokens.css/json, components.md, HANDOFF.md) | all UI values & component specs |
 | Test plan | `docs/qa/test-plan.md` | coverage-vs-risk matrix, test conventions, manual charters (incl. launch-environment charter — see below) |
 | Runbook | `docs/ops/runbook.md` | build, release, rollback, backup/restore, uninstall |
