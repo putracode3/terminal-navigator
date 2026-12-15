@@ -97,6 +97,9 @@ impl PaneLayout {
                 children.len() >= 2
                     && sizes.len() == children.len()
                     && sizes.iter().all(|s| s.is_finite() && *s > 0.0)
+                    // Each size can be finite while their sum overflows to
+                    // infinity; normalizing would then collapse every pane to 0.
+                    && sizes.iter().sum::<f64>().is_finite()
                     && children.iter().all(|c| c.is_well_formed(depth + 1))
             }
         }
@@ -409,6 +412,20 @@ mod tests {
             PaneLayout::Split { direction: SplitDirection::Row, sizes: vec![1.0], children: vec![leaf("/a", None)] },
         );
         save(&path, &layout(vec![lonely])).unwrap();
+        assert!(load(&path, everything_exists, everything_exists, "/h").is_none());
+
+        // sizes that are each finite but whose sum overflows: normalizing would
+        // turn every proportion into 0 (a zero-width pane)
+        let overflow = tab(
+            "t1",
+            None,
+            PaneLayout::Split {
+                direction: SplitDirection::Row,
+                sizes: vec![1e308, 1e308],
+                children: vec![leaf("/a", None), leaf("/b", None)],
+            },
+        );
+        save(&path, &layout(vec![overflow])).unwrap();
         assert!(load(&path, everything_exists, everything_exists, "/h").is_none());
     }
 
