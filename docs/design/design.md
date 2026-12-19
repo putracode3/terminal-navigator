@@ -1,6 +1,6 @@
 # Design System — Terminal Navigator
 
-> Version 3.11 · 2026-12-19 · Status: approved
+> Version 3.12 · 2026-12-19 · Status: approved
 > Files: design.md (this file, rules & rationale) · tokens.css / tokens.json (values) · components.md (component specs)
 > Source docs: docs/prd-terminal-navigator.md (v1.28) · docs/backend/architecture.md (v1.27)
 
@@ -537,6 +537,7 @@ You are implementing UI for this project. Follow these rules:
 
 | Version | Date | Change |
 |---|---|---|
+| 3.12 | 2026-12-19 | FIX (found while verifying v3.9–v3.11 in the real app): Title Bar buttons' focus ring was clipped top/bottom — the global 2px-outset ring needs 36px around a 32px button in a 36px bar. Inside the Title Bar the ring is now inset (`outline-offset: -2px`); colour and width unchanged. Scoped exception to §7's default offset; no new tokens. |
 | 3.11 | 2026-12-19 | EVOLVE (title-bar accessibility + icon consistency): Minimize/Maximize/Restore/Close become inline SVG icons (were text glyphs ─ □ ❐ ✕ that varied with the fallback font); the search/sidebar-toggle/filter cluster is a labelled `role="group"` ("Sidebar tools"); the sidebar toggle and filter switch from flipping labels to constant names with `aria-expanded` / `aria-pressed` — **supersedes** the v2.9/v3.5 "state-dependent label, no pressed state" rule, to avoid double-announcing state; action wording moves to the `title` tooltip. `Button` gains optional `ariaPressed` / `ariaExpanded`. No new tokens. |
 | 3.10 | 2026-12-19 | EVOLVE (title-bar polish, follow-up to 3.9): native-`title` tooltips on the search field and sidebar toggle show the live, rebindable shortcut; the active-only filter button gains a `--color-primary` dot indicator. `Button` gains an optional `title` prop. No new tokens, no color/typography changes. |
 | 3.9 | 2026-12-19 | EVOLVE per direct product request: the Title Bar's search field, sidebar show/hide toggle and active-only filter move from the horizontal center to the right, beside the window controls (components.md Title Bar, "Tools zone"), so the three related controls sit close to each other and to the pointer's usual resting area. Layout-only: order within the cluster, behavior, tokens and accessibility are unchanged; the window controls stay right-anchored; the cluster is separated from them by a `--space-3` gap and a hairline divider, and the search field now shrinks (14rem → 6rem floor) on narrow windows. |

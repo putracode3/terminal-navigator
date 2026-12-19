@@ -352,6 +352,15 @@
 		min-width: 0;
 	}
 
+	/* v3.12: the global focus ring (2px outline + 2px offset, design.md §7) needs
+	   36px around a 32px icon button, but the bar is exactly --titlebar-height
+	   (36px) — the ring's top/bottom 2px were clipped at the window edge. Inside
+	   the bar the ring is drawn inset instead: same colour, width and
+	   visibility, nothing outside the button's own box. */
+	.titlebar :global(.btn:focus-visible) {
+		outline-offset: calc(-1 * var(--border-width-md));
+	}
+
 	/* v3.10: a primary dot on the filter button while the active-only filter is
 	   on — visible even when the sidebar is hidden, where the filled funnel is
 	   the only other cue. Decorative; the state is already in the button's
