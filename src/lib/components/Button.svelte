@@ -9,6 +9,8 @@
 		loading = false,
 		ariaLabel,
 		title,
+		ariaPressed,
+		ariaExpanded,
 		onclick,
 		children,
 	}: {
@@ -20,6 +22,10 @@
 		ariaLabel?: string;
 		/** Native hover tooltip (e.g. to show a shortcut); the accessible name still comes from ariaLabel. */
 		title?: string;
+		/** Toggle-button state (aria-pressed) — pair with a constant ariaLabel, never a label that also flips. */
+		ariaPressed?: boolean;
+		/** Disclosure state (aria-expanded) for a button that shows/hides a region. */
+		ariaExpanded?: boolean;
 		onclick?: (e: MouseEvent) => void;
 		children: Snippet;
 	} = $props();
@@ -31,6 +37,8 @@
 	disabled={disabled || loading}
 	aria-label={ariaLabel}
 	{title}
+	aria-pressed={ariaPressed}
+	aria-expanded={ariaExpanded}
 	aria-busy={loading}
 	onclick={(e) => !loading && onclick?.(e)}
 >

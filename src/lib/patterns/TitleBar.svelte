@@ -155,7 +155,7 @@
 			<Button variant="ghost" onclick={() => (addFormOpen = true)}>+ Add project</Button>
 		</div>
 
-		<div class="zone zone-center">
+		<div class="zone zone-center" role="group" aria-label="Sidebar tools">
 			<!-- v3.7 settles the v2.8 "unspecified — review needed" note in favour
 			     of this being the Title Bar's own bespoke field, not the `Input`
 			     component (Input's always-visible label line doesn't fit inside
@@ -189,7 +189,8 @@
 			<Button
 				variant="ghost"
 				size="icon"
-				ariaLabel={appStore.sidebarHidden ? "Show sidebar" : "Hide sidebar"}
+				ariaLabel="Sidebar"
+				ariaExpanded={!appStore.sidebarHidden}
 				title={withShortcut(appStore.sidebarHidden ? "Show sidebar" : "Hide sidebar", "sidebar.toggle")}
 				onclick={() => appStore.toggleSidebar()}
 			>
@@ -240,9 +241,9 @@
 			<Button
 				variant="ghost"
 				size="icon"
-				ariaLabel={appStore.sidebarFilter === "active"
-					? "Show all projects"
-					: "Show only active projects"}
+				ariaLabel="Active projects only"
+				ariaPressed={appStore.sidebarFilter === "active"}
+				title={appStore.sidebarFilter === "active" ? "Show all projects" : "Show only active projects"}
 				onclick={() => appStore.toggleSidebarFilter()}
 			>
 				{#if appStore.sidebarFilter === "active"}
@@ -282,17 +283,28 @@
 	{/if}
 
 	<div class="zone zone-right" class:with-tools={appStore.ready}>
-		<Button variant="ghost" size="icon" ariaLabel="Minimize" onclick={handleMinimize}>─</Button>
+		<Button variant="ghost" size="icon" ariaLabel="Minimize" onclick={handleMinimize}>
+			<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14" /></svg>
+		</Button>
 		<Button
 			variant="ghost"
 			size="icon"
 			ariaLabel={maximized ? "Restore" : "Maximize"}
 			onclick={handleToggleMaximize}
 		>
-			{maximized ? "❐" : "□"}
+			<!-- v3.11: SVG, not the ─ □ ❐ ✕ text glyphs — those render from whatever
+			     font the system falls back to, so size/weight/alignment drifted
+			     from the SVG icons beside them. Same 16px/1.5 stroke convention. -->
+			{#if maximized}
+				<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 8m0 1a1 1 0 0 1 1 -1h9a1 1 0 0 1 1 1v9a1 1 0 0 1 -1 1h-9a1 1 0 0 1 -1 -1z" /><path d="M16 8v-2a1 1 0 0 0 -1 -1h-9a1 1 0 0 0 -1 1v9a1 1 0 0 0 1 1h2" /></svg>
+			{:else}
+				<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 5m0 1a1 1 0 0 1 1 -1h12a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-12a1 1 0 0 1 -1 -1z" /></svg>
+			{/if}
 		</Button>
 		<div class="close-slot">
-			<Button variant="ghost" size="icon" ariaLabel="Close" onclick={handleClose}>✕</Button>
+			<Button variant="ghost" size="icon" ariaLabel="Close" onclick={handleClose}>
+				<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6l-12 12" /></svg>
+			</Button>
 		</div>
 	</div>
 </header>
@@ -343,7 +355,7 @@
 	/* v3.10: a primary dot on the filter button while the active-only filter is
 	   on — visible even when the sidebar is hidden, where the filled funnel is
 	   the only other cue. Decorative; the state is already in the button's
-	   accessible name ("Show all projects"). */
+	   accessible state (aria-pressed). */
 	.filter-wrap {
 		position: relative;
 		display: inline-flex;

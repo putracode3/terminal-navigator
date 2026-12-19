@@ -82,28 +82,41 @@ describe("TitleBar — window controls", () => {
 });
 
 describe("TitleBar — sidebar toggle (relocated from Sidebar.svelte, v2.8)", () => {
-	it("clicking 'Hide sidebar' sets appStore.sidebarHidden", async () => {
+	it("clicking 'Sidebar' sets appStore.sidebarHidden and flips aria-expanded (v3.11)", async () => {
 		render(TitleBar);
+		const btn = screen.getByRole("button", { name: "Sidebar" });
+		expect(btn).toHaveAttribute("aria-expanded", "true");
 
-		await fireEvent.click(screen.getByRole("button", { name: "Hide sidebar" }));
+		await fireEvent.click(btn);
 
 		expect(appStore.sidebarHidden).toBe(true);
+		expect(screen.getByRole("button", { name: "Sidebar" })).toHaveAttribute("aria-expanded", "false");
 	});
 });
 
 describe("TitleBar — sidebar active-only filter (v3.5)", () => {
-	it("toggles appStore.sidebarFilter and swaps its label", async () => {
+	it("toggles appStore.sidebarFilter and aria-pressed with a constant name (v3.11)", async () => {
 		render(TitleBar);
+		const btn = () => screen.getByRole("button", { name: "Active projects only" });
+		expect(btn()).toHaveAttribute("aria-pressed", "false");
 
-		await fireEvent.click(screen.getByRole("button", { name: "Show only active projects" }));
-
+		await fireEvent.click(btn());
 		expect(appStore.sidebarFilter).toBe("active");
-		expect(screen.getByRole("button", { name: "Show all projects" })).toBeInTheDocument();
+		expect(btn()).toHaveAttribute("aria-pressed", "true");
+		expect(btn()).toHaveAttribute("title", "Show all projects");
 
-		await fireEvent.click(screen.getByRole("button", { name: "Show all projects" }));
-
+		await fireEvent.click(btn());
 		expect(appStore.sidebarFilter).toBe("all");
-		expect(screen.getByRole("button", { name: "Show only active projects" })).toBeInTheDocument();
+		expect(btn()).toHaveAttribute("aria-pressed", "false");
+		expect(btn()).toHaveAttribute("title", "Show only active projects");
+	});
+
+	it("groups the search, sidebar toggle and filter as 'Sidebar tools' (v3.11)", () => {
+		render(TitleBar);
+		const group = screen.getByRole("group", { name: "Sidebar tools" });
+		expect(group).toContainElement(screen.getByLabelText("Search projects"));
+		expect(group).toContainElement(screen.getByRole("button", { name: "Sidebar" }));
+		expect(group).toContainElement(screen.getByRole("button", { name: "Active projects only" }));
 	});
 });
 
@@ -238,7 +251,7 @@ describe("TitleBar — not-ready state", () => {
 
 		expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();
 		expect(screen.queryByRole("button", { name: "+ Add project" })).toBeNull();
-		expect(screen.queryByRole("button", { name: /Hide sidebar|Show sidebar/ })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Sidebar" })).toBeNull();
 		expect(screen.queryByPlaceholderText("Search projects…")).toBeNull();
 
 		expect(screen.getByRole("button", { name: "Minimize" })).toBeInTheDocument();
@@ -287,7 +300,7 @@ describe("Window chrome capabilities (ADR-0013) — regression: window unmovable
 describe("TitleBar — shortcut tooltips and filter indicator (v3.10)", () => {
 	it("shows the current sidebar.toggle / sidebar.search bindings in tooltips", () => {
 		render(TitleBar);
-		expect(screen.getByRole("button", { name: "Hide sidebar" })).toHaveAttribute("title", "Hide sidebar (Ctrl+B)");
+		expect(screen.getByRole("button", { name: "Sidebar" })).toHaveAttribute("title", "Hide sidebar (Ctrl+B)");
 		expect(screen.getByLabelText("Search projects")).toHaveAttribute("title", "Search projects (Ctrl+F)");
 	});
 
@@ -296,7 +309,7 @@ describe("TitleBar — shortcut tooltips and filter indicator (v3.10)", () => {
 		settingsStore.keybindings = { ...original, "sidebar.toggle": "Ctrl+Shift+B", "sidebar.search": "" };
 		try {
 			render(TitleBar);
-			expect(screen.getByRole("button", { name: "Hide sidebar" })).toHaveAttribute("title", "Hide sidebar (Ctrl+Shift+B)");
+			expect(screen.getByRole("button", { name: "Sidebar" })).toHaveAttribute("title", "Hide sidebar (Ctrl+Shift+B)");
 			expect(screen.getByLabelText("Search projects")).toHaveAttribute("title", "Search projects");
 		} finally {
 			settingsStore.keybindings = original;
@@ -305,7 +318,7 @@ describe("TitleBar — shortcut tooltips and filter indicator (v3.10)", () => {
 
 	it("marks the filter button wrapper only while the active-only filter is on", async () => {
 		render(TitleBar);
-		const wrap = () => screen.getByRole("button", { name: /Show (only active|all) projects/ }).parentElement!;
+		const wrap = () => screen.getByRole("button", { name: "Active projects only" }).parentElement!;
 		expect(wrap()).not.toHaveClass("filtering");
 		appStore.sidebarFilter = "active";
 		await tick();
