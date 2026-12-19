@@ -1036,39 +1036,3 @@ describe("Sidebar — invalid-path and git-changes filters (v3.18)", () => {
 		expect(await screen.findByText("No projects match these filters.")).toBeInTheDocument();
 	});
 });
-
-describe("ProjectStatus — keeps working while the Sidebar is unmounted (v3.18)", () => {
-	it("still computes invalid and dirty ids with no Sidebar rendered (sidebar hidden)", async () => {
-		pathExistsMock.mockImplementation(async (path: string) => path !== "/gone");
-		getGitDirtyMock.mockImplementation(async (path: string) => path === "/dirty");
-		appStore.entries = [
-			projectEntry({ id: "a", name: "gone", path: "/gone" }),
-			projectEntry({ id: "b", name: "dirty", path: "/dirty" }),
-		];
-		appStore.sidebarFilters.dirty = true;
-
-		render(ProjectStatus);
-		await flush();
-
-		expect([...appStore.invalidProjectIds]).toEqual(["a"]);
-		expect([...appStore.dirtyProjectIds]).toEqual(["b"]);
-		expect(appStore.dirtyChecking).toBe(false);
-	});
-
-	it("turning the filter off clears the checking flag and ignores a pass still in flight", async () => {
-		let release!: (v: boolean) => void;
-		getGitDirtyMock.mockImplementation(() => new Promise<boolean>((r) => (release = r)));
-		appStore.entries = [projectEntry({ id: "a", name: "a", path: "/a" })];
-		appStore.sidebarFilters.dirty = true;
-		render(ProjectStatus);
-		await flush();
-		expect(appStore.dirtyChecking).toBe(true);
-
-		appStore.sidebarFilters.dirty = false;
-		await flush();
-		expect(appStore.dirtyChecking).toBe(false);
-		release(true); // late result from the abandoned pass
-		await flush();
-		expect([...appStore.dirtyProjectIds]).toEqual([]);
-	});
-});

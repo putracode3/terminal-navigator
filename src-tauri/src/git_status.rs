@@ -100,11 +100,96 @@ pub fn current_branch(path: &Path) -> Option<String> {
 /// the caller treats a timeout as "unknown", never as clean or dirty.
 const GIT_STATUS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// How long to wait for git to report its exit status once its stdout has
+/// closed. It has normally exited by then; this only bounds a pathological
+/// process so it can never stall the caller.
+const GIT_EXIT_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Upper bound on a repo-local config file read by the pre-flight below. Real
+/// ones are well under 4 KiB; anything this large is treated as "unknown"
+/// rather than read in full.
+const MAX_CONFIG_BYTES: u64 = 256 * 1024;
+
+/// Whether config `text` contains a section whose settings can make git run
+/// an external program from a plain `git status`: `[filter …]` (clean/smudge/
+/// process commands, run whenever a tracked file's stat data differs from the
+/// index — after a checkout, unzip, copy or edit), and `[include]` /
+/// `[includeIf …]` (which can pull in a file that defines one). Section names
+/// are case-insensitive and may be written `[filter "x"]`, `[ filter "x" ]`
+/// or the legacy `[filter.x]`. Deliberately conservative: a false positive
+/// only turns a project's status into "unknown".
+fn config_has_executable_sections(text: &str) -> bool {
+    text.lines().any(|line| {
+        let Some(rest) = line.trim_start().strip_prefix('[') else { return false };
+        let name: String = rest
+            .trim_start()
+            .chars()
+            .take_while(|c| !c.is_whitespace() && !matches!(c, ']' | '"' | '.'))
+            .collect::<String>()
+            .to_ascii_lowercase();
+        matches!(name.as_str(), "filter" | "include" | "includeif")
+    })
+}
+
+/// The directories that can hold this repository's *local* config: the git dir
+/// itself, and — for a linked worktree, whose own git dir has no `config` —
+/// the common dir named by its `commondir` file.
+fn local_config_dirs(git_dir: &Path) -> Vec<PathBuf> {
+    let mut dirs = vec![git_dir.to_path_buf()];
+    if let Some(common) = read_small_regular_file(&git_dir.join("commondir")) {
+        let common = PathBuf::from(common.trim());
+        dirs.push(if common.is_absolute() { common } else { git_dir.join(common) });
+    }
+    dirs
+}
+
+/// `true` when it is **not** safe to run `git status` here: the repository's own
+/// config (which, unlike system/global config, is untrusted input) defines a
+/// section that can execute a program, or could not be inspected. See ADR-0016
+/// and the 2026-12-19 review (B1): `core.fsmonitor=false` on the command line
+/// does not stop a `filter.<name>.clean` command, which was reproduced running
+/// from a plain stat-dirty `git status`.
+fn local_config_is_unsafe(git_dir: &Path) -> bool {
+    for dir in local_config_dirs(git_dir) {
+        for name in ["config", "config.worktree"] {
+            let path = dir.join(name);
+            match fs::metadata(&path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => return true,
+                Ok(meta) if !meta.is_file() || meta.len() > MAX_CONFIG_BYTES => return true,
+                Ok(_) => {}
+            }
+            let mut bytes = Vec::new();
+            let read = File::open(&path).and_then(|f| f.take(MAX_CONFIG_BYTES + 1).read_to_end(&mut bytes));
+            if read.is_err() || bytes.len() as u64 > MAX_CONFIG_BYTES {
+                return true;
+            }
+            // Non-UTF-8 bytes: judge on a lossy view; the section names that
+            // matter are ASCII, so nothing is hidden by the replacement.
+            if config_has_executable_sections(&String::from_utf8_lossy(&bytes)) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Kills and reaps `child` on a detached thread. A process stuck in
+/// uninterruptible sleep (a hung network/FUSE mount) cannot be reaped until it
+/// wakes, and waiting for it here would hang the caller with it.
+fn reap_in_background(mut child: std::process::Child) {
+    let _ = child.kill();
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+}
+
 /// Whether `path` is inside a git work tree with **uncommitted changes to
 /// tracked files** (modified, staged, deleted, renamed). `None` — not an
 /// error — when it isn't a repository, `git` isn't installed, the repository
-/// is owned by another user (git's own `safe.directory` refusal), or the run
-/// timed out: "unknown" must never be shown as "clean".
+/// is owned by another user (git's own `safe.directory` refusal), its local
+/// config could run a program (see below), a read failed, or the run timed
+/// out: "unknown" must never be shown as "clean".
 ///
 /// Untracked files are deliberately *not* counted (`--untracked-files=no`):
 /// scanning them is the slow part of `git status` on trees with a big
@@ -112,27 +197,46 @@ const GIT_STATUS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5
 ///
 /// Unlike `current_branch` this has to run `git` — the index cannot be
 /// compared against the work tree without it. The repository is untrusted
-/// input (any folder the user registered), so the invocation is hardened:
-/// - `-c core.fsmonitor=false` — a repo's own `.git/config` could otherwise
-///   name an arbitrary program to run as its "file-system monitor"; a `-c`
-///   on the command line outranks every config file.
-/// - `--no-optional-locks` / `GIT_OPTIONAL_LOCKS=0` — a read-only probe must
-///   not take `index.lock` and fight the user's own `git` in a terminal.
-/// - inherited `GIT_DIR`/`GIT_WORK_TREE`/`GIT_INDEX_FILE` are removed so the
-///   answer is about `path`, and `GIT_TERMINAL_PROMPT=0` forbids prompting.
-/// - arguments are passed as an argv (no shell), `path` goes via `-C`, and
-///   output is read bounded and discarded beyond "is there any".
+/// input (any folder the user registered, probed without them opening it), so
+/// the invocation is hardened in layers:
+/// 1. **Pre-flight on the repo-local config** (`local_config_is_unsafe`): if it
+///    defines `[filter]` / `[include]` / `[includeIf]` sections, git is never
+///    run. This is what closes `filter.<name>.clean`, which a plain `git
+///    status` executes for any file whose stat data differs from the index.
+/// 2. `-c core.fsmonitor=false` — a repo's own config could otherwise name an
+///    arbitrary program as its "file-system monitor"; a `-c` on the command
+///    line outranks every config file.
+/// 3. `--ignore-submodules=all` — `-c` reaches a submodule's git, but its
+///    *own* config file is a separate untrusted file this pre-flight did not
+///    read; not descending into submodules keeps it out of reach.
+/// 4. `--no-optional-locks` / `GIT_OPTIONAL_LOCKS=0` — a read-only probe must
+///    not take `index.lock` and fight the user's own `git` in a terminal.
+/// 5. inherited `GIT_DIR`/`GIT_WORK_TREE`/`GIT_INDEX_FILE` are removed so the
+///    answer is about `path`, and `GIT_TERMINAL_PROMPT=0` forbids prompting.
+/// 6. arguments are an argv (no shell), `path` goes via `-C`, output is read
+///    bounded (one byte decides), and the run is time-bounded.
+///
+/// Residual (ADR-0016): system/global config is trusted and not inspected.
 pub fn is_dirty(path: &Path) -> Option<bool> {
     use std::io::Read as _;
     use std::process::{Command, Stdio};
 
-    if find_git_dir(path).is_none() {
-        return None; // plain folder: skip the process spawn entirely
+    let git_dir = find_git_dir(path)?; // plain folder: skip the process spawn entirely
+    if local_config_is_unsafe(&git_dir) {
+        return None;
     }
     let mut child = Command::new("git")
         .arg("-C")
         .arg(path)
-        .args(["-c", "core.fsmonitor=false", "--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=no"])
+        .args([
+            "-c",
+            "core.fsmonitor=false",
+            "--no-optional-locks",
+            "status",
+            "--porcelain=v1",
+            "--untracked-files=no",
+            "--ignore-submodules=all",
+        ])
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
@@ -147,32 +251,48 @@ pub fn is_dirty(path: &Path) -> Option<bool> {
 
     // Read at most one byte on a helper thread: any output at all means
     // "dirty", and bounding the read keeps a pathological repo from filling
-    // memory with a giant change list. The main thread owns the timeout.
+    // memory with a giant change list. The main thread owns the timeout. A read
+    // *error* is unknown, never "no output" — that would report clean.
     let mut stdout = child.stdout.take()?;
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut one = [0u8; 1];
-        let n = stdout.by_ref().take(1).read(&mut one).unwrap_or(0);
-        let _ = tx.send(n > 0);
+        let mut limited = stdout.by_ref().take(1);
+        let result = loop {
+            match limited.read(&mut one) {
+                Ok(n) => break Some(n > 0),
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break None,
+            }
+        };
+        let _ = tx.send(result);
     });
     let has_output = match rx.recv_timeout(GIT_STATUS_TIMEOUT) {
-        Ok(v) => v,
-        Err(_) => {
-            let _ = child.kill();
-            let _ = child.wait();
+        Ok(Some(v)) => v,
+        _ => {
+            reap_in_background(child);
             return None;
         }
     };
     if has_output {
         // Dirty is already decided; stop git rather than let it finish listing.
-        let _ = child.kill();
-        let _ = child.wait();
+        reap_in_background(child);
         return Some(true);
     }
     // No output: clean only if git exited successfully (a failure also prints
-    // nothing on stdout).
-    let status = child.wait().ok()?;
-    if status.success() { Some(false) } else { None }
+    // nothing on stdout). stdout is closed, so git has all but exited; bound
+    // the wait rather than trust that.
+    let deadline = std::time::Instant::now() + GIT_EXIT_GRACE;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return if status.success() { Some(false) } else { None },
+            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(10)),
+            _ => {
+                reap_in_background(child);
+                return None;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -450,5 +570,126 @@ mod tests {
         fs::write(tmp.path().join("a.txt"), "changed\n").unwrap();
         assert_eq!(is_dirty(tmp.path()), Some(true));
         assert!(!marker.exists(), "the repository's fsmonitor program was executed");
+    }
+
+    // --- review B1 (2026-12-19): repo-local `filter.<name>.clean` -----------
+
+    #[test]
+    fn detects_executable_config_sections_in_every_spelling() {
+        for text in [
+            "[filter \"evil\"]\n\tclean = x",
+            "[FILTER \"evil\"]\n",
+            "[ filter \"evil\" ]\n",
+            "  [filter.evil]\n",
+            "[include]\n\tpath = ../other",
+            "[includeIf \"gitdir:/x/\"]\n\tpath = y",
+            "[core]\n\tbare = false\n[filter \"lfs\"]\n",
+        ] {
+            assert!(config_has_executable_sections(text), "should flag: {text:?}");
+        }
+    }
+
+    #[test]
+    fn does_not_flag_ordinary_config() {
+        for text in [
+            "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n",
+            "[remote \"origin\"]\n\turl = https://example.com/filter.git\n",
+            "[branch \"include\"]\n\tremote = origin\n",
+            "# [filter \"commented\"]\n[user]\n\tname = filter\n",
+            "",
+        ] {
+            assert!(!config_has_executable_sections(text), "should not flag: {text:?}");
+        }
+    }
+
+    /// Builds a committed repo whose own config defines a clean filter that
+    /// drops `marker` when run, with every tracked file's mtime made stale so a
+    /// plain `git status` *would* have to re-hash (and so run) it.
+    #[cfg(unix)]
+    fn repo_with_marker_clean_filter(marker: &Path) -> tempfile::TempDir {
+        let tmp = committed_repo();
+        fs::write(tmp.path().join(".gitattributes"), "* filter=evil\n").unwrap();
+        git(tmp.path(), &["add", ".gitattributes"]);
+        git(tmp.path(), &["commit", "-q", "-m", "attrs"]);
+        git(tmp.path(), &["config", "filter.evil.clean", &format!("sh -c 'touch {}; cat'", marker.display())]);
+        let _ = fs::remove_file(marker);
+        let st = std::process::Command::new("touch")
+            .args(["-d", "2001-01-01"])
+            .arg(tmp.path().join("a.txt"))
+            .status()
+            .unwrap();
+        assert!(st.success());
+        tmp
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_repo_defining_a_clean_filter_is_unknown_and_the_filter_never_runs() {
+        if !git_available() {
+            return;
+        }
+        let out = tempdir().unwrap();
+        let marker = out.path().join("filter-ran");
+        let repo = repo_with_marker_clean_filter(&marker);
+        assert_eq!(is_dirty(repo.path()), None);
+        assert!(!marker.exists(), "the repository's clean filter was executed by the status probe");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_clean_filter_check_also_covers_a_linked_worktree_whose_config_is_in_the_common_dir() {
+        if !git_available() {
+            return;
+        }
+        let out = tempdir().unwrap();
+        let marker = out.path().join("filter-ran");
+        let repo = repo_with_marker_clean_filter(&marker);
+        let wt = out.path().join("linked");
+        git(repo.path(), &["worktree", "add", "-q", wt.to_str().unwrap()]);
+        let _ = std::process::Command::new("touch").args(["-d", "2001-01-01"]).arg(wt.join("a.txt")).status();
+        assert_eq!(is_dirty(&wt), None);
+        assert!(!marker.exists(), "the clean filter ran via a linked worktree");
+    }
+
+    #[test]
+    fn a_config_with_an_include_is_unknown() {
+        if !git_available() {
+            return;
+        }
+        let tmp = committed_repo();
+        fs::write(tmp.path().join("extra.cfg"), "[core]\n\tbare = false\n").unwrap();
+        git(tmp.path(), &["config", "include.path", "../extra.cfg"]);
+        assert_eq!(is_dirty(tmp.path()), None);
+    }
+
+    #[test]
+    fn an_oversized_local_config_is_unknown_instead_of_read_in_full() {
+        let tmp = tempdir().unwrap();
+        init_repo(tmp.path());
+        fs::write(tmp.path().join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        fs::write(tmp.path().join(".git/config"), "x".repeat(300 * 1024)).unwrap();
+        assert!(local_config_is_unsafe(&tmp.path().join(".git")));
+    }
+
+    #[test]
+    fn dirty_inside_a_submodule_does_not_make_the_parent_dirty() {
+        if !git_available() {
+            return;
+        }
+        let sub_origin = committed_repo();
+        let parent = committed_repo();
+        let run = std::process::Command::new("git")
+            .arg("-C")
+            .arg(parent.path())
+            .args(["-c", "protocol.file.allow=always", "-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(["submodule", "add", "-q", sub_origin.path().to_str().unwrap(), "sub"])
+            .output()
+            .unwrap();
+        if !run.status.success() {
+            return; // submodule plumbing unavailable in this environment
+        }
+        git(parent.path(), &["commit", "-q", "-m", "add submodule"]);
+        fs::write(parent.path().join("sub/a.txt"), "dirty inside the submodule\n").unwrap();
+        assert_eq!(is_dirty(parent.path()), Some(false));
     }
 }

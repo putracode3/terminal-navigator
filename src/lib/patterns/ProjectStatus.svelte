@@ -26,15 +26,23 @@
 	// stale the moment the user commits in a terminal). A generation counter
 	// drops the result of a pass that a newer one has superseded.
 	let dirtyGeneration = 0;
+	let dirtyWasOn = false;
 	$effect(() => {
 		const on = appStore.sidebarFilters.dirty;
 		const projects = appStore.allProjects;
 		void appStore.dirtyRefreshRequest;
 		if (!on) {
 			dirtyGeneration++; // also invalidates a pass still in flight
+			dirtyWasOn = false;
 			appStore.dirtyChecking = false;
 			return;
 		}
+		// Freshly switched on: the previous pass is hours-old news — drop it so
+		// the list can't present it as current while the new pass runs. (A
+		// refresh while already on keeps the old ids until the new ones land,
+		// which avoids rows flickering away and back.)
+		if (!dirtyWasOn) appStore.dirtyProjectIds = new Set();
+		dirtyWasOn = true;
 		const generation = ++dirtyGeneration;
 		appStore.dirtyChecking = true;
 		findDirtyProjects(projects).then((ids) => {

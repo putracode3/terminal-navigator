@@ -760,6 +760,20 @@ No tab bar (removed v1.4). The active tab's `Split Pane Container` fills the *en
 
 The close button's hover is the one deliberate deviation from plain `ghost`: instead of ghost's usual `--color-surface-elevated` hover, it hovers to `--color-danger-bg-subtle` background with `--color-danger` icon color — matching the near-universal OS convention that the close control reddens on hover. This is a **component-local CSS override inside the Title Bar pattern only**, not a fifth `Button` variant — see Do/Don't.
 
+**Search results dropdown (v3.19):** while the search field is focused and the *trimmed* query is non-empty, a listbox opens directly under the field so a project can be chosen without leaving it.
+
+| Property | Value |
+|---|---|
+| Roles | input `role="combobox"` (`aria-expanded`, `aria-controls`, `aria-autocomplete="list"`, `aria-activedescendant`); panel `role="listbox"`; rows `role="option"` with `aria-selected` on the active one |
+| Contents | the same projects the sidebar's flat filtered view shows (`filterProjects` — query + every active filter), **max 8**; overflow shows a muted "+N more in the sidebar" row; no match shows "No matching projects." |
+| Row | name (`--text-sm`, v3.14 `<mark>` highlight) over path (`--font-family-mono`, `--text-xs`, `--color-text-muted`), both single-line ellipsis |
+| Panel | `--color-surface-elevated`, `--border-width-sm` `--color-border`, `--radius-md`, `--shadow-md`, `--space-1` padding, `--z-dropdown`; width = field width, floor 16rem; right-aligned to the field when the tools cluster is right-aligned, left-aligned when it is `tools-left`, so it grows away from the window edge |
+| Active row | `--color-surface` background (same as Menu hover); follows both arrow keys and pointer |
+
+- **Keys:** ↓/↑ move (wrapping); **Enter** opens the active row, or the top row when none is highlighted; **Esc** closes the list first — a second Esc clears search/filters as before (v3.7); a changed query re-opens it.
+- **Choosing** (click or Enter) opens the project exactly as a sidebar row click (switch to existing tab or open a new one) and closes the list; the query and sidebar filter stay in place.
+- Options use mousedown `preventDefault` so the input keeps focus; blur closes the list. No animation (Principle 1).
+
 **Search field & clear control (v3.7):**
 
 The clear control is the app's existing ✕ close glyph (Modal, error banner, session sub-item), repurposed as "clear", and it clears **both** things that can narrow the list at once — the search query and the active-only filter — because that is the single question the user is asking: "show me everything again."
@@ -784,7 +798,7 @@ The clear control is the app's existing ✕ close glyph (Modal, error banner, se
 
 **Clear control behavior:**
 - Clicking it empties the query **and** resets **every** filter (v3.18) to "show all", then returns focus to the field (so the user can immediately retype — the Ctrl+F convention of replacing a query, continued).
-- `Escape` while the field has focus does the same thing (same single action, keyboard path). `Escape` with nothing clearable is not intercepted — it must not steal the key from the rest of the app.
+- `Escape` while the field has focus does the same thing (same single action, keyboard path) — except that while the results dropdown (v3.19) is open, the first `Escape` only closes it. `Escape` with nothing clearable is not intercepted — it must not steal the key from the rest of the app.
 - The accessible name states exactly what will happen, computed from current state: both clearable → "Clear search and filter"; query only → "Clear search"; filter only → "Clear filter". It is not a static "Clear" — the filter half is otherwise invisible to a screen-reader user, since the funnel's own label lives on a different button.
 - **Two controls, one action, when only the filter is on** — the funnel (tooltip "Show all projects", pressed state on) already clears the filter. This deliberate duplication is the same accepted pattern as `Sidebar Folder`'s chevron-vs-header-body collapse toggle and `Sidebar Project List Item`'s inline ✕ vs. Menu "Close terminal": two entry points, one action, both labelled honestly. Do **not** "fix" it by making the ✕ query-only, which would make the button's name a lie about what the user asked for.
 - Bringing the list back to unfiltered also restores the tree view (folders and grouping reappear) — the filtered views' flat-list simplification (Sidebar active-only filter, v3.5) ends with them.

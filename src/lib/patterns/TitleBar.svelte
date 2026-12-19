@@ -15,7 +15,12 @@
 	import { tooltip } from "$lib/tooltip";
 	import { settingsStore } from "$lib/stores/settings.svelte";
 	import { terminalStore } from "$lib/stores/terminal.svelte";
-	import { filterProjects } from "$lib/project-filter";
+	import { filterProjects, splitMatches } from "$lib/project-filter";
+	import type { ProjectDto } from "$lib/api";
+
+	// v3.19: choosing a result from the search dropdown opens the project the
+	// same way a sidebar row click does (the page owns that logic).
+	let { onOpenProject }: { onOpenProject?: (project: ProjectDto) => void } = $props();
 
 	let addFormOpen = $state(false);
 	let settingsOpen = $state(false);
@@ -60,6 +65,42 @@
 		}).length,
 	);
 	const totalCount = $derived(appStore.allProjects.length);
+
+	// v3.19: search-results dropdown (WAI-ARIA combobox + listbox). Lists the
+	// same projects the sidebar's flat filtered view shows (so it can never
+	// disagree with the list), capped at MAX_SUGGESTIONS. Opens only while the
+	// field is focused and the trimmed query is non-empty.
+	const MAX_SUGGESTIONS = 8;
+	const suggestions = $derived(
+		searching
+			? filterProjects(appStore.allProjects, {
+					query: appStore.search,
+					activeOnly: appStore.sidebarFilters.active,
+					sessionCount: (id) => terminalStore.sessionsForProject(id).length,
+					invalidOnly: appStore.sidebarFilters.invalid,
+					isInvalid: (id) => appStore.invalidProjectIds.has(id),
+					dirtyOnly: appStore.sidebarFilters.dirty,
+					isDirty: (id) => appStore.dirtyProjectIds.has(id),
+				})
+			: [],
+	);
+	const shown = $derived(suggestions.slice(0, MAX_SUGGESTIONS));
+	let searchFocused = $state(false);
+	let dismissedFor = $state<string | null>(null); // query text the user Esc-closed the list for
+	let activeIndex = $state(-1);
+	const dropdownOpen = $derived(searchFocused && searching && dismissedFor !== appStore.search);
+	const activeOptionId = $derived(dropdownOpen && activeIndex >= 0 && activeIndex < shown.length ? `search-opt-${activeIndex}` : undefined);
+
+	// A new query always re-opens the list and resets the highlight.
+	$effect(() => {
+		appStore.search;
+		activeIndex = -1;
+	});
+
+	function chooseSuggestion(project: ProjectDto) {
+		onOpenProject?.(project);
+		dismissedFor = appStore.search;
+	}
 
 	// v3.18: the funnel opens a menu of combinable filters (checkable items that
 	// keep the menu open, so several can be toggled in one visit).
@@ -114,6 +155,30 @@
 	}
 
 	function handleSearchKeydown(e: KeyboardEvent) {
+		if (dropdownOpen && shown.length > 0) {
+			if (e.key === "ArrowDown") {
+				e.preventDefault();
+				activeIndex = (activeIndex + 1) % shown.length;
+				return;
+			}
+			if (e.key === "ArrowUp") {
+				e.preventDefault();
+				activeIndex = (activeIndex - 1 + shown.length) % shown.length;
+				return;
+			}
+			if (e.key === "Enter") {
+				// Enter with nothing highlighted opens the top result: the fast path.
+				e.preventDefault();
+				chooseSuggestion(shown[activeIndex >= 0 ? activeIndex : 0]);
+				return;
+			}
+		}
+		// Escape closes an open list first; only a second Escape clears.
+		if (e.key === "Escape" && dropdownOpen) {
+			e.preventDefault();
+			dismissedFor = appStore.search;
+			return;
+		}
 		// Escape is the clear control's keyboard path. With nothing clearable
 		// it is deliberately not intercepted — it must not steal the key from
 		// the rest of the app.
@@ -245,6 +310,14 @@
 					bind:this={searchInput}
 					bind:value={appStore.search}
 					onkeydown={handleSearchKeydown}
+					onfocus={() => (searchFocused = true)}
+					onblur={() => (searchFocused = false)}
+					role="combobox"
+					aria-expanded={dropdownOpen}
+					aria-controls="search-listbox"
+					aria-autocomplete="list"
+					aria-activedescendant={activeOptionId}
+					autocomplete="off"
 				/>
 				{#if narrowed}
 					<!-- v3.13: the visible "3/24" is decorative for assistive tech; the
@@ -263,6 +336,33 @@
 						aria-label={clearLabel}
 						onclick={clearSearchAndFilter}
 					>✕</button>
+				{/if}
+				{#if dropdownOpen}
+					<!-- v3.19: options use mousedown+preventDefault so the input keeps focus
+					     (blur would close the list before the click lands). -->
+					<ul class="search-dropdown" id="search-listbox" role="listbox" data-tauri-drag-region="false" aria-label="Matching projects">
+						{#each shown as project, i (project.id)}
+							<!-- svelte-ignore a11y_click_events_have_key_events -- keyboard path is the combobox input (arrows/Enter) -->
+							<li
+								id={`search-opt-${i}`}
+								class="search-option"
+								class:active={i === activeIndex}
+								role="option"
+								aria-selected={i === activeIndex}
+								onmousedown={(e) => e.preventDefault()}
+								onmousemove={() => (activeIndex = i)}
+								onclick={() => chooseSuggestion(project)}
+							>
+								<span class="opt-name">{#each splitMatches(project.name, appStore.search) as seg}{#if seg.match}<mark>{seg.text}</mark>{:else}{seg.text}{/if}{/each}</span>
+								<span class="opt-path">{project.path}</span>
+							</li>
+						{:else}
+							<li class="search-empty" role="presentation">No matching projects.</li>
+						{/each}
+						{#if suggestions.length > shown.length}
+							<li class="search-more" role="presentation">+{suggestions.length - shown.length} more in the sidebar</li>
+						{/if}
+					</ul>
 				{/if}
 			</div>
 			<Button
@@ -499,6 +599,7 @@
 	}
 
 	.search-field {
+		position: relative;
 		/* token-exempt: preferred width (14rem) and floor (6rem) for the compact title-bar search box — it shrinks toward the floor on a narrow window; same category as SettingsModal's .slider-value min-width, no spacing-scale value fits a field-width purpose */
 		flex: 0 1 14rem;
 		min-width: 6rem;
@@ -527,6 +628,61 @@
 		color: var(--color-text-muted);
 		white-space: nowrap;
 		user-select: none;
+	}
+
+	/* v3.19: results dropdown, anchored under the field. Same surface/border/
+	   shadow tokens as Menu so floating panels read as one family. */
+	.search-dropdown {
+		position: absolute;
+		top: 100%;
+		/* Grows away from the window edge the tools cluster hugs: leftward when
+		   the cluster is right-aligned (sidebar on the right), rightward when it
+		   follows "+ Add project" (.tools-left). Never runs off-window. */
+		right: 0;
+		margin: var(--space-1) 0 0;
+		padding: var(--space-1);
+		list-style: none;
+		z-index: var(--z-dropdown);
+		background: var(--color-surface-elevated);
+		border: var(--border-width-sm) solid var(--color-border);
+		border-radius: var(--radius-md);
+		box-shadow: var(--shadow-md);
+		/* token-exempt: minimum readable dropdown width when the field shrinks toward its 6rem floor */
+		min-width: 16rem;
+	}
+	.tools-left .search-dropdown {
+		left: 0;
+		right: auto;
+	}
+	.search-option {
+		display: flex;
+		flex-direction: column;
+		gap: 0;
+		padding: var(--space-2) var(--space-3);
+		border-radius: var(--radius-sm);
+		cursor: pointer;
+		min-width: 0;
+	}
+	.search-option.active { background: var(--color-surface); }
+	.opt-name { font-size: var(--text-sm); color: var(--color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.opt-name mark {
+		background: var(--color-primary-bg-subtle);
+		color: inherit;
+		font-weight: var(--weight-semibold);
+		border-radius: var(--radius-sm);
+	}
+	.opt-path {
+		font-family: var(--font-family-mono);
+		font-size: var(--text-xs);
+		color: var(--color-text-muted);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.search-empty, .search-more {
+		padding: var(--space-2) var(--space-3);
+		font-size: var(--text-xs);
+		color: var(--color-text-muted);
 	}
 
 	/* v3.15: give the search field room on a narrow window. 720px is the value

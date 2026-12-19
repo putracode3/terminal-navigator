@@ -460,3 +460,69 @@ describe("TitleBar — icon buttons have tooltips (v3.17)", () => {
 		}
 	});
 });
+
+describe("TitleBar — search results dropdown (design v3.19)", () => {
+	const proj = (id: string, name: string, path: string) =>
+		({ type: "project", id, name, path }) as unknown as SidebarEntryDto;
+
+	function load() {
+		appStore.finishLoading([
+			proj("1", "alpha-api", "/code/alpha-api"),
+			proj("2", "beta", "/code/beta"),
+			proj("3", "alphabet", "/code/alphabet"),
+		]);
+	}
+
+	it("opens on typing, lists matches, and Enter opens the top result", async () => {
+		load();
+		const onOpen = vi.fn();
+		render(TitleBar, { onOpenProject: onOpen });
+		const input = screen.getByRole("combobox", { name: "Search projects" });
+		await fireEvent.focus(input);
+		await fireEvent.input(input, { target: { value: "alpha" } });
+
+		expect(screen.getAllByRole("option")).toHaveLength(2);
+		await fireEvent.keyDown(input, { key: "Enter" });
+		expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "1" }));
+	});
+
+	it("ArrowDown moves the active option; clicking an option opens it", async () => {
+		load();
+		const onOpen = vi.fn();
+		render(TitleBar, { onOpenProject: onOpen });
+		const input = screen.getByRole("combobox", { name: "Search projects" });
+		await fireEvent.focus(input);
+		await fireEvent.input(input, { target: { value: "alpha" } });
+		await fireEvent.keyDown(input, { key: "ArrowDown" });
+		await fireEvent.keyDown(input, { key: "ArrowDown" });
+		expect(screen.getAllByRole("option")[1].getAttribute("aria-selected")).toBe("true");
+		await fireEvent.click(screen.getAllByRole("option")[1]);
+		expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "3" }));
+	});
+
+	it("first Escape closes the list, second Escape clears the search", async () => {
+		load();
+		render(TitleBar, { onOpenProject: vi.fn() });
+		const input = screen.getByRole("combobox", { name: "Search projects" });
+		await fireEvent.focus(input);
+		await fireEvent.input(input, { target: { value: "beta" } });
+		expect(screen.queryByRole("listbox")).not.toBeNull();
+
+		await fireEvent.keyDown(input, { key: "Escape" });
+		expect(screen.queryByRole("listbox")).toBeNull();
+		expect(appStore.search).toBe("beta");
+
+		await fireEvent.keyDown(input, { key: "Escape" });
+		expect(appStore.search).toBe("");
+	});
+
+	it("shows an empty-state row when nothing matches and no list for an empty query", async () => {
+		load();
+		render(TitleBar, { onOpenProject: vi.fn() });
+		const input = screen.getByRole("combobox", { name: "Search projects" });
+		await fireEvent.focus(input);
+		expect(screen.queryByRole("listbox")).toBeNull();
+		await fireEvent.input(input, { target: { value: "zzz" } });
+		expect(screen.getByText("No matching projects.")).toBeTruthy();
+	});
+});

@@ -74,7 +74,7 @@
 </script>
 
 <div class="app-root">
-	<TitleBar />
+	<TitleBar onOpenProject={handleOpenProject} />
 	<ProjectStatus />
 	<div class="app-below-titlebar">
 		{#if appStore.needsMigration}
