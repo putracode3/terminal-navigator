@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
 import { tick } from "svelte";
+import { resetTooltipForTests } from "$lib/tooltip";
 // imported as JSON (tsconfig `resolveJsonModule`) rather than read via node:fs
 // — this repo has no @types/node, so fs/path/url builtins fail `npm run check`
 import capabilities from "../../../src-tauri/capabilities/default.json";
@@ -36,6 +37,7 @@ import { settingsStore } from "$lib/stores/settings.svelte";
 import { terminalStore } from "$lib/stores/terminal.svelte";
 
 beforeEach(() => {
+	resetTooltipForTests();
 	minimizeMock.mockReset();
 	toggleMaximizeMock.mockReset();
 	closeMock.mockReset();
@@ -49,6 +51,18 @@ beforeEach(() => {
 	appStore.sidebarFilter = "all";
 	appStore.searchFocusRequest = 0;
 });
+
+
+/** v3.17: tooltips are the themed `tooltip` action, not the native `title`.
+ *  Keyboard focus shows it immediately, so tests use focus rather than timers. */
+function tooltipFor(el: HTMLElement): string | null {
+	document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true })); // :focus-visible needs keyboard modality
+	el.focus();
+	const t = document.querySelector('.tn-tooltip[data-open="true"]');
+	const text = t ? t.textContent : null;
+	el.blur();
+	return text;
+}
 
 describe("TitleBar — window controls", () => {
 	it("clicking Minimize calls the window's minimize command", async () => {
@@ -105,12 +119,12 @@ describe("TitleBar — sidebar active-only filter (v3.5)", () => {
 		await fireEvent.click(btn());
 		expect(appStore.sidebarFilter).toBe("active");
 		expect(btn()).toHaveAttribute("aria-pressed", "true");
-		expect(btn()).toHaveAttribute("title", "Show all projects");
+		expect(tooltipFor(btn())).toBe("Show all projects");
 
 		await fireEvent.click(btn());
 		expect(appStore.sidebarFilter).toBe("all");
 		expect(btn()).toHaveAttribute("aria-pressed", "false");
-		expect(btn()).toHaveAttribute("title", "Show only active projects");
+		expect(tooltipFor(btn())).toBe("Show only active projects");
 	});
 
 	it("groups the search, sidebar toggle and filter as 'Sidebar tools' (v3.11)", () => {
@@ -302,8 +316,8 @@ describe("Window chrome capabilities (ADR-0013) — regression: window unmovable
 describe("TitleBar — shortcut tooltips and filter indicator (v3.10)", () => {
 	it("shows the current sidebar.toggle / sidebar.search bindings in tooltips", () => {
 		render(TitleBar);
-		expect(screen.getByRole("button", { name: "Sidebar" })).toHaveAttribute("title", "Hide sidebar (Ctrl+B)");
-		expect(screen.getByLabelText("Search projects")).toHaveAttribute("title", "Search projects (Ctrl+F)");
+		expect(tooltipFor(screen.getByRole("button", { name: "Sidebar" }))).toBe("Hide sidebar (Ctrl+B)");
+		expect(tooltipFor(screen.getByLabelText("Search projects"))).toBe("Search projects (Ctrl+F)");
 	});
 
 	it("follows a rebound shortcut and drops the suffix when unbound", () => {
@@ -311,8 +325,8 @@ describe("TitleBar — shortcut tooltips and filter indicator (v3.10)", () => {
 		settingsStore.keybindings = { ...original, "sidebar.toggle": "Ctrl+Shift+B", "sidebar.search": "" };
 		try {
 			render(TitleBar);
-			expect(screen.getByRole("button", { name: "Sidebar" })).toHaveAttribute("title", "Hide sidebar (Ctrl+Shift+B)");
-			expect(screen.getByLabelText("Search projects")).toHaveAttribute("title", "Search projects");
+			expect(tooltipFor(screen.getByRole("button", { name: "Sidebar" }))).toBe("Hide sidebar (Ctrl+Shift+B)");
+			expect(tooltipFor(screen.getByLabelText("Search projects"))).toBe("Search projects");
 		} finally {
 			settingsStore.keybindings = original;
 		}
@@ -383,7 +397,7 @@ describe("TitleBar — Add project at narrow widths (v3.15)", () => {
 	it("keeps the full accessible name and a tooltip; the words are a separate span the CSS can collapse", () => {
 		render(TitleBar);
 		const btn = screen.getByRole("button", { name: "+ Add project" });
-		expect(btn).toHaveAttribute("title", "Add project");
+		expect(tooltipFor(btn)).toBe("Add project");
 		expect(btn.querySelector(".add-label")).toHaveTextContent("Add project");
 	});
 });
@@ -401,6 +415,15 @@ describe("TitleBar — tools cluster follows the sidebar side (v3.16)", () => {
 			expect(bar).toHaveClass("tools-left");
 		} finally {
 			settingsStore.sidebarPosition = original;
+		}
+	});
+});
+
+describe("TitleBar — icon buttons have tooltips (v3.17)", () => {
+	it("gives Settings, Minimize, Maximize and Close a tooltip matching their label", () => {
+		render(TitleBar);
+		for (const name of ["Settings", "Minimize", "Maximize", "Close"]) {
+			expect(tooltipFor(screen.getByRole("button", { name }))).toBe(name);
 		}
 	});
 });

@@ -11,6 +11,7 @@
 	import ProjectFormModal from "./ProjectFormModal.svelte";
 	import SettingsModal from "./SettingsModal.svelte";
 	import { appStore } from "$lib/stores/app.svelte";
+	import { tooltip } from "$lib/tooltip";
 	import { settingsStore } from "$lib/stores/settings.svelte";
 	import { terminalStore } from "$lib/stores/terminal.svelte";
 	import { filterProjects } from "$lib/project-filter";
@@ -170,8 +171,8 @@
 	     window used to get for free. -->
 	{#if appStore.ready}
 		<div class="zone zone-left">
-			<Button variant="ghost" size="icon" ariaLabel="Settings" onclick={() => (settingsOpen = true)}>⚙</Button>
-			<Button variant="ghost" title="Add project" onclick={() => (addFormOpen = true)}>
+			<Button variant="ghost" size="icon" ariaLabel="Settings" tooltip="Settings" onclick={() => (settingsOpen = true)}>⚙</Button>
+			<Button variant="ghost" tooltip="Add project" onclick={() => (addFormOpen = true)}>
 				<!-- v3.15: below 720px the words collapse to a visually-hidden label
 				     (not display:none) so the "+" stays and the accessible name is
 				     still "+ Add project" at every width. -->
@@ -196,7 +197,7 @@
 					type="text"
 					placeholder="Search projects…"
 					aria-label="Search projects"
-					title={withShortcut("Search projects", "sidebar.search")}
+					use:tooltip={withShortcut("Search projects", "sidebar.search")}
 					bind:this={searchInput}
 					bind:value={appStore.search}
 					onkeydown={handleSearchKeydown}
@@ -214,6 +215,7 @@
 					<button
 						type="button"
 						class="search-clear"
+						use:tooltip={clearLabel}
 						aria-label={clearLabel}
 						onclick={clearSearchAndFilter}
 					>✕</button>
@@ -224,7 +226,7 @@
 				size="icon"
 				ariaLabel="Sidebar"
 				ariaExpanded={!appStore.sidebarHidden}
-				title={withShortcut(appStore.sidebarHidden ? "Show sidebar" : "Hide sidebar", "sidebar.toggle")}
+				tooltip={withShortcut(appStore.sidebarHidden ? "Show sidebar" : "Hide sidebar", "sidebar.toggle")}
 				onclick={() => appStore.toggleSidebar()}
 			>
 				<!-- v2.9: sidebar-panel glyph replaces the hamburger (☰), and unlike the
@@ -276,7 +278,7 @@
 				size="icon"
 				ariaLabel="Active projects only"
 				ariaPressed={appStore.sidebarFilter === "active"}
-				title={appStore.sidebarFilter === "active" ? "Show all projects" : "Show only active projects"}
+				tooltip={appStore.sidebarFilter === "active" ? "Show all projects" : "Show only active projects"}
 				onclick={() => appStore.toggleSidebarFilter()}
 			>
 				{#if appStore.sidebarFilter === "active"}
@@ -316,13 +318,14 @@
 	{/if}
 
 	<div class="zone zone-right" class:with-tools={appStore.ready}>
-		<Button variant="ghost" size="icon" ariaLabel="Minimize" onclick={handleMinimize}>
+		<Button variant="ghost" size="icon" ariaLabel="Minimize" tooltip="Minimize" onclick={handleMinimize}>
 			<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14" /></svg>
 		</Button>
 		<Button
 			variant="ghost"
 			size="icon"
 			ariaLabel={maximized ? "Restore" : "Maximize"}
+			tooltip={maximized ? "Restore" : "Maximize"}
 			onclick={handleToggleMaximize}
 		>
 			<!-- v3.11: SVG, not the ─ □ ❐ ✕ text glyphs — those render from whatever
@@ -335,7 +338,7 @@
 			{/if}
 		</Button>
 		<div class="close-slot">
-			<Button variant="ghost" size="icon" ariaLabel="Close" onclick={handleClose}>
+			<Button variant="ghost" size="icon" ariaLabel="Close" tooltip="Close" onclick={handleClose}>
 				<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6l-12 12" /></svg>
 			</Button>
 		</div>

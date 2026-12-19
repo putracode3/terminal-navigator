@@ -1,6 +1,6 @@
 # Design System — Terminal Navigator
 
-> Version 3.16 · 2026-12-19 · Status: approved
+> Version 3.17 · 2026-12-19 · Status: approved
 > Files: design.md (this file, rules & rationale) · tokens.css / tokens.json (values) · components.md (component specs)
 > Source docs: docs/prd-terminal-navigator.md (v1.28) · docs/backend/architecture.md (v1.27)
 
@@ -537,6 +537,7 @@ You are implementing UI for this project. Follow these rules:
 
 | Version | Date | Change |
 |---|---|---|
+| 3.17 | 2026-12-19 | EVOLVE per direct product request (enhancement round): new **Tooltip** (components.md) — a themed, hoverable, keyboard-reachable, dismissable bubble (Svelte action `use:tooltip`, `Button` prop `tooltip`) replacing the native `title` bubble in the Title Bar, and giving the icon-only Settings/Minimize/Maximize/Close/clear controls tooltips they never had. Uses existing tokens only (`--z-tooltip` was defined but unused until now); no new tokens. `Button`'s v3.10 `title` prop is replaced by `tooltip`. Other native `title` attributes elsewhere in the app are deliberately left for a later pass. |
 | 3.16 | 2026-12-19 | EVOLVE per direct product request (resolves the open question from the 3.9 move): the Title Bar tools cluster (search, sidebar toggle, filter) follows the sidebar's side. Sidebar right → cluster at the right beside the window controls (3.9 layout, unchanged). Sidebar left (the default) → cluster directly after "+ Add project" with the hairline moved to its left, window controls alone at the right. Pure CSS keyed off `settingsStore.sidebarPosition`, live on change; no new tokens. Note the 3.9 request ("move to the right") is therefore satisfied for right-sidebar layouts only. |
 | 3.15 | 2026-12-19 | EVOLVE per direct product request (enhancement round): at ≤720px viewport width the Title Bar's "+ Add project" collapses to "+" (words visually hidden, accessible name unchanged, `title` tooltip added). Pure CSS, no new tokens; `--bp-sidebar-collapse` stays orphaned (the 720px is a literal in the media query). |
 | 3.14 | 2026-12-19 | EVOLVE per direct product request (enhancement round, follows the 3.13 result count): matching text in sidebar project names is highlighted while searching — `<mark>` with `--color-primary-bg-subtle` wash + `--weight-semibold` (not colour-only). Uses the same match rule as the filter via a shared helper; no new tokens. `Sidebar Project List Item` gains an optional `highlight` prop. |

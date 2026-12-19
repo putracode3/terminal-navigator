@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
+	import { tooltip as tooltipAction } from "$lib/tooltip";
 
 	let {
 		variant = "primary",
@@ -8,7 +9,7 @@
 		disabled = false,
 		loading = false,
 		ariaLabel,
-		title,
+		tooltip,
 		ariaPressed,
 		ariaExpanded,
 		onclick,
@@ -20,8 +21,8 @@
 		disabled?: boolean;
 		loading?: boolean;
 		ariaLabel?: string;
-		/** Native hover tooltip (e.g. to show a shortcut); the accessible name still comes from ariaLabel. */
-		title?: string;
+		/** Themed hover/focus tooltip (e.g. to show a shortcut). A description only — the accessible name still comes from ariaLabel. */
+		tooltip?: string;
 		/** Toggle-button state (aria-pressed) — pair with a constant ariaLabel, never a label that also flips. */
 		ariaPressed?: boolean;
 		/** Disclosure state (aria-expanded) for a button that shows/hides a region. */
@@ -36,7 +37,7 @@
 	class="btn btn-{variant} btn-{size}"
 	disabled={disabled || loading}
 	aria-label={ariaLabel}
-	{title}
+	use:tooltipAction={tooltip}
 	aria-pressed={ariaPressed}
 	aria-expanded={ariaExpanded}
 	aria-busy={loading}
