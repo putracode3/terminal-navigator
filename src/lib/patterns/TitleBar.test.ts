@@ -31,6 +31,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 
 import TitleBar from "./TitleBar.svelte";
 import { appStore } from "$lib/stores/app.svelte";
+import { settingsStore } from "$lib/stores/settings.svelte";
 
 beforeEach(() => {
 	minimizeMock.mockReset();
@@ -280,5 +281,34 @@ describe("Window chrome capabilities (ADR-0013) — regression: window unmovable
 				"core:window:allow-start-resize-dragging",
 			]),
 		);
+	});
+});
+
+describe("TitleBar — shortcut tooltips and filter indicator (v3.10)", () => {
+	it("shows the current sidebar.toggle / sidebar.search bindings in tooltips", () => {
+		render(TitleBar);
+		expect(screen.getByRole("button", { name: "Hide sidebar" })).toHaveAttribute("title", "Hide sidebar (Ctrl+B)");
+		expect(screen.getByLabelText("Search projects")).toHaveAttribute("title", "Search projects (Ctrl+F)");
+	});
+
+	it("follows a rebound shortcut and drops the suffix when unbound", () => {
+		const original = settingsStore.keybindings;
+		settingsStore.keybindings = { ...original, "sidebar.toggle": "Ctrl+Shift+B", "sidebar.search": "" };
+		try {
+			render(TitleBar);
+			expect(screen.getByRole("button", { name: "Hide sidebar" })).toHaveAttribute("title", "Hide sidebar (Ctrl+Shift+B)");
+			expect(screen.getByLabelText("Search projects")).toHaveAttribute("title", "Search projects");
+		} finally {
+			settingsStore.keybindings = original;
+		}
+	});
+
+	it("marks the filter button wrapper only while the active-only filter is on", async () => {
+		render(TitleBar);
+		const wrap = () => screen.getByRole("button", { name: /Show (only active|all) projects/ }).parentElement!;
+		expect(wrap()).not.toHaveClass("filtering");
+		appStore.sidebarFilter = "active";
+		await tick();
+		expect(wrap()).toHaveClass("filtering");
 	});
 });

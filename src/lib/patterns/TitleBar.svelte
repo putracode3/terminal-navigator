@@ -11,6 +11,7 @@
 	import ProjectFormModal from "./ProjectFormModal.svelte";
 	import SettingsModal from "./SettingsModal.svelte";
 	import { appStore } from "$lib/stores/app.svelte";
+	import { settingsStore } from "$lib/stores/settings.svelte";
 
 	let addFormOpen = $state(false);
 	let settingsOpen = $state(false);
@@ -34,6 +35,13 @@
 				? "Clear search"
 				: "Clear filter",
 	);
+
+	// v3.10: tooltips carry the *current* binding (rebindable in Settings), read
+	// live from the store rather than hard-coded, and are omitted if unbound.
+	const withShortcut = (label: string, actionId: string) => {
+		const combo = settingsStore.keybindings[actionId];
+		return combo ? `${label} (${combo})` : label;
+	};
 
 	/** v3.7: clears both things that can narrow the list — the query and the
 	 *  active-only filter — because "show me everything again" is the single
@@ -164,6 +172,7 @@
 					type="text"
 					placeholder="Search projects…"
 					aria-label="Search projects"
+					title={withShortcut("Search projects", "sidebar.search")}
 					bind:this={searchInput}
 					bind:value={appStore.search}
 					onkeydown={handleSearchKeydown}
@@ -181,6 +190,7 @@
 				variant="ghost"
 				size="icon"
 				ariaLabel={appStore.sidebarHidden ? "Show sidebar" : "Hide sidebar"}
+				title={withShortcut(appStore.sidebarHidden ? "Show sidebar" : "Hide sidebar", "sidebar.toggle")}
 				onclick={() => appStore.toggleSidebar()}
 			>
 				<!-- v2.9: sidebar-panel glyph replaces the hamburger (☰), and unlike the
@@ -226,6 +236,7 @@
 			     above. Funnel glyph = "filter" (outline while showing everything,
 			     filled while filtering), following v2.9's outline/filled state
 			     convention so it needs no extra Button variant. -->
+			<span class="filter-wrap" class:filtering={appStore.sidebarFilter === "active"}>
 			<Button
 				variant="ghost"
 				size="icon"
@@ -266,6 +277,7 @@
 					</svg>
 				{/if}
 			</Button>
+			</span>
 		</div>
 	{/if}
 
@@ -326,6 +338,27 @@
 		/* Lets the search field give up width on a narrow window instead of
 		   pushing into the left zone (window minWidth is 640px). */
 		min-width: 0;
+	}
+
+	/* v3.10: a primary dot on the filter button while the active-only filter is
+	   on — visible even when the sidebar is hidden, where the filled funnel is
+	   the only other cue. Decorative; the state is already in the button's
+	   accessible name ("Show all projects"). */
+	.filter-wrap {
+		position: relative;
+		display: inline-flex;
+	}
+
+	.filter-wrap.filtering::after {
+		content: "";
+		position: absolute;
+		top: var(--space-1);
+		right: var(--space-1);
+		width: var(--space-2);
+		height: var(--space-2);
+		border-radius: var(--radius-full);
+		background: var(--color-primary);
+		pointer-events: none;
 	}
 
 	.zone-right.with-tools {

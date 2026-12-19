@@ -8,6 +8,7 @@
 		disabled = false,
 		loading = false,
 		ariaLabel,
+		title,
 		onclick,
 		children,
 	}: {
@@ -17,6 +18,8 @@
 		disabled?: boolean;
 		loading?: boolean;
 		ariaLabel?: string;
+		/** Native hover tooltip (e.g. to show a shortcut); the accessible name still comes from ariaLabel. */
+		title?: string;
 		onclick?: (e: MouseEvent) => void;
 		children: Snippet;
 	} = $props();
@@ -27,6 +30,7 @@
 	class="btn btn-{variant} btn-{size}"
 	disabled={disabled || loading}
 	aria-label={ariaLabel}
+	{title}
 	aria-busy={loading}
 	onclick={(e) => !loading && onclick?.(e)}
 >
