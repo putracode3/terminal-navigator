@@ -2,9 +2,10 @@
 	// components.md — Title Bar pattern (v2.8, ADR-0013). Replaces the native
 	// OS title bar entirely (decorations: false) — full window width, three
 	// zones: left (Settings, + Add project — relocated from the old sidebar
-	// footer), center (search + sidebar-toggle — relocated from the old
-	// sidebar header, same pairing/behavior), right (window controls, always
-	// right-anchored regardless of settingsStore.sidebarPosition).
+	// footer), right-of-middle tools cluster (search + sidebar-toggle +
+	// filter — v3.8 moved it from the bar's center to sit beside the window
+	// controls), far right (window controls, always right-anchored regardless
+	// of settingsStore.sidebarPosition).
 	import { getCurrentWindow } from "@tauri-apps/api/window";
 	import Button from "$lib/components/Button.svelte";
 	import ProjectFormModal from "./ProjectFormModal.svelte";
@@ -268,7 +269,7 @@
 		</div>
 	{/if}
 
-	<div class="zone zone-right">
+	<div class="zone zone-right" class:with-tools={appStore.ready}>
 		<Button variant="ghost" size="icon" ariaLabel="Minimize" onclick={handleMinimize}>─</Button>
 		<Button
 			variant="ghost"
@@ -315,10 +316,17 @@
 		margin-left: auto;
 	}
 
+	/* v3.8: the search/sidebar-toggle/filter cluster sits at the right, next to
+	   the window controls, so the pointer travels least between them. It takes
+	   the free space (margin-left: auto) and the window controls follow with a
+	   fixed gap; before the store is ready the cluster is absent and
+	   .zone-right keeps its own auto margin to stay right-anchored. */
 	.zone-center {
-		position: absolute;
-		left: 50%;
-		transform: translateX(-50%);
+		margin-left: auto;
+	}
+
+	.zone-right.with-tools {
+		margin-left: var(--space-4);
 	}
 
 	.search-field {
