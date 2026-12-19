@@ -35,6 +35,7 @@ import { appStore } from "$lib/stores/app.svelte";
 import type { SidebarEntryDto } from "$lib/api";
 import { settingsStore } from "$lib/stores/settings.svelte";
 import { terminalStore } from "$lib/stores/terminal.svelte";
+import { registerTerminalHandle, __resetTerminalRegistryForTests, type TerminalHandle } from "$lib/terminal-registry";
 
 beforeEach(() => {
 	resetTooltipForTests();
@@ -485,6 +486,29 @@ describe("TitleBar — search results dropdown (design v3.19)", () => {
 		expect(screen.getAllByRole("option")).toHaveLength(2);
 		await fireEvent.keyDown(input, { key: "Enter" });
 		expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "1" }));
+	});
+
+	it("Enter moves keyboard focus into the active terminal pane (v3.21)", async () => {
+		load();
+		__resetTerminalRegistryForTests();
+		const { tab } = terminalStore.openOrSwitchToTab("1", "alpha-api", "/code/alpha-api");
+		const focus = vi.fn();
+		registerTerminalHandle(tab.focusedPaneId, { term: { focus } } as unknown as TerminalHandle);
+		render(TitleBar, { onOpenProject: vi.fn() });
+		const input = screen.getByRole("combobox", { name: "Search projects" });
+		await fireEvent.focus(input);
+		await fireEvent.input(input, { target: { value: "alpha" } });
+		await fireEvent.keyDown(input, { key: "Enter" });
+		expect(focus).toHaveBeenCalled();
+	});
+
+	it("matches the query case-insensitively (v3.21)", async () => {
+		load();
+		render(TitleBar, { onOpenProject: vi.fn() });
+		const input = screen.getByRole("combobox", { name: "Search projects" });
+		await fireEvent.focus(input);
+		await fireEvent.input(input, { target: { value: "ALPHA" } });
+		expect(screen.getAllByRole("option")).toHaveLength(2);
 	});
 
 	it("ArrowDown moves the active option; clicking an option opens it", async () => {

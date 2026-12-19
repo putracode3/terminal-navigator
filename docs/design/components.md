@@ -771,7 +771,7 @@ The close button's hover is the one deliberate deviation from plain `ghost`: ins
 | Active row | `--color-surface` background (same as Menu hover); follows both arrow keys and pointer |
 
 - **Keys:** ↓/↑ move (wrapping); **Enter** opens the active row, or the top row when none is highlighted; **Esc** closes the list first — a second Esc clears search/filters as before (v3.7); a changed query re-opens it — including retyping the very text that was dismissed (the dismissal is forgotten as soon as the text differs). ↑ with nothing highlighted goes to the last row.
-- **Choosing** (click or Enter) opens the project exactly as a sidebar row click (switch to existing tab or open a new one) and closes the list; the query and sidebar filter stay in place.
+- **Choosing** (click or Enter) opens the project exactly as a sidebar row click (switch to existing tab or open a new one) and closes the list; the query and sidebar filter stay in place. **Focus (v3.21):** after choosing, keyboard focus moves into the active tab's focused terminal pane (`focusActiveTerminal`, which waits a few frames for a brand-new tab's terminal to mount), so the user can type into the shell immediately; the search field gives up focus. **Matching is case-insensitive** (query and project name both lower-cased) — "ALPHA" finds "alpha-api".
 - Options use mousedown `preventDefault` so the input keeps focus; blur closes the list. **The search field has no tooltip (v3.20):** it would sit over the first result, which Enter is about to open; the placeholder names the field and Ctrl+F is listed in Settings → Keybindings. No animation (Principle 1).
 
 **Search field & clear control (v3.7):**

@@ -7,6 +7,7 @@
 	// controls), far right (window controls, always right-anchored regardless
 	// of settingsStore.sidebarPosition).
 	import { getCurrentWindow } from "@tauri-apps/api/window";
+	import { focusActiveTerminal } from "$lib/focus-active-terminal";
 	import Button from "$lib/components/Button.svelte";
 	import Menu, { type MenuItemDef } from "$lib/components/Menu.svelte";
 	import ProjectFormModal from "./ProjectFormModal.svelte";
@@ -103,6 +104,9 @@
 	function chooseSuggestion(project: ProjectDto) {
 		onOpenProject?.(project);
 		dismissedFor = appStore.search;
+		// v3.21: the search is done once a project is chosen — keyboard focus
+		// goes to the terminal pane the user just selected.
+		focusActiveTerminal();
 	}
 
 	// v3.18: the funnel opens a menu of combinable filters (checkable items that
