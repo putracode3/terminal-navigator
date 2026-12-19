@@ -378,3 +378,12 @@ describe("TitleBar — search result count (v3.13)", () => {
 		expect(count()).toHaveTextContent("1/3");
 	});
 });
+
+describe("TitleBar — Add project at narrow widths (v3.15)", () => {
+	it("keeps the full accessible name and a tooltip; the words are a separate span the CSS can collapse", () => {
+		render(TitleBar);
+		const btn = screen.getByRole("button", { name: "+ Add project" });
+		expect(btn).toHaveAttribute("title", "Add project");
+		expect(btn.querySelector(".add-label")).toHaveTextContent("Add project");
+	});
+});

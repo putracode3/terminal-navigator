@@ -167,7 +167,12 @@
 	{#if appStore.ready}
 		<div class="zone zone-left">
 			<Button variant="ghost" size="icon" ariaLabel="Settings" onclick={() => (settingsOpen = true)}>⚙</Button>
-			<Button variant="ghost" onclick={() => (addFormOpen = true)}>+ Add project</Button>
+			<Button variant="ghost" title="Add project" onclick={() => (addFormOpen = true)}>
+				<!-- v3.15: below 720px the words collapse to a visually-hidden label
+				     (not display:none) so the "+" stays and the accessible name is
+				     still "+ Add project" at every width. -->
+				<span class="add-text">+ <span class="add-label">Add project</span></span>
+			</Button>
 		</div>
 
 		<div class="zone zone-center" role="group" aria-label="Sidebar tools">
@@ -451,6 +456,21 @@
 		color: var(--color-text-muted);
 		white-space: nowrap;
 		user-select: none;
+	}
+
+	/* v3.15: give the search field room on a narrow window. 720px is the value
+	   the withdrawn --bp-sidebar-collapse used; a media query cannot read a
+	   custom property, so it is a literal here. */
+	@media (max-width: 720px) { /* token-exempt: media queries cannot use var() */
+		.add-label {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			margin: -1px;
+			overflow: hidden;
+			clip: rect(0 0 0 0);
+			white-space: nowrap;
+		}
 	}
 
 	.sr-only {
