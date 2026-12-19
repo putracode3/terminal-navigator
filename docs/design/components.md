@@ -736,7 +736,7 @@ No tab bar (removed v1.4). The active tab's `Split Pane Container` fills the *en
 **Accessibility:** `role="tooltip"`; while open the trigger carries `aria-describedby` pointing at it. It is a *description*, never the accessible name — the trigger keeps its own `aria-label`/visible text, so the tooltip text may repeat or extend it.
 
 **Do / Don't:**
-- ✅ Do give icon-only controls a tooltip (Title Bar: Settings, Add project, sidebar toggle, filter, search, clear, Minimize, Maximize/Restore, Close).
+- ✅ Do give icon-only controls a tooltip (Title Bar: Settings, Add project, sidebar toggle, filter, clear, Minimize, Maximize/Restore, Close).
 - ❌ Don't put anything interactive or essential in a tooltip — it is invisible to touch and to anyone who never hovers/focuses; essential information belongs in visible text.
 - ❌ Don't add a second native `title` to the same element (double bubble).
 - **Scope:** as of v3.17 only the Title Bar uses it. Other native `title` attributes (pane path/branch, restored-layout badge, folder name, modal titles are *not* tooltips) are unchanged and may migrate to this component later.
@@ -765,14 +765,14 @@ The close button's hover is the one deliberate deviation from plain `ghost`: ins
 | Property | Value |
 |---|---|
 | Roles | input `role="combobox"` (`aria-expanded`, `aria-controls`, `aria-autocomplete="list"`, `aria-activedescendant`); panel `role="listbox"`; rows `role="option"` with `aria-selected` on the active one |
-| Contents | the same projects the sidebar's flat filtered view shows (`filterProjects` — query + every active filter), **max 8**; overflow shows a muted "+N more in the sidebar" row; no match shows "No matching projects." |
+| Contents | the same projects the sidebar's flat filtered view shows (`filterProjects` — query + every active filter), **max 8**; overflow shows a muted "+N more" note (decorative; the count status already speaks the total); no match shows "No matching projects." Both notes sit **outside** the `role="listbox"` element, which owns only options |
 | Row | name (`--text-sm`, v3.14 `<mark>` highlight) over path (`--font-family-mono`, `--text-xs`, `--color-text-muted`), both single-line ellipsis |
 | Panel | `--color-surface-elevated`, `--border-width-sm` `--color-border`, `--radius-md`, `--shadow-md`, `--space-1` padding, `--z-dropdown`; width = field width, floor 16rem; right-aligned to the field when the tools cluster is right-aligned, left-aligned when it is `tools-left`, so it grows away from the window edge |
 | Active row | `--color-surface` background (same as Menu hover); follows both arrow keys and pointer |
 
-- **Keys:** ↓/↑ move (wrapping); **Enter** opens the active row, or the top row when none is highlighted; **Esc** closes the list first — a second Esc clears search/filters as before (v3.7); a changed query re-opens it.
+- **Keys:** ↓/↑ move (wrapping); **Enter** opens the active row, or the top row when none is highlighted; **Esc** closes the list first — a second Esc clears search/filters as before (v3.7); a changed query re-opens it — including retyping the very text that was dismissed (the dismissal is forgotten as soon as the text differs). ↑ with nothing highlighted goes to the last row.
 - **Choosing** (click or Enter) opens the project exactly as a sidebar row click (switch to existing tab or open a new one) and closes the list; the query and sidebar filter stay in place.
-- Options use mousedown `preventDefault` so the input keeps focus; blur closes the list. No animation (Principle 1).
+- Options use mousedown `preventDefault` so the input keeps focus; blur closes the list. **The search field has no tooltip (v3.20):** it would sit over the first result, which Enter is about to open; the placeholder names the field and Ctrl+F is listed in Settings → Keybindings. No animation (Principle 1).
 
 **Search field & clear control (v3.7):**
 

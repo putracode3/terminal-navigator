@@ -91,10 +91,13 @@
 	const dropdownOpen = $derived(searchFocused && searching && dismissedFor !== appStore.search);
 	const activeOptionId = $derived(dropdownOpen && activeIndex >= 0 && activeIndex < shown.length ? `search-opt-${activeIndex}` : undefined);
 
-	// A new query always re-opens the list and resets the highlight.
+	// A changed query always re-opens the list and resets the highlight. The
+	// dismissal is forgotten as soon as the text differs, so retyping the very
+	// query that was dismissed earlier opens it again.
 	$effect(() => {
-		appStore.search;
+		const q = appStore.search;
 		activeIndex = -1;
+		if (dismissedFor !== null && q !== dismissedFor) dismissedFor = null;
 	});
 
 	function chooseSuggestion(project: ProjectDto) {
@@ -163,7 +166,7 @@
 			}
 			if (e.key === "ArrowUp") {
 				e.preventDefault();
-				activeIndex = (activeIndex - 1 + shown.length) % shown.length;
+				activeIndex = activeIndex <= 0 ? shown.length - 1 : activeIndex - 1;
 				return;
 			}
 			if (e.key === "Enter") {
@@ -306,7 +309,6 @@
 					type="text"
 					placeholder="Search projects…"
 					aria-label="Search projects"
-					use:tooltip={withShortcut("Search projects", "sidebar.search")}
 					bind:this={searchInput}
 					bind:value={appStore.search}
 					onkeydown={handleSearchKeydown}
@@ -314,7 +316,7 @@
 					onblur={() => (searchFocused = false)}
 					role="combobox"
 					aria-expanded={dropdownOpen}
-					aria-controls="search-listbox"
+					aria-controls={dropdownOpen ? "search-listbox" : undefined}
 					aria-autocomplete="list"
 					aria-activedescendant={activeOptionId}
 					autocomplete="off"
@@ -340,7 +342,8 @@
 				{#if dropdownOpen}
 					<!-- v3.19: options use mousedown+preventDefault so the input keeps focus
 					     (blur would close the list before the click lands). -->
-					<ul class="search-dropdown" id="search-listbox" role="listbox" data-tauri-drag-region="false" aria-label="Matching projects">
+					<div class="search-dropdown" data-tauri-drag-region="false">
+					<ul class="search-list" id="search-listbox" role="listbox" aria-label="Matching projects">
 						{#each shown as project, i (project.id)}
 							<!-- svelte-ignore a11y_click_events_have_key_events -- keyboard path is the combobox input (arrows/Enter) -->
 							<li
@@ -356,13 +359,15 @@
 								<span class="opt-name">{#each splitMatches(project.name, appStore.search) as seg}{#if seg.match}<mark>{seg.text}</mark>{:else}{seg.text}{/if}{/each}</span>
 								<span class="opt-path">{project.path}</span>
 							</li>
-						{:else}
-							<li class="search-empty" role="presentation">No matching projects.</li>
 						{/each}
-						{#if suggestions.length > shown.length}
-							<li class="search-more" role="presentation">+{suggestions.length - shown.length} more in the sidebar</li>
-						{/if}
 					</ul>
+					<!-- Notes sit outside the listbox, which may own only options. -->
+					{#if shown.length === 0}
+						<div class="search-note">No matching projects.</div>
+					{:else if suggestions.length > shown.length}
+						<div class="search-note" aria-hidden="true">+{suggestions.length - shown.length} more</div>
+					{/if}
+					</div>
 				{/if}
 			</div>
 			<Button
@@ -641,7 +646,6 @@
 		right: 0;
 		margin: var(--space-1) 0 0;
 		padding: var(--space-1);
-		list-style: none;
 		z-index: var(--z-dropdown);
 		background: var(--color-surface-elevated);
 		border: var(--border-width-sm) solid var(--color-border);
@@ -679,7 +683,12 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.search-empty, .search-more {
+	.search-list {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.search-note {
 		padding: var(--space-2) var(--space-3);
 		font-size: var(--text-xs);
 		color: var(--color-text-muted);

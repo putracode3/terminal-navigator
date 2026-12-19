@@ -350,7 +350,9 @@ describe("TitleBar — shortcut tooltips and filter indicator (v3.10)", () => {
 	it("shows the current sidebar.toggle / sidebar.search bindings in tooltips", () => {
 		render(TitleBar);
 		expect(tooltipFor(screen.getByRole("button", { name: "Sidebar" }))).toBe("Hide sidebar (Ctrl+B)");
-		expect(tooltipFor(screen.getByLabelText("Search projects"))).toBe("Search projects (Ctrl+F)");
+		// The search field deliberately has no tooltip: it would cover the first
+		// dropdown result (review M1); the placeholder names it instead.
+		expect(tooltipFor(screen.getByLabelText("Search projects"))).toBeNull();
 	});
 
 	it("follows a rebound shortcut and drops the suffix when unbound", () => {
@@ -359,7 +361,6 @@ describe("TitleBar — shortcut tooltips and filter indicator (v3.10)", () => {
 		try {
 			render(TitleBar);
 			expect(tooltipFor(screen.getByRole("button", { name: "Sidebar" }))).toBe("Hide sidebar (Ctrl+Shift+B)");
-			expect(tooltipFor(screen.getByLabelText("Search projects"))).toBe("Search projects");
 		} finally {
 			settingsStore.keybindings = original;
 		}
@@ -525,4 +526,93 @@ describe("TitleBar — search results dropdown (design v3.19)", () => {
 		await fireEvent.input(input, { target: { value: "zzz" } });
 		expect(screen.getByText("No matching projects.")).toBeTruthy();
 	});
+	it("retyping the query that was dismissed re-opens the list (review M2)", async () => {
+		load();
+		render(TitleBar, { onOpenProject: vi.fn() });
+		const input = screen.getByRole("combobox", { name: "Search projects" });
+		await fireEvent.focus(input);
+		await fireEvent.input(input, { target: { value: "alpha" } });
+		await fireEvent.keyDown(input, { key: "Escape" });
+		expect(screen.queryByRole("listbox")).toBeNull();
+
+		await fireEvent.input(input, { target: { value: "alph" } });
+		expect(screen.queryByRole("listbox")).not.toBeNull();
+		await fireEvent.input(input, { target: { value: "alpha" } });
+		expect(screen.queryByRole("listbox")).not.toBeNull();
+	});
+
+	it("choosing a result closes the list and the same query re-opens it later", async () => {
+		load();
+		render(TitleBar, { onOpenProject: vi.fn() });
+		const input = screen.getByRole("combobox", { name: "Search projects" });
+		await fireEvent.focus(input);
+		await fireEvent.input(input, { target: { value: "beta" } });
+		await fireEvent.keyDown(input, { key: "Enter" });
+		expect(screen.queryByRole("listbox")).toBeNull();
+		await fireEvent.input(input, { target: { value: "bet" } });
+		await fireEvent.input(input, { target: { value: "beta" } });
+		expect(screen.queryByRole("listbox")).not.toBeNull();
+	});
+
+	it("ArrowUp from nothing wraps to the last option", async () => {
+		load();
+		render(TitleBar, { onOpenProject: vi.fn() });
+		const input = screen.getByRole("combobox", { name: "Search projects" });
+		await fireEvent.focus(input);
+		await fireEvent.input(input, { target: { value: "alpha" } });
+		await fireEvent.keyDown(input, { key: "ArrowUp" });
+		const opts = screen.getAllByRole("option");
+		expect(opts[opts.length - 1].getAttribute("aria-selected")).toBe("true");
+		expect(input.getAttribute("aria-activedescendant")).toBe(opts[opts.length - 1].id);
+	});
+
+	it("blur closes the list", async () => {
+		load();
+		render(TitleBar, { onOpenProject: vi.fn() });
+		const input = screen.getByRole("combobox", { name: "Search projects" });
+		await fireEvent.focus(input);
+		await fireEvent.input(input, { target: { value: "alpha" } });
+		expect(input.getAttribute("aria-expanded")).toBe("true");
+		await fireEvent.blur(input);
+		expect(screen.queryByRole("listbox")).toBeNull();
+		expect(input.getAttribute("aria-expanded")).toBe("false");
+	});
+
+	it("an active filter narrows the dropdown like the sidebar list", async () => {
+		load();
+		render(TitleBar, { onOpenProject: vi.fn() });
+		appStore.invalidProjectIds = new Set(["3"]);
+		appStore.sidebarFilters.invalid = true;
+		const input = screen.getByRole("combobox", { name: "Search projects" });
+		await fireEvent.focus(input);
+		await fireEvent.input(input, { target: { value: "alpha" } });
+		const opts = screen.getAllByRole("option");
+		expect(opts).toHaveLength(1);
+		expect(opts[0].textContent).toContain("alphabet");
+		appStore.clearFilters();
+		appStore.invalidProjectIds = new Set();
+	});
+
+	it("caps the list at 8 and notes the overflow outside the listbox", async () => {
+		appStore.finishLoading(Array.from({ length: 11 }, (_, i) => proj(String(i), `proj-${i}`, `/p/${i}`)));
+		render(TitleBar, { onOpenProject: vi.fn() });
+		const input = screen.getByRole("combobox", { name: "Search projects" });
+		await fireEvent.focus(input);
+		await fireEvent.input(input, { target: { value: "proj" } });
+		expect(screen.getAllByRole("option")).toHaveLength(8);
+		const more = screen.getByText("+3 more");
+		expect(more.closest('[role="listbox"]')).toBeNull();
+	});
+
+	it("keeps only options inside the listbox (empty state is outside it)", async () => {
+		load();
+		render(TitleBar, { onOpenProject: vi.fn() });
+		const input = screen.getByRole("combobox", { name: "Search projects" });
+		await fireEvent.focus(input);
+		await fireEvent.input(input, { target: { value: "zzz" } });
+		const lb = screen.getByRole("listbox");
+		expect(lb.children).toHaveLength(0);
+		expect(screen.getByText("No matching projects.").closest('[role="listbox"]')).toBeNull();
+	});
+
 });
