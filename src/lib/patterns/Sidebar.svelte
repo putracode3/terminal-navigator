@@ -410,6 +410,7 @@
 		{sessions}
 		activeTabId={terminalStore.activeTabId}
 		invalid={invalidProjectIds.has(project.id)}
+		highlight={appStore.search}
 		onOpen={() => onOpenProject(project)}
 		onForceNewTab={() => onForceNewTab(project)}
 		onSwitchSession={(tabId) => terminalStore.setActiveTab(tabId)}

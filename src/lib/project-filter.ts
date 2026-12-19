@@ -23,3 +23,32 @@ export function filterProjects<P extends FilterableProject>(projects: P[], opts:
 		.filter((p) => query.length === 0 || p.name.toLowerCase().includes(query))
 		.filter((p) => !opts.activeOnly || opts.sessionCount(p.id) > 0);
 }
+
+export interface NameSegment {
+	text: string;
+	match: boolean;
+}
+
+/** Splits `name` into alternating plain / matching runs for the sidebar's
+ *  match highlight. Same matching rule as `filterProjects` (trimmed,
+ *  case-insensitive substring), every non-overlapping occurrence. The
+ *  segments always concatenate back to exactly `name`. */
+export function splitMatches(name: string, query: string): NameSegment[] {
+	const q = query.trim().toLowerCase();
+	if (q.length === 0) return [{ text: name, match: false }];
+	const lower = name.toLowerCase();
+	// toLowerCase can change length for a few characters (e.g. "İ"); indices
+	// would then no longer line up with `name`, so don't highlight at all.
+	if (lower.length !== name.length) return [{ text: name, match: false }];
+	const out: NameSegment[] = [];
+	let from = 0;
+	for (;;) {
+		const at = lower.indexOf(q, from);
+		if (at === -1) break;
+		if (at > from) out.push({ text: name.slice(from, at), match: false });
+		out.push({ text: name.slice(at, at + q.length), match: true });
+		from = at + q.length;
+	}
+	if (from < name.length) out.push({ text: name.slice(from), match: false });
+	return out.length > 0 ? out : [{ text: name, match: false }];
+}

@@ -601,3 +601,21 @@ describe("SidebarProjectListItem — inline close button (single-session mode)",
 		expect(screen.queryByRole("button", { name: "Close my-project terminal" })).toBeNull();
 	});
 });
+
+describe("SidebarProjectListItem — search match highlight (v3.14)", () => {
+	it("wraps the matching run of the name in <mark>, keeping the full name's text", () => {
+		const { container } = render(SidebarProjectListItem, baseProps({ highlight: "PROJ" }));
+		const marks = container.querySelectorAll(".name mark");
+		expect(marks).toHaveLength(1);
+		expect(marks[0]).toHaveTextContent("proj");
+		expect(container.querySelector(".name")).toHaveTextContent("my-project");
+	});
+
+	it("renders no <mark> without a query or without a match", () => {
+		const a = render(SidebarProjectListItem, baseProps());
+		expect(a.container.querySelector(".name mark")).toBeNull();
+		a.unmount();
+		const b = render(SidebarProjectListItem, baseProps({ highlight: "zzz" }));
+		expect(b.container.querySelector(".name mark")).toBeNull();
+	});
+});

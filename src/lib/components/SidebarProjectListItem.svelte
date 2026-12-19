@@ -5,6 +5,7 @@
 	import { computeSidebarDropBand, type SidebarDropBand } from "$lib/sidebar-drop-zones";
 	import Menu, { type MenuItemDef } from "./Menu.svelte";
 	import SidebarSessionSubItem from "./SidebarSessionSubItem.svelte";
+	import { splitMatches } from "$lib/project-filter";
 
 	// components.md — "Sidebar Project List Item": the sole entry point for
 	// opening/switching/closing/dragging a project's terminal session(s)
@@ -15,6 +16,7 @@
 		sessions,
 		activeTabId,
 		invalid = false,
+		highlight = "",
 		onOpen,
 		onForceNewTab,
 		onSwitchSession,
@@ -35,6 +37,8 @@
 		activeTabId: string | null;
 		/** FR-01 edge case: the path no longer exists on disk. */
 		invalid?: boolean;
+		/** v3.14: the live search query; matching runs of the name are marked. */
+		highlight?: string;
 		/** 0/1-session left-click: open new (0) or switch (1). */
 		onOpen: () => void;
 		onForceNewTab: () => void;
@@ -228,7 +232,9 @@
 	ondrop={handleRowDrop}
 >
 	<div class="text">
-		<div class="name">{project.name}</div>
+		<div class="name">
+			{#each splitMatches(project.name, highlight) as seg, i (i)}{#if seg.match}<mark>{seg.text}</mark>{:else}{seg.text}{/if}{/each}
+		</div>
 		{#if showInvalidMessage}<div class="invalid-message">This path no longer exists on disk.</div>{/if}
 	</div>
 	<!-- components.md v2.4: an inline close affordance for the one-session
@@ -393,6 +399,16 @@
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
+	}
+
+	/* v3.14: search match. A translucent primary wash plus a heavier weight, so
+	   the match is not signalled by colour alone; text colour is inherited so
+	   contrast is that of --color-text over the (alpha) wash. */
+	.name mark {
+		background: var(--color-primary-bg-subtle);
+		color: inherit;
+		font-weight: var(--weight-semibold);
+		border-radius: var(--radius-sm);
 	}
 
 	.path-tooltip {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { filterProjects } from "./project-filter";
+import { filterProjects, splitMatches } from "./project-filter";
 
 const projects = [
 	{ id: "a", name: "Alpha" },
@@ -28,5 +28,45 @@ describe("filterProjects", () => {
 	it("combines query and activeOnly", () => {
 		const r = filterProjects(projects, { query: "alpha", activeOnly: true, sessionCount });
 		expect(r.map((p) => p.id)).toEqual(["a"]);
+	});
+});
+
+describe("splitMatches", () => {
+	const joined = (name: string, q: string) =>
+		splitMatches(name, q)
+			.map((s) => s.text)
+			.join("");
+
+	it("returns one plain segment for an empty/whitespace query or no match", () => {
+		expect(splitMatches("Alpha", "")).toEqual([{ text: "Alpha", match: false }]);
+		expect(splitMatches("Alpha", "  ")).toEqual([{ text: "Alpha", match: false }]);
+		expect(splitMatches("Alpha", "zzz")).toEqual([{ text: "Alpha", match: false }]);
+	});
+
+	it("marks a case-insensitive match while keeping the original casing", () => {
+		expect(splitMatches("My Alpha App", "alpha")).toEqual([
+			{ text: "My ", match: false },
+			{ text: "Alpha", match: true },
+			{ text: " App", match: false },
+		]);
+	});
+
+	it("marks every non-overlapping occurrence", () => {
+		expect(splitMatches("banana", "an")).toEqual([
+			{ text: "b", match: false },
+			{ text: "an", match: true },
+			{ text: "an", match: true },
+			{ text: "a", match: false },
+		]);
+	});
+
+	it("handles a match at the start, the whole name, and a trimmed query", () => {
+		expect(splitMatches("alpha", " alpha ")).toEqual([{ text: "alpha", match: true }]);
+		expect(splitMatches("alphabet", "alpha")[0]).toEqual({ text: "alpha", match: true });
+	});
+
+	it("always concatenates back to the name, even when lowercasing changes length", () => {
+		expect(joined("İstanbul", "i")).toBe("İstanbul");
+		expect(joined("a.b*c", ".")).toBe("a.b*c");
 	});
 });
