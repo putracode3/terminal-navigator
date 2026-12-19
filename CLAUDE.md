@@ -14,7 +14,7 @@ This project uses the skill suite. Contract documents are law; check them before
 | Design system | `docs/design/` (design.md, tokens.css/json, components.md, HANDOFF.md) | all UI values & component specs |
 | Test plan | `docs/qa/test-plan.md` | coverage-vs-risk matrix, test conventions, manual charters (incl. launch-environment charter — see below) |
 | Runbook | `docs/ops/runbook.md` | build, release, rollback, backup/restore, uninstall |
-| Security audits | `docs/security/audit-YYYY-MM-DD.md` | findings & remediation status (latest: `audit-2026-07-20.md` v1.12 — 0 Critical/High/Medium; **v1.12 notes a new `git` subprocess surface (ADR-0016), mitigated by the author but unaudited**; 3 original Medium items + L7 + L8 + L9 + L10 fixed-verified; advisory DB refreshed 2026-09-25; **awaiting sign-off: L3's expanded scope**; remainder accepted/signed-off) |
+| Security audits | `docs/security/audit-YYYY-MM-DD.md` | findings & remediation status (latest: `audit-2026-07-20.md` v1.12 — 0 Critical/High/Medium; **v1.12 notes a new `git` subprocess surface (ADR-0016): a code review found and the author fixed a repo-config command-execution path (B1, 2026-12-20); mitigated and regression-tested but still unaudited**; 3 original Medium items + L7 + L8 + L9 + L10 fixed-verified; advisory DB refreshed 2026-09-25; **awaiting sign-off: L3's expanded scope**; remainder accepted/signed-off) |
 
 ### Not applicable here (with reasons)
 - ➖ **DB schema doc** — storage is a single plain local file (ADR-0004; encryption removed by ADR-0014), not a relational database.

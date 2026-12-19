@@ -1,4 +1,4 @@
-# ADR-0016: "Git changes" sidebar filter — probe dirtiness with a hardened, time-bounded `git status` subprocess
+# ADR-0016: "Git changes" sidebar filter — probe dirtiness with a hardened, time-bounded `git status` subprocess (amended 2026-12-20 after review B1)
 
 - **Status:** accepted
 - **Date:** 2026-12-19
@@ -20,19 +20,23 @@ Each registered project folder is **untrusted input** from `git`'s point of view
 
 ## Decision
 
-**A, hardened and bounded**, in `git_status::is_dirty`, exposed as the `async` command `get_git_dirty` (off the main thread, like `get_git_branch` after L8):
+**A, hardened and bounded**, in `git_status::is_dirty`, exposed as the `async` command `get_git_dirty` (off the main thread — Tauri runs a sync fn marked `async` on its blocking thread pool, not on a Tokio worker — like `get_git_branch` after L8). Layers, outermost first:
 
-- `git -C <path> -c core.fsmonitor=false --no-optional-locks status --porcelain=v1 --untracked-files=no`, argv only (no shell). A `-c` override outranks every config file, so a repository cannot make the probe run its fsmonitor program. Regression test: a repo configured with a marker-writing fsmonitor script must not run it (verified to fail when the flag is removed).
-- Environment: `GIT_DIR` / `GIT_WORK_TREE` / `GIT_INDEX_FILE` removed, `GIT_OPTIONAL_LOCKS=0` (never take `index.lock` against the user's own git), `GIT_TERMINAL_PROMPT=0`, `LC_ALL=C`, stdin null, stderr discarded.
-- Skipped entirely (no spawn) when `find_git_dir` finds no repository.
-- Output read bounded (one byte decides "dirty"; git is killed once decided). 5-second timeout, then kill → `None`.
-- `None` means "unknown" (not a repo, git missing, `safe.directory` refusal, timeout) and is **never** presented as clean or dirty; the filter treats it as "does not match".
-- Untracked files are not counted (`--untracked-files=no`): they are the slow part of `git status` on trees with a large un-ignored directory, and "uncommitted work" is about tracked content.
-- Frontend: probes run **only while the filter is on**, at most 4 concurrently, and are re-run on enabling, when the project list changes, and when the filter menu is opened (status goes stale the moment the user commits in a terminal).
+1. **Pre-flight on the repo-local config (added after review B1).** Before any process is spawned, the repository's own `config` and `config.worktree` — in the git dir and, for a linked worktree, the common dir named by `commondir` — are read (bounded, 256 KiB). If either defines a `[filter …]`, `[include]` or `[includeIf …]` section, or cannot be read, the probe returns `None` (unknown) and **git is never run**. Reason, reproduced: `git status` executes `filter.<name>.clean` for any tracked file whose stat data differs from the index (after a checkout, unzip, copy or edit), and `-c core.fsmonitor=false` does nothing about it.
+2. `git -C <path> -c core.fsmonitor=false --no-optional-locks status --porcelain=v1 --untracked-files=no --ignore-submodules=all`, argv only (no shell). The `-c` override outranks every config file, so a repository cannot name an fsmonitor program. `--ignore-submodules=all` keeps git out of submodules, whose own config file the pre-flight did not read.
+3. Environment: `GIT_DIR` / `GIT_WORK_TREE` / `GIT_INDEX_FILE` removed, `GIT_OPTIONAL_LOCKS=0` (never take `index.lock` against the user's own git), `GIT_TERMINAL_PROMPT=0`, `LC_ALL=C`, stdin null, stderr discarded.
+4. Skipped entirely (no spawn) when `find_git_dir` finds no repository.
+5. Output read bounded (one byte decides "dirty"; git is stopped once decided). 5-second timeout, then kill. **Killing never waits:** a process stuck in uninterruptible sleep on a hung mount cannot be reaped until it wakes, so reaping happens on a detached thread and the caller returns `None` at once; the normal "no output" path bounds its wait for the exit status to 1 second.
+6. `None` means "unknown" (not a repo, git missing, `safe.directory` refusal, unsafe or unreadable local config, read error, timeout) and is **never** presented as clean or dirty; the filter treats it as "does not match".
+7. Untracked files are not counted (`--untracked-files=no`): they are the slow part of `git status` on trees with a large un-ignored directory, and "uncommitted work" is about tracked content.
+8. Frontend: probes run **only while the filter is on**, at most 4 concurrently, and are re-run on enabling, when the project list changes, and when the filter menu is opened (status goes stale the moment the user commits in a terminal). Switching the filter on discards the previous pass's ids so they are never shown as current.
+
+Regression tests (all mutation-checked — each fails when its protection is removed): a repo whose config names a marker-writing `core.fsmonitor` program; a repo with a marker-writing clean filter and a stale-mtime tracked file (plain and via a linked worktree); an `include.path`; an oversized config; a dirty submodule not making its parent dirty.
 
 ## Consequences
 
-- The audit's statement "the app never spawns `git`" is no longer true. `docs/security/audit-2026-07-20.md` v1.12 records the new surface and its mitigations as **unaudited** — it needs the auditor's pass.
+- The audit's statement "the app never spawns `git`" is no longer true. `docs/security/audit-2026-07-20.md` v1.12 records the new surface; it is **mitigated and regression-tested by the author, still not reviewed by the auditor**.
 - `git` must be on `PATH` for the filter to work; without it every project is "unknown" and the filter shows nothing (not an error).
-- Residual risk accepted for now: `git status` still honours other repo-config features (e.g. `core.untrackedCache`, filters during stat-dirty refresh via `filter.<name>.clean` when content must be compared). Those only run for files whose stat data changed and are the same exposure the user has by running `git status` in that folder themselves; `core.fsmonitor` was the one that executes on *any* repo and is closed. Revisit if the audit disagrees.
+- A repository whose local config legitimately defines a filter or include (Git LFS defines `[filter "lfs"]`) shows as "unknown" and never matches "Git changes". That is a deliberate false negative: the alternative is running an arbitrary configured program from a folder the user never opened.
+- **Residual risk:** system and global git config are trusted and not inspected (they are the user's own). Any *other* repo-config key that could make plain `git status` execute something, not known today, would not be caught by the pre-flight; the one reproduced vector (clean filters) and the two named ones (fsmonitor, includes) are closed. The original draft of this ADR said the residual exposure matched "running `git status` yourself" and that `core.fsmonitor` was "the one that executes on any repo" — both were wrong (review B1, 2026-12-19) and are corrected above.
 - If this proves too slow or too risky, the filter can be removed without touching anything else: the surface is one module function, one command, one frontend module.
