@@ -512,8 +512,13 @@
 		color: var(--color-text);
 	}
 
+	/* Tree guide line: one hairline down the left edge marks these sessions
+	   as one group under the project row above. Decorative (the row's own
+	   a11y structure is unchanged), so aria-hidden isn't needed. */
 	.sub-items {
 		display: flex;
 		flex-direction: column;
+		margin-left: var(--space-4);
+		border-left: var(--border-width-sm) solid var(--color-border-strong);
 	}
 </style>

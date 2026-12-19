@@ -463,6 +463,8 @@
 	.members {
 		display: flex;
 		flex-direction: column;
-		padding-left: var(--space-4);
+		margin-left: var(--space-4);
+		/* Tree guide line: marks the members as one folder group. */
+		border-left: var(--border-width-sm) solid var(--color-border-strong);
 	}
 </style>

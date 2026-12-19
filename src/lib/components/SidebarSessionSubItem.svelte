@@ -75,7 +75,6 @@
 		gap: var(--space-2);
 		height: var(--control-height-sm);
 		padding: 0 var(--space-3);
-		margin-left: var(--space-4);
 		border-radius: var(--radius-sm);
 		color: var(--color-text-muted);
 		font-size: var(--text-xs);
