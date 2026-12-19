@@ -12,6 +12,8 @@
 	import SettingsModal from "./SettingsModal.svelte";
 	import { appStore } from "$lib/stores/app.svelte";
 	import { settingsStore } from "$lib/stores/settings.svelte";
+	import { terminalStore } from "$lib/stores/terminal.svelte";
+	import { filterProjects } from "$lib/project-filter";
 
 	let addFormOpen = $state(false);
 	let settingsOpen = $state(false);
@@ -35,6 +37,19 @@
 				? "Clear search"
 				: "Clear filter",
 	);
+
+	// v3.13: result count, shown only while a query is typed. Computed with the
+	// very same predicate the sidebar list uses (project-filter.ts), against
+	// the full project count, so "3/24" is exactly "3 rows shown of 24".
+	const searching = $derived(appStore.search.trim().length > 0);
+	const matchCount = $derived(
+		filterProjects(appStore.allProjects, {
+			query: appStore.search,
+			activeOnly: appStore.sidebarFilter === "active",
+			sessionCount: (id) => terminalStore.sessionsForProject(id).length,
+		}).length,
+	);
+	const totalCount = $derived(appStore.allProjects.length);
 
 	// v3.10: tooltips carry the *current* binding (rebindable in Settings), read
 	// live from the store rather than hard-coded, and are omitted if unbound.
@@ -177,6 +192,15 @@
 					bind:value={appStore.search}
 					onkeydown={handleSearchKeydown}
 				/>
+				{#if searching}
+					<!-- v3.13: the visible "3/24" is decorative for assistive tech; the
+					     polite live region carries the spoken form so typing announces
+					     the new count without re-reading the whole field. -->
+					<span class="search-count" role="status">
+						<span aria-hidden="true">{matchCount}/{totalCount}</span>
+						<span class="sr-only">{matchCount} of {totalCount} projects</span>
+					</span>
+				{/if}
 				{#if clearable}
 					<button
 						type="button"
@@ -414,6 +438,31 @@
 	   the input itself is borderless inside it. */
 	.search-field:focus-within {
 		border-color: var(--color-primary);
+	}
+
+	/* v3.13: trailing count inside the field, left of the clear control. Muted
+	   --text-xs with tabular figures so the digits don't jitter while typing.
+	   Never shrinks — the input gives up width first. */
+	.search-count {
+		flex-shrink: 0;
+		padding: 0 var(--space-1);
+		font-size: var(--text-xs);
+		font-variant-numeric: tabular-nums;
+		color: var(--color-text-muted);
+		white-space: nowrap;
+		user-select: none;
+	}
+
+	.sr-only {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: -1px;
+		padding: 0;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
+		white-space: nowrap;
+		border: 0;
 	}
 
 	.search-input {

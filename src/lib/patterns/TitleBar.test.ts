@@ -31,7 +31,9 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 
 import TitleBar from "./TitleBar.svelte";
 import { appStore } from "$lib/stores/app.svelte";
+import type { SidebarEntryDto } from "$lib/api";
 import { settingsStore } from "$lib/stores/settings.svelte";
+import { terminalStore } from "$lib/stores/terminal.svelte";
 
 beforeEach(() => {
 	minimizeMock.mockReset();
@@ -323,5 +325,56 @@ describe("TitleBar — shortcut tooltips and filter indicator (v3.10)", () => {
 		appStore.sidebarFilter = "active";
 		await tick();
 		expect(wrap()).toHaveClass("filtering");
+	});
+});
+
+describe("TitleBar — search result count (v3.13)", () => {
+	const entry = (id: string, name: string): SidebarEntryDto => ({
+		type: "project",
+		id,
+		name,
+		path: `/${name}`,
+		setupCommands: [],
+		notes: "",
+	});
+
+	beforeEach(() => {
+		appStore.entries = [entry("a", "alpha"), entry("b", "alphabet"), entry("c", "beta")];
+		terminalStore.tabs = [];
+		terminalStore.activeTabId = null;
+	});
+
+	const count = () => document.querySelector(".search-count");
+
+	it("is absent while the query is empty or whitespace-only", async () => {
+		render(TitleBar);
+		expect(count()).toBeNull();
+		appStore.search = "   ";
+		await tick();
+		expect(count()).toBeNull();
+	});
+
+	it("shows matches/total and a spoken form while a query is typed", async () => {
+		render(TitleBar);
+		appStore.search = "alpha";
+		await tick();
+		expect(count()).toHaveTextContent("2/3");
+		expect(screen.getByRole("status")).toHaveTextContent("2 of 3 projects");
+	});
+
+	it("shows 0/total when nothing matches", async () => {
+		render(TitleBar);
+		appStore.search = "zzz";
+		await tick();
+		expect(count()).toHaveTextContent("0/3");
+	});
+
+	it("counts with the active-only filter applied, like the sidebar list", async () => {
+		terminalStore.openTab("a", "alpha", "/alpha");
+		render(TitleBar);
+		appStore.search = "alpha";
+		appStore.sidebarFilter = "active";
+		await tick();
+		expect(count()).toHaveTextContent("1/3");
 	});
 });

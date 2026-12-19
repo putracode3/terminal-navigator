@@ -12,6 +12,7 @@
 		SIDEBAR_WIDTH_MIN,
 	} from "$lib/stores/settings.svelte";
 	import { terminalStore, type TabState } from "$lib/stores/terminal.svelte";
+	import { filterProjects } from "$lib/project-filter";
 	import type { SidebarDropBand } from "$lib/sidebar-drop-zones";
 	import {
 		deleteProject,
@@ -106,10 +107,11 @@
 	const filteredView = $derived(searching || activeOnly);
 	const filteredProjects = $derived.by(() => {
 		if (!filteredView) return [];
-		const query = appStore.search.trim().toLowerCase();
-		return appStore.allProjects
-			.filter((p) => !searching || p.name.toLowerCase().includes(query))
-			.filter((p) => !activeOnly || terminalStore.sessionsForProject(p.id).length > 0);
+		return filterProjects(appStore.allProjects, {
+			query: appStore.search,
+			activeOnly,
+			sessionCount: (id) => terminalStore.sessionsForProject(id).length,
+		});
 	});
 	const emptyMessage = $derived(
 		searching
