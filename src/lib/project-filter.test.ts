@@ -31,6 +31,36 @@ describe("filterProjects", () => {
 	});
 });
 
+describe("filterProjects — invalid-path and dirty filters (v3.18)", () => {
+	const base = { query: "", activeOnly: false, sessionCount };
+
+	it("keeps only invalid projects when invalidOnly", () => {
+		const r = filterProjects(projects, { ...base, invalidOnly: true, isInvalid: (id) => id === "b" });
+		expect(r.map((p) => p.id)).toEqual(["b"]);
+	});
+
+	it("keeps only dirty projects when dirtyOnly", () => {
+		const r = filterProjects(projects, { ...base, dirtyOnly: true, isDirty: (id) => id !== "a" });
+		expect(r.map((p) => p.id)).toEqual(["b", "c"]);
+	});
+
+	it("an 'only' flag without its predicate matches nothing rather than everything", () => {
+		expect(filterProjects(projects, { ...base, invalidOnly: true })).toEqual([]);
+		expect(filterProjects(projects, { ...base, dirtyOnly: true })).toEqual([]);
+	});
+
+	it("combines every filter and the query with AND", () => {
+		const r = filterProjects(projects, {
+			query: "alpha",
+			activeOnly: true,
+			sessionCount,
+			dirtyOnly: true,
+			isDirty: (id) => id === "a",
+		});
+		expect(r.map((p) => p.id)).toEqual(["a"]);
+	});
+});
+
 describe("splitMatches", () => {
 	const joined = (name: string, q: string) =>
 		splitMatches(name, q)

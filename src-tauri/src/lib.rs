@@ -117,6 +117,7 @@ pub fn run() {
             commands::import_config,
             commands::path_exists,
             commands::get_git_branch,
+            commands::get_git_dirty,
             commands::get_settings,
             commands::save_settings,
             commands::get_session,

@@ -64,6 +64,8 @@ function upsertProjectEntries(entries: SidebarEntryDto[], project: ProjectDto): 
 	return replaceProject(entries, project);
 }
 
+export type SidebarFilterKey = "active" | "invalid" | "dirty";
+
 class AppStore {
 	/** True once `initStore`/`migrateAndLoad` has resolved and `entries`
 	 *  reflects real data — replaces the old `locked` flag (ADR-0014). */
@@ -78,12 +80,25 @@ class AppStore {
 	 *  replaced, so this is now the sidebar's only visibility switch — and
 	 *  while hidden neither the sidebar nor its resize handle is rendered. */
 	sidebarHidden = $state(false);
-	/** v3.5: sidebar content filter. "all" shows the full tree; "active"
-	 *  shows only projects with at least one open terminal session (project
-	 *  scope, not "currently active tab" scope). Session-only, deliberately
-	 *  not persisted, mirroring `sidebarHidden` rather than a Settings
-	 *  preference. */
-	sidebarFilter = $state<"all" | "active">("all");
+	/** v3.5 / v3.18: sidebar content filters, combinable (AND). `active` keeps
+	 *  projects with at least one open terminal session (project scope, not
+	 *  "currently active tab"); `invalid` keeps projects whose folder no longer
+	 *  exists; `dirty` keeps projects whose git work tree has uncommitted
+	 *  changes. Session-only, deliberately not persisted, mirroring
+	 *  `sidebarHidden` rather than a Settings preference. */
+	sidebarFilters = $state<Record<SidebarFilterKey, boolean>>({ active: false, invalid: false, dirty: false });
+	/** v3.18: project ids whose path is missing on disk. Written by the
+	 *  Sidebar's path check (it already ran it for the invalid-row styling),
+	 *  read by the filter and the Title Bar's result count. */
+	invalidProjectIds = $state<Set<string>>(new Set());
+	/** v3.18: project ids with uncommitted git changes — only maintained while
+	 *  the `dirty` filter is on (it costs a `git` process per repo). */
+	dirtyProjectIds = $state<Set<string>>(new Set());
+	/** True while a dirty-status pass is in flight. */
+	dirtyChecking = $state(false);
+	/** Bumped to ask the Sidebar to re-run the dirty pass (git status goes
+	 *  stale the moment the user commits in a terminal). */
+	dirtyRefreshRequest = $state(0);
 	sidebarDrag = $state<SidebarDragSource | null>(null);
 	/** v2.8: the project search query. Lives here (not local to a single
 	 *  component) because the Title Bar owns the search `Input` while
@@ -114,8 +129,23 @@ class AppStore {
 		this.sidebarHidden = !this.sidebarHidden;
 	}
 
-	toggleSidebarFilter() {
-		this.sidebarFilter = this.sidebarFilter === "all" ? "active" : "all";
+	get anyFilterActive(): boolean {
+		const f = this.sidebarFilters;
+		return f.active || f.invalid || f.dirty;
+	}
+
+	toggleFilter(key: SidebarFilterKey) {
+		this.sidebarFilters[key] = !this.sidebarFilters[key];
+	}
+
+	clearFilters() {
+		this.sidebarFilters.active = false;
+		this.sidebarFilters.invalid = false;
+		this.sidebarFilters.dirty = false;
+	}
+
+	refreshDirty() {
+		this.dirtyRefreshRequest += 1;
 	}
 
 	/** v3.6: see `searchFocusRequest` — the Title Bar owns the actual

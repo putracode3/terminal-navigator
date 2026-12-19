@@ -4,6 +4,7 @@ import { tick } from "svelte";
 
 const deleteProjectMock = vi.fn();
 const pathExistsMock = vi.fn();
+const getGitDirtyMock = vi.fn();
 const closeTerminalMock = vi.fn();
 const mergeProjectsMock = vi.fn();
 const moveProjectMock = vi.fn();
@@ -19,6 +20,7 @@ vi.mock("$lib/api", async (importOriginal) => {
 		...actual,
 		deleteProject: (...args: unknown[]) => deleteProjectMock(...args),
 		pathExists: (...args: unknown[]) => pathExistsMock(...args),
+		getGitDirty: (...args: unknown[]) => getGitDirtyMock(...args),
 		closeTerminal: (...args: unknown[]) => closeTerminalMock(...args),
 		mergeProjects: (...args: unknown[]) => mergeProjectsMock(...args),
 		moveProject: (...args: unknown[]) => moveProjectMock(...args),
@@ -30,6 +32,7 @@ vi.mock("$lib/api", async (importOriginal) => {
 });
 
 import Sidebar from "./Sidebar.svelte";
+import ProjectStatus from "./ProjectStatus.svelte";
 import { appStore } from "$lib/stores/app.svelte";
 import { terminalStore } from "$lib/stores/terminal.svelte";
 import {
@@ -39,6 +42,13 @@ import {
 	SIDEBAR_WIDTH_MIN,
 } from "$lib/stores/settings.svelte";
 import type { ProjectDto, SidebarEntryDto } from "$lib/api";
+
+/** The path/git status the Sidebar reads lives in the renderless ProjectStatus
+ *  (mounted by the page shell in the app), so tests mount both. */
+function renderSidebar(props: { onOpenProject: (p: ProjectDto) => void; onForceNewTab: (p: ProjectDto) => void }) {
+	render(ProjectStatus);
+	return render(Sidebar, props);
+}
 
 function projectEntry(overrides: Partial<ProjectDto> = {}): SidebarEntryDto {
 	return { type: "project", id: "a", name: "demo", path: "/tmp/demo", setupCommands: [], notes: "", ...overrides };
@@ -92,9 +102,13 @@ beforeEach(() => {
 	closeTerminalMock.mockResolvedValue(undefined);
 	deleteProjectMock.mockResolvedValue(undefined);
 	pathExistsMock.mockResolvedValue(true);
+	getGitDirtyMock.mockReset();
+	getGitDirtyMock.mockResolvedValue(false);
+	appStore.invalidProjectIds = new Set();
+	appStore.dirtyProjectIds = new Set();
 	appStore.entries = [];
 	appStore.sidebarHidden = false;
-	appStore.sidebarFilter = "all";
+	appStore.clearFilters();
 	appStore.sidebarDrag = null;
 	settingsStore.sidebarWidth = SIDEBAR_WIDTH_DEFAULT;
 	settingsStore.sidebarPosition = "left";
@@ -111,7 +125,7 @@ describe("Sidebar — invalid path indicator (FR-01 edge case)", () => {
 		pathExistsMock.mockImplementation(async (path: string) => path !== "/gone");
 		appStore.entries = [projectEntry({ id: "a", name: "gone-project", path: "/gone" })];
 		const onOpenProject = vi.fn();
-		render(Sidebar, { onOpenProject, onForceNewTab: vi.fn() });
+		renderSidebar({ onOpenProject, onForceNewTab: vi.fn() });
 
 		const row = await screen.findByText("gone-project");
 		await fireEvent.click(row);
@@ -124,7 +138,7 @@ describe("Sidebar — invalid path indicator (FR-01 edge case)", () => {
 		pathExistsMock.mockResolvedValue(true);
 		appStore.entries = [projectEntry({ id: "a", name: "healthy-project", path: "/ok" })];
 		const onOpenProject = vi.fn();
-		render(Sidebar, { onOpenProject, onForceNewTab: vi.fn() });
+		renderSidebar({ onOpenProject, onForceNewTab: vi.fn() });
 
 		const row = await screen.findByText("healthy-project");
 		await fireEvent.click(row);
@@ -140,9 +154,9 @@ describe("Sidebar — active-only filter (v3.5)", () => {
 			projectEntry({ id: "b", name: "beta", path: "/beta" }),
 		];
 		terminalStore.openTab("a", "alpha", "/alpha");
-		appStore.sidebarFilter = "active";
+		appStore.sidebarFilters.active = true;
 
-		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 
 		expect(await screen.findByText("alpha")).toBeInTheDocument();
 		expect(screen.queryByText("beta")).toBeNull();
@@ -150,9 +164,9 @@ describe("Sidebar — active-only filter (v3.5)", () => {
 
 	it("shows a dedicated empty message when nothing is running", async () => {
 		appStore.entries = [projectEntry({ id: "a", name: "alpha", path: "/alpha" })];
-		appStore.sidebarFilter = "active";
+		appStore.sidebarFilters.active = true;
 
-		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 
 		expect(await screen.findByText("No active projects.")).toBeInTheDocument();
 	});
@@ -165,9 +179,9 @@ describe("Sidebar — active-only filter (v3.5)", () => {
 			]),
 		];
 		terminalStore.openTab("a", "alpha", "/tmp/demo");
-		appStore.sidebarFilter = "active";
+		appStore.sidebarFilters.active = true;
 
-		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 
 		expect(await screen.findByText("alpha")).toBeInTheDocument();
 		expect(screen.queryByText("beta")).toBeNull();
@@ -181,8 +195,8 @@ describe("Sidebar — active-only filter (v3.5)", () => {
 		];
 		terminalStore.openTab("a", "alpha", "/alpha");
 		terminalStore.openTab("b", "beta", "/beta");
-		appStore.sidebarFilter = "active";
-		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		appStore.sidebarFilters.active = true;
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 
 		appStore.startDraggingSidebarEntry("project", "a");
 		await flush();
@@ -204,7 +218,7 @@ describe("Sidebar — delete project with open sessions (FR-08 v1.4 edge case)",
 		const tab = terminalStore.openTab("a", "busy-project", "/busy");
 		const paneId = (tab.root as { sessionId: string }).sessionId;
 
-		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 		const row = await screen.findByText("busy-project");
 		await fireEvent.contextMenu(row);
 		await fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
@@ -223,7 +237,7 @@ describe("Sidebar — delete project with open sessions (FR-08 v1.4 edge case)",
 		const paneA = (tabA.root as { sessionId: string }).sessionId;
 		const paneB = (tabB.root as { sessionId: string }).sessionId;
 
-		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 		const row = await screen.findByText("busy-project");
 		await fireEvent.contextMenu(row);
 		await fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
@@ -238,7 +252,7 @@ describe("Sidebar — delete project with open sessions (FR-08 v1.4 edge case)",
 	it("deletes normally (no closeTerminal calls) when the project has no open sessions", async () => {
 		appStore.entries = [projectEntry({ id: "a", name: "idle-project", path: "/idle" })];
 
-		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 		const row = await screen.findByText("idle-project");
 		await fireEvent.contextMenu(row);
 		await fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
@@ -264,7 +278,7 @@ describe("Sidebar — FR-11 sidebar folder drag-drop", () => {
 			folderEntry("folder-1", "beta", [project({ id: "b", name: "beta" }), project({ id: "a", name: "alpha" })]),
 		];
 		listSidebarEntriesMock.mockResolvedValue(refreshed);
-		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 
 		appStore.startDraggingSidebarEntry("project", "a");
 		await flush();
@@ -284,7 +298,7 @@ describe("Sidebar — FR-11 sidebar folder drag-drop", () => {
 		appStore.entries = [projectEntry({ id: "a", name: "alpha" }), projectEntry({ id: "b", name: "beta" })];
 		moveProjectMock.mockResolvedValue(undefined);
 		listSidebarEntriesMock.mockResolvedValue(appStore.entries);
-		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 
 		appStore.startDraggingSidebarEntry("project", "b");
 		await flush();
@@ -301,7 +315,7 @@ describe("Sidebar — FR-11 sidebar folder drag-drop", () => {
 		appStore.entries = [projectEntry({ id: "a", name: "alpha" }), projectEntry({ id: "b", name: "beta" })];
 		moveProjectMock.mockResolvedValue(undefined);
 		listSidebarEntriesMock.mockResolvedValue(appStore.entries);
-		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 
 		appStore.startDraggingSidebarEntry("project", "b");
 		await flush();
@@ -321,7 +335,7 @@ describe("Sidebar — FR-11 sidebar folder drag-drop", () => {
 		];
 		mergeProjectsMock.mockResolvedValue({ id: "folder-1", name: "My Folder", members: [] });
 		listSidebarEntriesMock.mockResolvedValue(appStore.entries);
-		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 
 		appStore.startDraggingSidebarEntry("project", "outside");
 		await flush();
@@ -341,7 +355,7 @@ describe("Sidebar — FR-11 sidebar folder drag-drop", () => {
 		];
 		mergeProjectsMock.mockResolvedValue({ id: "folder-1", name: "My Folder", members: [] });
 		listSidebarEntriesMock.mockResolvedValue(appStore.entries);
-		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 
 		appStore.startDraggingSidebarEntry("project", "outside");
 		await flush();
@@ -361,7 +375,7 @@ describe("Sidebar — FR-11 sidebar folder drag-drop", () => {
 		];
 		reorderFolderMock.mockResolvedValue(undefined);
 		listSidebarEntriesMock.mockResolvedValue(appStore.entries);
-		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 
 		appStore.startDraggingSidebarEntry("folder", "folder-1");
 		await flush();
@@ -384,7 +398,7 @@ describe("Sidebar — FR-11 sidebar folder drag-drop", () => {
 		];
 		moveProjectMock.mockResolvedValue(undefined);
 		listSidebarEntriesMock.mockResolvedValue(appStore.entries);
-		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		const { container } = renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 
 		appStore.startDraggingSidebarEntry("project", "m1");
 		await flush();
@@ -400,7 +414,7 @@ describe("Sidebar — FR-11 sidebar folder drag-drop", () => {
 		appStore.entries = [folderEntry("folder-1", "Old Name", [project({ id: "m1" })])];
 		renameFolderMock.mockResolvedValue("New Name");
 		listSidebarEntriesMock.mockResolvedValue([folderEntry("folder-1", "New Name", [project({ id: "m1" })])]);
-		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 
 		// components.md v3.7: rename is chosen from the folder's Menu (right-
 		// click or ⋮), no longer a direct right-click gesture.
@@ -419,7 +433,7 @@ describe("Sidebar — FR-11 sidebar folder drag-drop", () => {
 	// Add Project modal with that folder fixed as the destination.
 	it("choosing 'Add project here' opens the Add Project form stating that folder", async () => {
 		appStore.entries = [folderEntry("folder-1", "My Folder", [project({ id: "m1" })])];
-		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 
 		await fireEvent.click(screen.getByRole("button", { name: "More actions for My Folder" }));
 		await fireEvent.click(screen.getByRole("menuitem", { name: "Add project here" }));
@@ -431,7 +445,7 @@ describe("Sidebar — FR-11 sidebar folder drag-drop", () => {
 
 	it("'Add project here' does not also start a rename", async () => {
 		appStore.entries = [folderEntry("folder-1", "My Folder", [project({ id: "m1" })])];
-		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 
 		await fireEvent.click(screen.getByRole("button", { name: "More actions for My Folder" }));
 		await fireEvent.click(screen.getByRole("menuitem", { name: "Add project here" }));
@@ -442,7 +456,7 @@ describe("Sidebar — FR-11 sidebar folder drag-drop", () => {
 
 	it("closing the fixed-destination form clears the folder so the next Add is a plain one", async () => {
 		appStore.entries = [folderEntry("folder-1", "My Folder", [project({ id: "m1" })])];
-		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 
 		await fireEvent.click(screen.getByRole("button", { name: "More actions for My Folder" }));
 		await fireEvent.click(screen.getByRole("menuitem", { name: "Add project here" }));
@@ -456,7 +470,7 @@ describe("Sidebar — FR-11 sidebar folder drag-drop", () => {
 
 	it("dropping a dragged item onto itself is a no-op (no backend call)", async () => {
 		appStore.entries = [projectEntry({ id: "a", name: "alpha" }), projectEntry({ id: "b", name: "beta" })];
-		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 
 		appStore.startDraggingSidebarEntry("project", "a");
 		await flush();
@@ -496,7 +510,7 @@ describe("Sidebar — transient error banner lifecycle (drag/rename/move failure
 	it("can be dismissed immediately, without waiting out the timeout", async () => {
 		appStore.entries = [projectEntry({ id: "a", name: "alpha" }), projectEntry({ id: "b", name: "beta" })];
 		moveProjectMock.mockRejectedValue({ kind: "invalid_input", message: "move failed" });
-		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 		await vi.advanceTimersByTimeAsync(10);
 
 		appStore.startDraggingSidebarEntry("project", "a");
@@ -516,7 +530,7 @@ describe("Sidebar — transient error banner lifecycle (drag/rename/move failure
 	it("a failed folder drag-drop error also auto-dismisses (not just export/import)", async () => {
 		appStore.entries = [projectEntry({ id: "a", name: "alpha" }), projectEntry({ id: "b", name: "beta" })];
 		moveProjectMock.mockRejectedValue({ kind: "invalid_input", message: "move failed" });
-		render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 		await vi.advanceTimersByTimeAsync(10);
 
 		appStore.startDraggingSidebarEntry("project", "a");
@@ -562,7 +576,7 @@ describe("Sidebar — FR-18 resize handle", () => {
 	}
 
 	it("renders a focusable vertical separator with the full aria-value trio", () => {
-		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		const { container } = renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 		const handle = container.querySelector(".resize-handle") as HTMLElement;
 
 		expect(handle).toHaveAttribute("role", "separator");
@@ -575,7 +589,7 @@ describe("Sidebar — FR-18 resize handle", () => {
 
 	it("reflects the persisted width in the sidebar's own inline width and aria-valuenow", () => {
 		settingsStore.sidebarWidth = 320;
-		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		const { container } = renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 
 		expect((container.querySelector(".sidebar") as HTMLElement).style.getPropertyValue("--sidebar-width")).toBe("320px");
 		expect(container.querySelector(".resize-handle")).toHaveAttribute("aria-valuenow", "320");
@@ -590,7 +604,7 @@ describe("Sidebar — FR-18 resize handle", () => {
 		try {
 			setWindowWidth(600);
 			settingsStore.sidebarWidth = 480;
-			const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+			const { container } = renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 			const handle = container.querySelector(".resize-handle") as HTMLElement;
 			const aside = container.querySelector(".sidebar") as HTMLElement;
 
@@ -620,7 +634,7 @@ describe("Sidebar — FR-18 resize handle", () => {
 		try {
 			Object.defineProperty(window, "innerWidth", { value: 600, configurable: true });
 			settingsStore.sidebarWidth = 480;
-			const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+			const { container } = renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 			const handle = container.querySelector(".resize-handle") as HTMLElement;
 
 			// The window can only show 300 of the stored 480 — End is the
@@ -646,7 +660,7 @@ describe("Sidebar — FR-18 resize handle", () => {
 		try {
 			Object.defineProperty(window, "innerWidth", { value: 600, configurable: true });
 			settingsStore.sidebarWidth = 200;
-			const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+			const { container } = renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 
 			await fireEvent.keyDown(container.querySelector(".resize-handle") as HTMLElement, { key: "End" });
 			await flush();
@@ -659,7 +673,7 @@ describe("Sidebar — FR-18 resize handle", () => {
 	});
 
 	it("pointer drag previews the width live and persists only once, on pointerup", async () => {
-		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		const { container } = renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 		const sidebar = container.querySelector(".sidebar") as HTMLElement;
 		stubSidebarRect(sidebar, 0, 260);
 		const handle = container.querySelector(".resize-handle") as HTMLElement;
@@ -679,7 +693,7 @@ describe("Sidebar — FR-18 resize handle", () => {
 	});
 
 	it("drag clamps at both ends of the range", async () => {
-		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		const { container } = renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 		stubSidebarRect(container.querySelector(".sidebar") as HTMLElement, 0, 260);
 		const handle = container.querySelector(".resize-handle") as HTMLElement;
 
@@ -697,7 +711,7 @@ describe("Sidebar — FR-18 resize handle", () => {
 		try {
 			Object.defineProperty(window, "innerWidth", { value: 600, configurable: true });
 			settingsStore.sidebarWidth = 480;
-			const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+			const { container } = renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 			stubSidebarRect(container.querySelector(".sidebar") as HTMLElement, 0, 260);
 			const handle = container.querySelector(".resize-handle") as HTMLElement;
 
@@ -724,7 +738,7 @@ describe("Sidebar — FR-18 resize handle", () => {
 		try {
 			Object.defineProperty(window, "innerWidth", { value: 600, configurable: true });
 			settingsStore.sidebarWidth = 480;
-			const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+			const { container } = renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 			stubSidebarRect(container.querySelector(".sidebar") as HTMLElement, 0, 260);
 			const handle = container.querySelector(".resize-handle") as HTMLElement;
 
@@ -743,7 +757,7 @@ describe("Sidebar — FR-18 resize handle", () => {
 
 	it("drag on a right-docked sidebar grows when the pointer moves left (the divider follows the cursor)", async () => {
 		settingsStore.sidebarPosition = "right";
-		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		const { container } = renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 		// Right-docked: sidebar occupies 740..1000 of a 1000px window.
 		stubSidebarRect(container.querySelector(".sidebar") as HTMLElement, 740, 1000);
 		const handle = container.querySelector(".resize-handle") as HTMLElement;
@@ -757,7 +771,7 @@ describe("Sidebar — FR-18 resize handle", () => {
 	});
 
 	it("suppresses text selection and sets the col-resize cursor for the duration of the drag only", async () => {
-		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		const { container } = renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 		stubSidebarRect(container.querySelector(".sidebar") as HTMLElement, 0, 260);
 		const handle = container.querySelector(".resize-handle") as HTMLElement;
 
@@ -776,7 +790,7 @@ describe("Sidebar — FR-18 resize handle", () => {
 	});
 
 	it("a click that never moves is not a resize and persists nothing", async () => {
-		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		const { container } = renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 		stubSidebarRect(container.querySelector(".sidebar") as HTMLElement, 0, 260);
 		const handle = container.querySelector(".resize-handle") as HTMLElement;
 
@@ -789,7 +803,7 @@ describe("Sidebar — FR-18 resize handle", () => {
 
 	it("a double-click resets once, not once per pointerup pair plus the reset", async () => {
 		settingsStore.sidebarWidth = 400;
-		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		const { container } = renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 		stubSidebarRect(container.querySelector(".sidebar") as HTMLElement, 0, 260);
 		const handle = container.querySelector(".resize-handle") as HTMLElement;
 
@@ -809,7 +823,7 @@ describe("Sidebar — FR-18 resize handle", () => {
 	});
 
 	it("ignores a non-primary button press", async () => {
-		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		const { container } = renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 		stubSidebarRect(container.querySelector(".sidebar") as HTMLElement, 0, 260);
 		const handle = container.querySelector(".resize-handle") as HTMLElement;
 
@@ -823,7 +837,7 @@ describe("Sidebar — FR-18 resize handle", () => {
 	});
 
 	it("pointercancel aborts the drag: no save, preview rolled back, body styles restored", async () => {
-		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		const { container } = renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 		stubSidebarRect(container.querySelector(".sidebar") as HTMLElement, 0, 260);
 		const handle = container.querySelector(".resize-handle") as HTMLElement;
 
@@ -846,7 +860,7 @@ describe("Sidebar — FR-18 resize handle", () => {
 	});
 
 	it("a window blur mid-drag cleans up like pointercancel (the pointerup may never arrive)", async () => {
-		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		const { container } = renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 		stubSidebarRect(container.querySelector(".sidebar") as HTMLElement, 0, 260);
 		const handle = container.querySelector(".resize-handle") as HTMLElement;
 
@@ -861,7 +875,7 @@ describe("Sidebar — FR-18 resize handle", () => {
 	});
 
 	it("arrow keys step the width by --space-4 (16px), Shift by --space-16 (64px)", async () => {
-		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		const { container } = renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 		const handle = container.querySelector(".resize-handle") as HTMLElement;
 
 		await fireEvent.keyDown(handle, { key: "ArrowRight" });
@@ -879,7 +893,7 @@ describe("Sidebar — FR-18 resize handle", () => {
 
 	it("arrow keys are mirrored for a right-docked sidebar (left arrow grows it)", async () => {
 		settingsStore.sidebarPosition = "right";
-		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		const { container } = renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 
 		await fireEvent.keyDown(container.querySelector(".resize-handle") as HTMLElement, { key: "ArrowLeft" });
 		await flush();
@@ -888,7 +902,7 @@ describe("Sidebar — FR-18 resize handle", () => {
 	});
 
 	it("Home and End jump to the min and the effective max", async () => {
-		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		const { container } = renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 		const handle = container.querySelector(".resize-handle") as HTMLElement;
 
 		await fireEvent.keyDown(handle, { key: "End" });
@@ -902,7 +916,7 @@ describe("Sidebar — FR-18 resize handle", () => {
 
 	it("double-click resets to the default width", async () => {
 		settingsStore.sidebarWidth = 400;
-		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		const { container } = renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 
 		await fireEvent.dblClick(container.querySelector(".resize-handle") as HTMLElement);
 		await flush();
@@ -920,7 +934,7 @@ describe("Sidebar — FR-18 resize handle", () => {
 
 	it("a failed drag-end save surfaces through the sidebar's error banner", async () => {
 		saveSettingsMock.mockRejectedValueOnce({ kind: "io", message: "disk full" });
-		const { container } = render(Sidebar, { onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		const { container } = renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
 		stubSidebarRect(container.querySelector(".sidebar") as HTMLElement, 0, 260);
 		const handle = container.querySelector(".resize-handle") as HTMLElement;
 
@@ -930,5 +944,131 @@ describe("Sidebar — FR-18 resize handle", () => {
 		await flush();
 
 		expect(await screen.findByText("disk full")).toBeInTheDocument();
+	});
+});
+
+describe("Sidebar — invalid-path and git-changes filters (v3.18)", () => {
+	it("'Invalid path' keeps only projects whose folder is missing", async () => {
+		pathExistsMock.mockImplementation(async (path: string) => path !== "/gone");
+		appStore.entries = [
+			projectEntry({ id: "a", name: "alpha", path: "/alpha" }),
+			projectEntry({ id: "b", name: "gone-project", path: "/gone" }),
+		];
+		appStore.sidebarFilters.invalid = true;
+
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+
+		expect(await screen.findByText("gone-project")).toBeInTheDocument();
+		expect(screen.queryByText("alpha")).toBeNull();
+	});
+
+	it("'Git changes' keeps only dirty projects, and probes git only while that filter is on", async () => {
+		getGitDirtyMock.mockImplementation(async (path: string) => path === "/dirty");
+		appStore.entries = [
+			projectEntry({ id: "a", name: "clean-one", path: "/clean" }),
+			projectEntry({ id: "b", name: "dirty-one", path: "/dirty" }),
+		];
+
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		await flush();
+		expect(getGitDirtyMock).not.toHaveBeenCalled();
+
+		appStore.sidebarFilters.dirty = true;
+		await flush();
+
+		expect(await screen.findByText("dirty-one")).toBeInTheDocument();
+		expect(screen.queryByText("clean-one")).toBeNull();
+		expect(getGitDirtyMock).toHaveBeenCalledTimes(2);
+	});
+
+	it("treats an unknown (null) or failing probe as not dirty instead of aborting the pass", async () => {
+		const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+		getGitDirtyMock.mockImplementation(async (path: string) => {
+			if (path === "/boom") throw new Error("ipc");
+			if (path === "/unknown") return null;
+			return true;
+		});
+		appStore.entries = [
+			projectEntry({ id: "a", name: "boom", path: "/boom" }),
+			projectEntry({ id: "b", name: "unknown", path: "/unknown" }),
+			projectEntry({ id: "c", name: "really-dirty", path: "/dirty" }),
+		];
+		appStore.sidebarFilters.dirty = true;
+
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+
+		expect(await screen.findByText("really-dirty")).toBeInTheDocument();
+		expect(screen.queryByText("boom")).toBeNull();
+		expect(screen.queryByText("unknown")).toBeNull();
+		errSpy.mockRestore();
+	});
+
+	it("filters combine with AND, and a refresh request re-runs the git pass", async () => {
+		getGitDirtyMock.mockResolvedValue(true);
+		appStore.entries = [
+			projectEntry({ id: "a", name: "alpha", path: "/alpha" }),
+			projectEntry({ id: "b", name: "beta", path: "/beta" }),
+		];
+		terminalStore.openTab("a", "alpha", "/alpha");
+		appStore.sidebarFilters.active = true;
+		appStore.sidebarFilters.dirty = true;
+
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+
+		expect(await screen.findByText("alpha")).toBeInTheDocument();
+		expect(screen.queryByText("beta")).toBeNull();
+		const calls = getGitDirtyMock.mock.calls.length;
+		appStore.refreshDirty();
+		await flush();
+		expect(getGitDirtyMock.mock.calls.length).toBeGreaterThan(calls);
+	});
+
+	it("uses the generic empty message for combined filters, and 'Checking git status…' while probing", async () => {
+		let release!: (v: boolean) => void;
+		getGitDirtyMock.mockImplementation(() => new Promise<boolean>((r) => (release = r)));
+		appStore.entries = [projectEntry({ id: "a", name: "alpha", path: "/alpha" })];
+		appStore.sidebarFilters.dirty = true;
+
+		renderSidebar({ onOpenProject: vi.fn(), onForceNewTab: vi.fn() });
+		expect(await screen.findByText("Checking git status…")).toBeInTheDocument();
+
+		release(false);
+		expect(await screen.findByText("No projects match these filters.")).toBeInTheDocument();
+	});
+});
+
+describe("ProjectStatus — keeps working while the Sidebar is unmounted (v3.18)", () => {
+	it("still computes invalid and dirty ids with no Sidebar rendered (sidebar hidden)", async () => {
+		pathExistsMock.mockImplementation(async (path: string) => path !== "/gone");
+		getGitDirtyMock.mockImplementation(async (path: string) => path === "/dirty");
+		appStore.entries = [
+			projectEntry({ id: "a", name: "gone", path: "/gone" }),
+			projectEntry({ id: "b", name: "dirty", path: "/dirty" }),
+		];
+		appStore.sidebarFilters.dirty = true;
+
+		render(ProjectStatus);
+		await flush();
+
+		expect([...appStore.invalidProjectIds]).toEqual(["a"]);
+		expect([...appStore.dirtyProjectIds]).toEqual(["b"]);
+		expect(appStore.dirtyChecking).toBe(false);
+	});
+
+	it("turning the filter off clears the checking flag and ignores a pass still in flight", async () => {
+		let release!: (v: boolean) => void;
+		getGitDirtyMock.mockImplementation(() => new Promise<boolean>((r) => (release = r)));
+		appStore.entries = [projectEntry({ id: "a", name: "a", path: "/a" })];
+		appStore.sidebarFilters.dirty = true;
+		render(ProjectStatus);
+		await flush();
+		expect(appStore.dirtyChecking).toBe(true);
+
+		appStore.sidebarFilters.dirty = false;
+		await flush();
+		expect(appStore.dirtyChecking).toBe(false);
+		release(true); // late result from the abandoned pass
+		await flush();
+		expect([...appStore.dirtyProjectIds]).toEqual([]);
 	});
 });

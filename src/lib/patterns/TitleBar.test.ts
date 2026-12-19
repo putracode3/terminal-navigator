@@ -48,7 +48,7 @@ beforeEach(() => {
 	appStore.ready = true;
 	appStore.search = "";
 	appStore.sidebarHidden = false;
-	appStore.sidebarFilter = "all";
+	appStore.clearFilters();
 	appStore.searchFocusRequest = 0;
 });
 
@@ -110,29 +110,62 @@ describe("TitleBar — sidebar toggle (relocated from Sidebar.svelte, v2.8)", ()
 	});
 });
 
-describe("TitleBar — sidebar active-only filter (v3.5)", () => {
-	it("toggles appStore.sidebarFilter and aria-pressed with a constant name (v3.11)", async () => {
+describe("TitleBar — filter menu (v3.18, was the v3.5 active-only toggle)", () => {
+	const funnel = () => screen.getByRole("button", { name: "Filter projects" });
+
+	it("opens a menu of three checkable filters and reports aria-expanded", async () => {
 		render(TitleBar);
-		const btn = () => screen.getByRole("button", { name: "Active projects only" });
-		expect(btn()).toHaveAttribute("aria-pressed", "false");
+		expect(funnel()).toHaveAttribute("aria-haspopup", "menu");
+		expect(funnel()).toHaveAttribute("aria-expanded", "false");
 
-		await fireEvent.click(btn());
-		expect(appStore.sidebarFilter).toBe("active");
-		expect(btn()).toHaveAttribute("aria-pressed", "true");
-		expect(tooltipFor(btn())).toBe("Show all projects");
+		await fireEvent.click(funnel());
 
-		await fireEvent.click(btn());
-		expect(appStore.sidebarFilter).toBe("all");
-		expect(btn()).toHaveAttribute("aria-pressed", "false");
-		expect(tooltipFor(btn())).toBe("Show only active projects");
+		expect(funnel()).toHaveAttribute("aria-expanded", "true");
+		for (const name of ["Active projects", "Invalid path", "Git changes"]) {
+			expect(screen.getByRole("menuitemcheckbox", { name })).toHaveAttribute("aria-checked", "false");
+		}
 	});
 
-	it("groups the search, sidebar toggle and filter as 'Sidebar tools' (v3.11)", () => {
+	it("toggling an item flips that filter only and keeps the menu open", async () => {
 		render(TitleBar);
-		const group = screen.getByRole("group", { name: "Sidebar tools" });
-		expect(group).toContainElement(screen.getByLabelText("Search projects"));
-		expect(group).toContainElement(screen.getByRole("button", { name: "Sidebar" }));
-		expect(group).toContainElement(screen.getByRole("button", { name: "Active projects only" }));
+		await fireEvent.click(funnel());
+
+		await fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Active projects" }));
+		await fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Invalid path" }));
+
+		expect(appStore.sidebarFilters).toEqual({ active: true, invalid: true, dirty: false });
+		expect(screen.getByRole("menuitemcheckbox", { name: "Active projects" })).toHaveAttribute("aria-checked", "true");
+		expect(screen.getByRole("menu")).toBeInTheDocument();
+	});
+
+	it("offers 'Clear filters' only while something is on, and it resets all of them", async () => {
+		render(TitleBar);
+		await fireEvent.click(funnel());
+		expect(screen.queryByRole("menuitem", { name: "Clear filters" })).toBeNull();
+
+		appStore.toggleFilter("dirty");
+		appStore.toggleFilter("invalid");
+		await tick();
+		await fireEvent.click(screen.getByRole("menuitem", { name: "Clear filters" }));
+
+		expect(appStore.anyFilterActive).toBe(false);
+	});
+
+	it("opening the menu asks for a fresh git pass", async () => {
+		render(TitleBar);
+		const before = appStore.dirtyRefreshRequest;
+		await fireEvent.click(funnel());
+		expect(appStore.dirtyRefreshRequest).toBe(before + 1);
+	});
+
+	it("tooltip carries the number of filters on; the funnel wrapper is marked while any is on", async () => {
+		render(TitleBar);
+		expect(tooltipFor(funnel())).toBe("Filter projects");
+		appStore.toggleFilter("active");
+		appStore.toggleFilter("dirty");
+		await tick();
+		expect(tooltipFor(funnel())).toBe("Filter projects (2 on)");
+		expect(funnel().parentElement).toHaveClass("filtering");
 	});
 });
 
@@ -178,28 +211,28 @@ describe("TitleBar — search clear control (design v3.7)", () => {
 		await fireEvent.click(button);
 
 		expect(appStore.search).toBe("");
-		expect(appStore.sidebarFilter).toBe("all");
+		expect(appStore.sidebarFilters.active).toBe(false);
 	});
 
-	it("shows 'Clear filter' when only the active-only filter is on", async () => {
-		appStore.sidebarFilter = "active";
+	it("shows 'Clear filters' when only the active-only filter is on", async () => {
+		appStore.sidebarFilters.active = true;
 		render(TitleBar);
 
-		await fireEvent.click(screen.getByRole("button", { name: "Clear filter" }));
+		await fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
 
-		expect(appStore.sidebarFilter).toBe("all");
+		expect(appStore.sidebarFilters.active).toBe(false);
 		expect(appStore.search).toBe("");
 	});
 
-	it("shows 'Clear search and filter' when both are set, and clears both (user's explicit choice)", async () => {
+	it("shows 'Clear search and filters' when both are set, and clears both (user's explicit choice)", async () => {
 		appStore.search = "term";
-		appStore.sidebarFilter = "active";
+		appStore.sidebarFilters.active = true;
 		render(TitleBar);
 
-		await fireEvent.click(screen.getByRole("button", { name: "Clear search and filter" }));
+		await fireEvent.click(screen.getByRole("button", { name: "Clear search and filters" }));
 
 		expect(appStore.search).toBe("");
-		expect(appStore.sidebarFilter).toBe("all");
+		expect(appStore.sidebarFilters.active).toBe(false);
 	});
 
 	it("returns focus to the field after clearing, so typing replaces the old query", async () => {
@@ -214,13 +247,13 @@ describe("TitleBar — search clear control (design v3.7)", () => {
 
 	it("Escape in the field is the same action as clicking the clear button", async () => {
 		appStore.search = "term";
-		appStore.sidebarFilter = "active";
+		appStore.sidebarFilters.active = true;
 		render(TitleBar);
 
 		await fireEvent.keyDown(screen.getByPlaceholderText("Search projects…"), { key: "Escape" });
 
 		expect(appStore.search).toBe("");
-		expect(appStore.sidebarFilter).toBe("all");
+		expect(appStore.sidebarFilters.active).toBe(false);
 	});
 
 	it("Escape with nothing clearable is not intercepted (must not steal the key from the app)", async () => {
@@ -334,9 +367,9 @@ describe("TitleBar — shortcut tooltips and filter indicator (v3.10)", () => {
 
 	it("marks the filter button wrapper only while the active-only filter is on", async () => {
 		render(TitleBar);
-		const wrap = () => screen.getByRole("button", { name: "Active projects only" }).parentElement!;
+		const wrap = () => screen.getByRole("button", { name: "Filter projects" }).parentElement!;
 		expect(wrap()).not.toHaveClass("filtering");
-		appStore.sidebarFilter = "active";
+		appStore.sidebarFilters.active = true;
 		await tick();
 		expect(wrap()).toHaveClass("filtering");
 	});
@@ -387,7 +420,7 @@ describe("TitleBar — search result count (v3.13)", () => {
 		terminalStore.openTab("a", "alpha", "/alpha");
 		render(TitleBar);
 		appStore.search = "alpha";
-		appStore.sidebarFilter = "active";
+		appStore.sidebarFilters.active = true;
 		await tick();
 		expect(count()).toHaveTextContent("1/3");
 	});

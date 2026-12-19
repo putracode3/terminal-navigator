@@ -193,6 +193,12 @@ export function getGitBranch(path: string): Promise<string | null> {
 	return invoke("get_git_branch", { path });
 }
 
+/** Whether `path`'s git work tree has uncommitted changes to tracked files.
+ * `null` = unknown (not a repo, git missing, timed out) — never "clean". */
+export function getGitDirty(path: string): Promise<boolean | null> {
+	return invoke("get_git_dirty", { path });
+}
+
 export type SidebarPosition = "left" | "right";
 
 /** design.md §4.1a (v2.5) — app-chrome appearance, distinct from

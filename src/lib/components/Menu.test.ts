@@ -118,3 +118,51 @@ describe("Menu — anchored + context variants (components.md: identical content
 		expect(menu.getAttribute("style")).toBe("");
 	});
 });
+
+describe("Menu — checkable items (v3.18)", () => {
+	it("renders items with `checked` as menuitemcheckbox with aria-checked, and plain ones as menuitem", () => {
+		render(Menu, {
+			open: true,
+			onClose: vi.fn(),
+			items: [
+				{ label: "On", checked: true, onSelect: vi.fn() },
+				{ label: "Off", checked: false, onSelect: vi.fn() },
+				{ label: "Plain", onSelect: vi.fn() },
+			],
+		});
+		expect(screen.getByRole("menuitemcheckbox", { name: "On" })).toHaveAttribute("aria-checked", "true");
+		expect(screen.getByRole("menuitemcheckbox", { name: "Off" })).toHaveAttribute("aria-checked", "false");
+		expect(screen.getByRole("menuitem", { name: "Plain" })).not.toHaveAttribute("aria-checked");
+	});
+
+	it("keepOpen items do not close the menu; ordinary items still do", async () => {
+		const onClose = vi.fn();
+		render(Menu, {
+			open: true,
+			onClose,
+			items: [
+				{ label: "Toggle", checked: false, keepOpen: true, onSelect: vi.fn() },
+				{ label: "Close me", onSelect: vi.fn() },
+			],
+		});
+		await fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Toggle" }));
+		expect(onClose).not.toHaveBeenCalled();
+		await fireEvent.click(screen.getByRole("menuitem", { name: "Close me" }));
+		expect(onClose).toHaveBeenCalledOnce();
+	});
+
+	it("arrow keys move focus across checkable and plain items alike", async () => {
+		render(Menu, {
+			open: true,
+			onClose: vi.fn(),
+			items: [
+				{ label: "A", checked: false, onSelect: vi.fn() },
+				{ label: "B", onSelect: vi.fn() },
+			],
+		});
+		await flush();
+		expect(document.activeElement).toBe(screen.getByRole("menuitemcheckbox", { name: "A" }));
+		await fireEvent.keyDown(window, { key: "ArrowDown" });
+		expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "B" }));
+	});
+});

@@ -15,13 +15,21 @@ export interface ProjectFilterOptions {
 	activeOnly: boolean;
 	/** Number of open sessions for a project id. */
 	sessionCount: (projectId: string) => number;
+	/** v3.18: keep only projects whose folder is missing (`isInvalid`). */
+	invalidOnly?: boolean;
+	isInvalid?: (projectId: string) => boolean;
+	/** v3.18: keep only projects with uncommitted git changes (`isDirty`). */
+	dirtyOnly?: boolean;
+	isDirty?: (projectId: string) => boolean;
 }
 
 export function filterProjects<P extends FilterableProject>(projects: P[], opts: ProjectFilterOptions): P[] {
 	const query = opts.query.trim().toLowerCase();
 	return projects
 		.filter((p) => query.length === 0 || p.name.toLowerCase().includes(query))
-		.filter((p) => !opts.activeOnly || opts.sessionCount(p.id) > 0);
+		.filter((p) => !opts.activeOnly || opts.sessionCount(p.id) > 0)
+		.filter((p) => !opts.invalidOnly || (opts.isInvalid?.(p.id) ?? false))
+		.filter((p) => !opts.dirtyOnly || (opts.isDirty?.(p.id) ?? false));
 }
 
 export interface NameSegment {

@@ -3,6 +3,12 @@
 		label: string;
 		onSelect: () => void;
 		danger?: boolean;
+		/** v3.18: when defined the item is a checkable option (`menuitemcheckbox`,
+		 *  `aria-checked`, a ✓ in its leading gutter). */
+		checked?: boolean;
+		/** v3.18: keep the menu open after selecting — for toggling several
+		 *  options in one visit. Escape / outside click still close it. */
+		keepOpen?: boolean;
 	}
 </script>
 
@@ -43,7 +49,7 @@
 	});
 
 	function menuItemEls(): HTMLElement[] {
-		return menuEl ? Array.from(menuEl.querySelectorAll<HTMLElement>('[role="menuitem"]')) : [];
+		return menuEl ? Array.from(menuEl.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemcheckbox"]')) : [];
 	}
 
 	function moveFocus(delta: number) {
@@ -105,7 +111,7 @@
 		// own click handler (e.g. a Sidebar Project List Item's row-click).
 		e.stopPropagation();
 		item.onSelect();
-		onClose();
+		if (!item.keepOpen) onClose();
 	}
 </script>
 
@@ -121,8 +127,14 @@
 		onclick={(e) => e.stopPropagation()}
 	>
 		{#each items as item (item.label)}
-			<button role="menuitem" class:danger={item.danger} onclick={(e) => selectItem(e, item)}>
-				{item.label}
+			<button
+				role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+				aria-checked={item.checked}
+				class:danger={item.danger}
+				class:checkable={item.checked !== undefined}
+				onclick={(e) => selectItem(e, item)}
+			>
+				{#if item.checked !== undefined}<span class="check" aria-hidden="true">{item.checked ? "✓" : ""}</span>{/if}{item.label}
 			</button>
 		{/each}
 	</div>
@@ -176,6 +188,22 @@
 	.menu button:hover,
 	.menu button:focus-visible {
 		background: var(--color-surface);
+	}
+
+	/* v3.18: checkable items reserve a fixed gutter so labels stay aligned
+	   whether or not the ✓ is showing. */
+	.menu button.checkable {
+		display: flex;
+		white-space: nowrap;
+		align-items: center;
+		gap: var(--space-2);
+	}
+
+	.menu .check {
+		inline-size: var(--space-4);
+		flex-shrink: 0;
+		color: var(--color-primary);
+		font-weight: var(--weight-semibold);
 	}
 
 	.menu button.danger {

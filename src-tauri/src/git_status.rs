@@ -95,6 +95,86 @@ pub fn current_branch(path: &Path) -> Option<String> {
     None
 }
 
+/// Upper bound on a single `git status` run. A healthy repo answers in tens
+/// of milliseconds; this only matters for a huge or network-mounted tree, and
+/// the caller treats a timeout as "unknown", never as clean or dirty.
+const GIT_STATUS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Whether `path` is inside a git work tree with **uncommitted changes to
+/// tracked files** (modified, staged, deleted, renamed). `None` — not an
+/// error — when it isn't a repository, `git` isn't installed, the repository
+/// is owned by another user (git's own `safe.directory` refusal), or the run
+/// timed out: "unknown" must never be shown as "clean".
+///
+/// Untracked files are deliberately *not* counted (`--untracked-files=no`):
+/// scanning them is the slow part of `git status` on trees with a big
+/// un-ignored directory, and "has uncommitted work" is about tracked content.
+///
+/// Unlike `current_branch` this has to run `git` — the index cannot be
+/// compared against the work tree without it. The repository is untrusted
+/// input (any folder the user registered), so the invocation is hardened:
+/// - `-c core.fsmonitor=false` — a repo's own `.git/config` could otherwise
+///   name an arbitrary program to run as its "file-system monitor"; a `-c`
+///   on the command line outranks every config file.
+/// - `--no-optional-locks` / `GIT_OPTIONAL_LOCKS=0` — a read-only probe must
+///   not take `index.lock` and fight the user's own `git` in a terminal.
+/// - inherited `GIT_DIR`/`GIT_WORK_TREE`/`GIT_INDEX_FILE` are removed so the
+///   answer is about `path`, and `GIT_TERMINAL_PROMPT=0` forbids prompting.
+/// - arguments are passed as an argv (no shell), `path` goes via `-C`, and
+///   output is read bounded and discarded beyond "is there any".
+pub fn is_dirty(path: &Path) -> Option<bool> {
+    use std::io::Read as _;
+    use std::process::{Command, Stdio};
+
+    if find_git_dir(path).is_none() {
+        return None; // plain folder: skip the process spawn entirely
+    }
+    let mut child = Command::new("git")
+        .arg("-C")
+        .arg(path)
+        .args(["-c", "core.fsmonitor=false", "--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=no"])
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+
+    // Read at most one byte on a helper thread: any output at all means
+    // "dirty", and bounding the read keeps a pathological repo from filling
+    // memory with a giant change list. The main thread owns the timeout.
+    let mut stdout = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut one = [0u8; 1];
+        let n = stdout.by_ref().take(1).read(&mut one).unwrap_or(0);
+        let _ = tx.send(n > 0);
+    });
+    let has_output = match rx.recv_timeout(GIT_STATUS_TIMEOUT) {
+        Ok(v) => v,
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+    };
+    if has_output {
+        // Dirty is already decided; stop git rather than let it finish listing.
+        let _ = child.kill();
+        let _ = child.wait();
+        return Some(true);
+    }
+    // No output: clean only if git exited successfully (a failure also prints
+    // nothing on stdout).
+    let status = child.wait().ok()?;
+    if status.success() { Some(false) } else { None }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,5 +361,94 @@ mod tests {
     #[test]
     fn returns_none_for_a_nonexistent_path() {
         assert_eq!(current_branch(Path::new("/nonexistent/path/for/sure")), None);
+    }
+
+    // --- is_dirty -------------------------------------------------------
+
+    fn git_available() -> bool {
+        std::process::Command::new("git").arg("--version").output().map(|o| o.status.success()).unwrap_or(false)
+    }
+
+    fn git(dir: &Path, args: &[&str]) {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
+    }
+
+    fn committed_repo() -> tempfile::TempDir {
+        let tmp = tempdir().unwrap();
+        git(tmp.path(), &["init", "-q"]);
+        fs::write(tmp.path().join("a.txt"), "one\n").unwrap();
+        git(tmp.path(), &["add", "a.txt"]);
+        git(tmp.path(), &["commit", "-q", "-m", "init"]);
+        tmp
+    }
+
+    #[test]
+    fn dirty_is_none_outside_a_repository() {
+        let tmp = tempdir().unwrap();
+        assert_eq!(is_dirty(tmp.path()), None);
+        assert_eq!(is_dirty(&tmp.path().join("does-not-exist")), None);
+    }
+
+    #[test]
+    fn dirty_is_false_for_a_clean_repo_and_ignores_untracked_files() {
+        if !git_available() {
+            return;
+        }
+        let tmp = committed_repo();
+        assert_eq!(is_dirty(tmp.path()), Some(false));
+        fs::write(tmp.path().join("new-untracked.txt"), "x").unwrap();
+        assert_eq!(is_dirty(tmp.path()), Some(false));
+    }
+
+    #[test]
+    fn dirty_is_true_for_modified_and_for_staged_changes() {
+        if !git_available() {
+            return;
+        }
+        let tmp = committed_repo();
+        fs::write(tmp.path().join("a.txt"), "two\n").unwrap();
+        assert_eq!(is_dirty(tmp.path()), Some(true));
+        git(tmp.path(), &["add", "a.txt"]);
+        assert_eq!(is_dirty(tmp.path()), Some(true));
+    }
+
+    #[test]
+    fn dirty_works_from_a_nested_subdirectory() {
+        if !git_available() {
+            return;
+        }
+        let tmp = committed_repo();
+        let nested = tmp.path().join("src/deep");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(tmp.path().join("a.txt"), "three\n").unwrap();
+        assert_eq!(is_dirty(&nested), Some(true));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_repo_configured_with_a_fsmonitor_program_does_not_run_it() {
+        // The hardening under test: `-c core.fsmonitor=false` beats the repo's
+        // own config, so a hostile `.git/config` cannot make a status probe
+        // execute a program of its choosing.
+        if !git_available() {
+            return;
+        }
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = committed_repo();
+        let marker = tmp.path().join("fsmonitor-ran");
+        let hook = tmp.path().join("evil.sh");
+        fs::write(&hook, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        git(tmp.path(), &["config", "core.fsmonitor", hook.to_str().unwrap()]);
+        fs::write(tmp.path().join("a.txt"), "changed\n").unwrap();
+        assert_eq!(is_dirty(tmp.path()), Some(true));
+        assert!(!marker.exists(), "the repository's fsmonitor program was executed");
     }
 }

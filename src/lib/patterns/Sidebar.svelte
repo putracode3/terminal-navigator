@@ -16,7 +16,6 @@
 	import type { SidebarDropBand } from "$lib/sidebar-drop-zones";
 	import {
 		deleteProject,
-		pathExists,
 		closeTerminal,
 		errorMessage,
 		mergeProjects,
@@ -48,20 +47,6 @@
 	let addToFolder = $state<FolderDto | undefined>(undefined);
 	let pendingDelete = $state<ProjectDto | undefined>(undefined);
 	let deleteError = $state("");
-	let invalidProjectIds = $state<Set<string>>(new Set());
-
-	// FR-01 edge case: a project's folder may have moved/been deleted since
-	// it was added. Re-check whenever the sidebar tree changes. Uses
-	// `allProjects` (every project regardless of folder membership, FR-11) —
-	// path validity doesn't care where in the tree a project sits.
-	$effect(() => {
-		const projects = appStore.allProjects;
-		Promise.all(projects.map((p) => pathExists(p.path).then((exists) => [p.id, exists] as const))).then(
-			(results) => {
-				invalidProjectIds = new Set(results.filter(([, exists]) => !exists).map(([id]) => id));
-			},
-		);
-	});
 
 	/** v2.8: Export/Import (and their success flash) moved to SettingsModal's
 	 *  Data group — this banner is now exclusively for drag/rename/move
@@ -98,28 +83,34 @@
 	 *  regardless of whether that session's tab is the currently active one.
 	 *  Deliberately not "the active tab's project": filtering to that would
 	 *  leave a one-row sidebar. */
-	const activeOnly = $derived(appStore.sidebarFilter === "active");
+	const activeOnly = $derived(appStore.sidebarFilters.active);
 	/** Both search and the active-only filter render a flat project list
 	 *  rather than the tree, extending search's existing simplification. In
 	 *  either filtered view the visible order is not the real tree order, so
 	 *  sidebar reorder/merge/ungrouped drop targets are disabled while one is
 	 *  active; drag-to-split still works (it does not depend on list order). */
-	const filteredView = $derived(searching || activeOnly);
+	const filteredView = $derived(searching || appStore.anyFilterActive);
 	const filteredProjects = $derived.by(() => {
 		if (!filteredView) return [];
 		return filterProjects(appStore.allProjects, {
 			query: appStore.search,
 			activeOnly,
 			sessionCount: (id) => terminalStore.sessionsForProject(id).length,
+			invalidOnly: appStore.sidebarFilters.invalid,
+			isInvalid: (id) => appStore.invalidProjectIds.has(id),
+			dirtyOnly: appStore.sidebarFilters.dirty,
+			isDirty: (id) => appStore.dirtyProjectIds.has(id),
 		});
 	});
-	const emptyMessage = $derived(
-		searching
-			? activeOnly
-				? "No matching active projects."
-				: "No matching projects."
-			: "No active projects.",
-	);
+	const emptyMessage = $derived.by(() => {
+		const f = appStore.sidebarFilters;
+		if (f.dirty && appStore.dirtyChecking) return "Checking git status…";
+		// The pre-v3.18 wording for "only the active filter (± search)" is kept
+		// verbatim; any other combination uses the generic wording.
+		if (f.active && !f.invalid && !f.dirty) return searching ? "No matching active projects." : "No active projects.";
+		if (appStore.anyFilterActive) return searching ? "No projects match this search and these filters." : "No projects match these filters.";
+		return "No matching projects.";
+	});
 
 	function openEditForm(project: ProjectDto) {
 		editingProject = project;
@@ -409,7 +400,7 @@
 		{project}
 		{sessions}
 		activeTabId={terminalStore.activeTabId}
-		invalid={invalidProjectIds.has(project.id)}
+		invalid={appStore.invalidProjectIds.has(project.id)}
 		highlight={appStore.search}
 		onOpen={() => onOpenProject(project)}
 		onForceNewTab={() => onForceNewTab(project)}

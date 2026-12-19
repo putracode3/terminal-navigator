@@ -4,6 +4,7 @@
 	import Sidebar from "$lib/patterns/Sidebar.svelte";
 	import TerminalArea from "$lib/patterns/TerminalArea.svelte";
 	import TitleBar from "$lib/patterns/TitleBar.svelte";
+	import ProjectStatus from "$lib/patterns/ProjectStatus.svelte";
 	import WindowResizeHandles from "$lib/components/WindowResizeHandles.svelte";
 	import { appStore } from "$lib/stores/app.svelte";
 	import { terminalStore } from "$lib/stores/terminal.svelte";
@@ -74,6 +75,7 @@
 
 <div class="app-root">
 	<TitleBar />
+	<ProjectStatus />
 	<div class="app-below-titlebar">
 		{#if appStore.needsMigration}
 			<MigrationPrompt />

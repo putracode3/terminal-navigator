@@ -28,7 +28,7 @@ beforeEach(() => {
 	appStore.needsMigration = false;
 	appStore.entries = [];
 	appStore.sidebarHidden = false;
-	appStore.sidebarFilter = "all";
+	appStore.clearFilters();
 	appStore.sidebarDrag = null;
 });
 
@@ -192,11 +192,21 @@ describe("appStore", () => {
 		expect(appStore.sidebarHidden).toBe(false);
 	});
 
-	it("toggleSidebarFilter() flips sidebarFilter between all and active", () => {
-		expect(appStore.sidebarFilter).toBe("all");
-		appStore.toggleSidebarFilter();
-		expect(appStore.sidebarFilter).toBe("active");
-		appStore.toggleSidebarFilter();
-		expect(appStore.sidebarFilter).toBe("all");
+	it("toggleFilter() flips one filter and leaves the others alone; clearFilters() resets all (v3.18)", () => {
+		expect(appStore.anyFilterActive).toBe(false);
+		appStore.toggleFilter("active");
+		appStore.toggleFilter("dirty");
+		expect(appStore.sidebarFilters).toEqual({ active: true, invalid: false, dirty: true });
+		expect(appStore.anyFilterActive).toBe(true);
+		appStore.toggleFilter("active");
+		expect(appStore.sidebarFilters).toEqual({ active: false, invalid: false, dirty: true });
+		appStore.clearFilters();
+		expect(appStore.anyFilterActive).toBe(false);
+	});
+
+	it("refreshDirty() bumps the refresh request counter (v3.18)", () => {
+		const before = appStore.dirtyRefreshRequest;
+		appStore.refreshDirty();
+		expect(appStore.dirtyRefreshRequest).toBe(before + 1);
 	});
 });

@@ -8,6 +8,7 @@
 	// of settingsStore.sidebarPosition).
 	import { getCurrentWindow } from "@tauri-apps/api/window";
 	import Button from "$lib/components/Button.svelte";
+	import Menu, { type MenuItemDef } from "$lib/components/Menu.svelte";
 	import ProjectFormModal from "./ProjectFormModal.svelte";
 	import SettingsModal from "./SettingsModal.svelte";
 	import { appStore } from "$lib/stores/app.svelte";
@@ -30,27 +31,70 @@
 	// The query test is on the *trimmed* value, matching what actually filters
 	// the list (Sidebar.svelte's own `search.trim()`): a whitespace-only query
 	// narrows nothing, so offering to clear it would be a control with no effect.
-	const clearable = $derived(appStore.search.trim().length > 0 || appStore.sidebarFilter === "active");
+	const clearable = $derived(appStore.search.trim().length > 0 || appStore.anyFilterActive);
 	const clearLabel = $derived(
-		appStore.search.trim().length > 0 && appStore.sidebarFilter === "active"
-			? "Clear search and filter"
+		appStore.search.trim().length > 0 && appStore.anyFilterActive
+			? "Clear search and filters"
 			: appStore.search.trim().length > 0
 				? "Clear search"
-				: "Clear filter",
+				: "Clear filters",
 	);
 
-	// v3.13: result count, shown only while a query is typed. Computed with the
-	// very same predicate the sidebar list uses (project-filter.ts), against
-	// the full project count, so "3/24" is exactly "3 rows shown of 24".
+	// v3.13 / v3.18: result count, shown whenever the list is narrowed — by a
+	// typed query *or* by any filter. Computed with the very same predicate
+	// the sidebar list uses (project-filter.ts), against the full project
+	// count, so "3/24" is exactly "3 rows shown of 24". While a git pass is
+	// still running the dirty half is unknown, so the numerator shows "…".
 	const searching = $derived(appStore.search.trim().length > 0);
+	const narrowed = $derived(searching || appStore.anyFilterActive);
+	const countPending = $derived(appStore.sidebarFilters.dirty && appStore.dirtyChecking);
 	const matchCount = $derived(
 		filterProjects(appStore.allProjects, {
 			query: appStore.search,
-			activeOnly: appStore.sidebarFilter === "active",
+			activeOnly: appStore.sidebarFilters.active,
 			sessionCount: (id) => terminalStore.sessionsForProject(id).length,
+			invalidOnly: appStore.sidebarFilters.invalid,
+			isInvalid: (id) => appStore.invalidProjectIds.has(id),
+			dirtyOnly: appStore.sidebarFilters.dirty,
+			isDirty: (id) => appStore.dirtyProjectIds.has(id),
 		}).length,
 	);
 	const totalCount = $derived(appStore.allProjects.length);
+
+	// v3.18: the funnel opens a menu of combinable filters (checkable items that
+	// keep the menu open, so several can be toggled in one visit).
+	let filterMenuOpen = $state(false);
+	const filterItems = $derived<MenuItemDef[]>([
+		{
+			label: "Active projects",
+			checked: appStore.sidebarFilters.active,
+			keepOpen: true,
+			onSelect: () => appStore.toggleFilter("active"),
+		},
+		{
+			label: "Invalid path",
+			checked: appStore.sidebarFilters.invalid,
+			keepOpen: true,
+			onSelect: () => appStore.toggleFilter("invalid"),
+		},
+		{
+			label: "Git changes",
+			checked: appStore.sidebarFilters.dirty,
+			keepOpen: true,
+			onSelect: () => appStore.toggleFilter("dirty"),
+		},
+		...(appStore.anyFilterActive
+			? [{ label: "Clear filters", keepOpen: true, onSelect: () => appStore.clearFilters() } satisfies MenuItemDef]
+			: []),
+	]);
+	const filterCount = $derived(Object.values(appStore.sidebarFilters).filter(Boolean).length);
+
+	function openFilterMenu() {
+		// Git status goes stale as soon as the user commits in a terminal, so
+		// opening the menu re-runs the pass (a no-op while that filter is off).
+		appStore.refreshDirty();
+		filterMenuOpen = !filterMenuOpen;
+	}
 
 	// v3.10: tooltips carry the *current* binding (rebindable in Settings), read
 	// live from the store rather than hard-coded, and are omitted if unbound.
@@ -61,11 +105,11 @@
 
 	/** v3.7: clears both things that can narrow the list — the query and the
 	 *  active-only filter — because "show me everything again" is the single
-	 *  question the user is asking. Focus returns to the field so typing
+	 *  question the user is asking (v3.18: every filter, not just one). Focus returns to the field so typing
 	 *  immediately replaces the old query (the Ctrl+F convention, continued). */
 	function clearSearchAndFilter() {
 		appStore.search = "";
-		appStore.sidebarFilter = "all";
+		appStore.clearFilters();
 		searchInput?.focus();
 	}
 
@@ -202,13 +246,13 @@
 					bind:value={appStore.search}
 					onkeydown={handleSearchKeydown}
 				/>
-				{#if searching}
+				{#if narrowed}
 					<!-- v3.13: the visible "3/24" is decorative for assistive tech; the
 					     polite live region carries the spoken form so typing announces
 					     the new count without re-reading the whole field. -->
 					<span class="search-count" role="status">
-						<span aria-hidden="true">{matchCount}/{totalCount}</span>
-						<span class="sr-only">{matchCount} of {totalCount} projects</span>
+						<span aria-hidden="true">{countPending ? "…" : matchCount}/{totalCount}</span>
+						<span class="sr-only">{countPending ? "Checking git status" : `${matchCount} of ${totalCount} projects`}</span>
 					</span>
 				{/if}
 				{#if clearable}
@@ -268,51 +312,44 @@
 					</svg>
 				{/if}
 			</Button>
-			<!-- v3.5: sidebar active-only filter, paired with the show/hide toggle
-			     above. Funnel glyph = "filter" (outline while showing everything,
-			     filled while filtering), following v2.9's outline/filled state
-			     convention so it needs no extra Button variant. -->
-			<span class="filter-wrap" class:filtering={appStore.sidebarFilter === "active"}>
-			<Button
-				variant="ghost"
-				size="icon"
-				ariaLabel="Active projects only"
-				ariaPressed={appStore.sidebarFilter === "active"}
-				tooltip={appStore.sidebarFilter === "active" ? "Show all projects" : "Show only active projects"}
-				onclick={() => appStore.toggleSidebarFilter()}
-			>
-				{#if appStore.sidebarFilter === "active"}
-					<svg
-						width="16"
-						height="16"
-						viewBox="0 0 24 24"
-						fill="currentColor"
-						aria-hidden="true"
-						focusable="false"
-					>
-						<path
-							d="M3 4a1 1 0 0 1 1 -1h16a1 1 0 0 1 1 1v2.172a2 2 0 0 1 -.586 1.414l-5.414 5.414v6a1 1 0 0 1 -.553 .894l-4 2a1 1 0 0 1 -1.447 -.894v-8l-5.414 -5.414a2 2 0 0 1 -.586 -1.414z"
-						/>
-					</svg>
-				{:else}
-					<svg
-						width="16"
-						height="16"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="1.5"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-						focusable="false"
-					>
-						<path
-							d="M3 4a1 1 0 0 1 1 -1h16a1 1 0 0 1 1 1v2.172a2 2 0 0 1 -.586 1.414l-5.414 5.414v6a1 1 0 0 1 -.553 .894l-4 2a1 1 0 0 1 -1.447 -.894v-8l-5.414 -5.414a2 2 0 0 1 -.586 -1.414z"
-						/>
-					</svg>
-				{/if}
-			</Button>
+			<!-- v3.18 (was the v3.5 active-only toggle): the funnel opens a menu of
+			     combinable filters. Funnel glyph = "filter" (outline while nothing is
+			     filtered, filled while any filter is on — v2.9's outline/filled state
+			     convention), plus the primary dot. The menu is anchored to this
+			     wrapper (Menu's anchored variant positions against the nearest
+			     position:relative ancestor). -->
+			<span class="filter-wrap" class:filtering={appStore.anyFilterActive}>
+				<Button
+					variant="ghost"
+					size="icon"
+					ariaLabel="Filter projects"
+					ariaHasPopup="menu"
+					ariaExpanded={filterMenuOpen}
+					tooltip={filterCount > 0 ? `Filter projects (${filterCount} on)` : "Filter projects"}
+					onclick={openFilterMenu}
+				>
+					{#if appStore.anyFilterActive}
+						<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
+							<path d="M3 4a1 1 0 0 1 1 -1h16a1 1 0 0 1 1 1v2.172a2 2 0 0 1 -.586 1.414l-5.414 5.414v6a1 1 0 0 1 -.553 .894l-4 2a1 1 0 0 1 -1.447 -.894v-8l-5.414 -5.414a2 2 0 0 1 -.586 -1.414z" />
+						</svg>
+					{:else}
+						<svg
+							width="16"
+							height="16"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.5"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+							aria-hidden="true"
+							focusable="false"
+						>
+							<path d="M3 4a1 1 0 0 1 1 -1h16a1 1 0 0 1 1 1v2.172a2 2 0 0 1 -.586 1.414l-5.414 5.414v6a1 1 0 0 1 -.553 .894l-4 2a1 1 0 0 1 -1.447 -.894v-8l-5.414 -5.414a2 2 0 0 1 -.586 -1.414z" />
+						</svg>
+					{/if}
+				</Button>
+				<Menu open={filterMenuOpen} items={filterItems} onClose={() => (filterMenuOpen = false)} />
 			</span>
 		</div>
 	{/if}

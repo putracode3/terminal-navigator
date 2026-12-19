@@ -528,6 +528,17 @@ pub fn get_git_branch(path: String) -> Option<String> {
     crate::git_status::current_branch(std::path::Path::new(&path))
 }
 
+/// Whether `path`'s git work tree has uncommitted changes to tracked files:
+/// `Some(true)` / `Some(false)`, or `None` ("unknown") when it isn't a
+/// repository, git is unavailable, or the probe timed out — never an error.
+/// Feeds the sidebar's "Git changes" filter. Unlike `get_git_branch` this has
+/// to spawn `git`, so it is `async` (off the main thread) and the spawn is
+/// hardened and time-bounded — see `git_status::is_dirty` for the threat model.
+#[tauri::command(async)]
+pub fn get_git_dirty(path: String) -> Option<bool> {
+    crate::git_status::is_dirty(std::path::Path::new(&path))
+}
+
 /// The platform home directory, resolved once at startup (`AppState.home_dir`
 /// — the same value FR-01's fresh-store seeding uses). Exposed read-only so
 /// the frontend can fall back to it for the FR-01 launch auto-open when no

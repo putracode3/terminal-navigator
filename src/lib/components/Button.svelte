@@ -12,6 +12,7 @@
 		tooltip,
 		ariaPressed,
 		ariaExpanded,
+		ariaHasPopup,
 		onclick,
 		children,
 	}: {
@@ -27,6 +28,8 @@
 		ariaPressed?: boolean;
 		/** Disclosure state (aria-expanded) for a button that shows/hides a region. */
 		ariaExpanded?: boolean;
+		/** The kind of popup this button opens (WAI-ARIA `aria-haspopup`). */
+		ariaHasPopup?: "menu";
 		onclick?: (e: MouseEvent) => void;
 		children: Snippet;
 	} = $props();
@@ -40,6 +43,7 @@
 	use:tooltipAction={tooltip}
 	aria-pressed={ariaPressed}
 	aria-expanded={ariaExpanded}
+	aria-haspopup={ariaHasPopup}
 	aria-busy={loading}
 	onclick={(e) => !loading && onclick?.(e)}
 >
