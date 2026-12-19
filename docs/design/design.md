@@ -1,6 +1,6 @@
 # Design System — Terminal Navigator
 
-> Version 3.15 · 2026-12-19 · Status: approved
+> Version 3.16 · 2026-12-19 · Status: approved
 > Files: design.md (this file, rules & rationale) · tokens.css / tokens.json (values) · components.md (component specs)
 > Source docs: docs/prd-terminal-navigator.md (v1.28) · docs/backend/architecture.md (v1.27)
 
@@ -537,6 +537,7 @@ You are implementing UI for this project. Follow these rules:
 
 | Version | Date | Change |
 |---|---|---|
+| 3.16 | 2026-12-19 | EVOLVE per direct product request (resolves the open question from the 3.9 move): the Title Bar tools cluster (search, sidebar toggle, filter) follows the sidebar's side. Sidebar right → cluster at the right beside the window controls (3.9 layout, unchanged). Sidebar left (the default) → cluster directly after "+ Add project" with the hairline moved to its left, window controls alone at the right. Pure CSS keyed off `settingsStore.sidebarPosition`, live on change; no new tokens. Note the 3.9 request ("move to the right") is therefore satisfied for right-sidebar layouts only. |
 | 3.15 | 2026-12-19 | EVOLVE per direct product request (enhancement round): at ≤720px viewport width the Title Bar's "+ Add project" collapses to "+" (words visually hidden, accessible name unchanged, `title` tooltip added). Pure CSS, no new tokens; `--bp-sidebar-collapse` stays orphaned (the 720px is a literal in the media query). |
 | 3.14 | 2026-12-19 | EVOLVE per direct product request (enhancement round, follows the 3.13 result count): matching text in sidebar project names is highlighted while searching — `<mark>` with `--color-primary-bg-subtle` wash + `--weight-semibold` (not colour-only). Uses the same match rule as the filter via a shared helper; no new tokens. `Sidebar Project List Item` gains an optional `highlight` prop. |
 | 3.13 | 2026-12-19 | EVOLVE per direct product request (enhancement round): the Title Bar search field shows a result count ("3/24") while a query is typed — matches over total, using the same filter predicate as the sidebar list (new shared `src/lib/project-filter.ts`, so count and list cannot drift), announced politely to screen readers. Muted `--text-xs`, no new tokens. Also cleaned up the Tools-zone paragraph in components.md, which earlier amendments had left garbled and still describing the pre-v3.11 flipping labels. |

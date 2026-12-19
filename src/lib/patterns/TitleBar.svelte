@@ -155,7 +155,11 @@
 	  of `stopImmediatePropagation()` on the earlier mousedown — so one
 	  double-click was toggling maximize twice and visibly doing nothing.
 -->
-<header class="titlebar" data-tauri-drag-region="deep">
+<header
+	class="titlebar"
+	class:tools-left={settingsStore.sidebarPosition === "left"}
+	data-tauri-drag-region="deep"
+>
 	<!-- Settings/Add-project/search/sidebar-toggle all need the project store
 	     to have finished loading, or act on the sidebar, neither of which
 	     exists yet at the migration prompt / initial-load moment — same
@@ -413,6 +417,33 @@
 
 	.zone-right.with-tools {
 		margin-left: var(--space-3);
+	}
+
+	/* v3.16: the tools cluster follows the sidebar's side. With the sidebar on
+	   the left it sits right after Settings / + Add project (closest to the
+	   panel it controls) and the window controls take the free space instead;
+	   the hairline then separates the cluster from the left zone rather than
+	   from the window controls. With the sidebar on the right (the rules
+	   above) nothing changes. */
+	.tools-left .zone-center {
+		margin-left: var(--space-3);
+	}
+
+	.tools-left .zone-right.with-tools {
+		margin-left: auto;
+	}
+
+	.tools-left .zone-right.with-tools::before {
+		display: none;
+	}
+
+	.tools-left .zone-center::before {
+		content: "";
+		align-self: center;
+		width: var(--border-width-sm);
+		height: var(--control-height-sm);
+		margin-right: var(--space-1);
+		background: var(--color-border-strong);
 	}
 
 	/* Hairline between the tools cluster and the window controls, so the

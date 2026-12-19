@@ -387,3 +387,20 @@ describe("TitleBar — Add project at narrow widths (v3.15)", () => {
 		expect(btn.querySelector(".add-label")).toHaveTextContent("Add project");
 	});
 });
+
+describe("TitleBar — tools cluster follows the sidebar side (v3.16)", () => {
+	it("marks the bar tools-left only while the sidebar is on the left", async () => {
+		const original = settingsStore.sidebarPosition;
+		try {
+			settingsStore.sidebarPosition = "right";
+			const { container } = render(TitleBar);
+			const bar = container.querySelector("header")!;
+			expect(bar).not.toHaveClass("tools-left");
+			settingsStore.sidebarPosition = "left";
+			await tick();
+			expect(bar).toHaveClass("tools-left");
+		} finally {
+			settingsStore.sidebarPosition = original;
+		}
+	});
+});
