@@ -114,7 +114,7 @@ describe("TitleBar — sidebar toggle (relocated from Sidebar.svelte, v2.8)", ()
 describe("TitleBar — filter menu (v3.18, was the v3.5 active-only toggle)", () => {
 	const funnel = () => screen.getByRole("button", { name: "Filter projects" });
 
-	it("opens a menu of three checkable filters and reports aria-expanded", async () => {
+	it("opens a menu of two checkable filters (Active has its own button, v3.22) and reports aria-expanded", async () => {
 		render(TitleBar);
 		expect(funnel()).toHaveAttribute("aria-haspopup", "menu");
 		expect(funnel()).toHaveAttribute("aria-expanded", "false");
@@ -122,7 +122,8 @@ describe("TitleBar — filter menu (v3.18, was the v3.5 active-only toggle)", ()
 		await fireEvent.click(funnel());
 
 		expect(funnel()).toHaveAttribute("aria-expanded", "true");
-		for (const name of ["Active projects", "Invalid path", "Git changes"]) {
+		expect(screen.queryByRole("menuitemcheckbox", { name: "Active projects" })).toBeNull();
+		for (const name of ["Invalid path", "Git changes"]) {
 			expect(screen.getByRole("menuitemcheckbox", { name })).toHaveAttribute("aria-checked", "false");
 		}
 	});
@@ -131,25 +132,28 @@ describe("TitleBar — filter menu (v3.18, was the v3.5 active-only toggle)", ()
 		render(TitleBar);
 		await fireEvent.click(funnel());
 
-		await fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Active projects" }));
+		await fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Git changes" }));
 		await fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Invalid path" }));
 
-		expect(appStore.sidebarFilters).toEqual({ active: true, invalid: true, dirty: false });
-		expect(screen.getByRole("menuitemcheckbox", { name: "Active projects" })).toHaveAttribute("aria-checked", "true");
+		expect(appStore.sidebarFilters).toEqual({ active: false, invalid: true, dirty: true });
+		expect(screen.getByRole("menuitemcheckbox", { name: "Git changes" })).toHaveAttribute("aria-checked", "true");
 		expect(screen.getByRole("menu")).toBeInTheDocument();
 	});
 
-	it("offers 'Clear filters' only while something is on, and it resets all of them", async () => {
+	it("offers 'Clear filters' only while a menu filter is on, and it resets the menu's filters but not Active terminals", async () => {
 		render(TitleBar);
 		await fireEvent.click(funnel());
 		expect(screen.queryByRole("menuitem", { name: "Clear filters" })).toBeNull();
 
+		appStore.toggleFilter("active");
+		await tick();
+		expect(screen.queryByRole("menuitem", { name: "Clear filters" })).toBeNull();
 		appStore.toggleFilter("dirty");
 		appStore.toggleFilter("invalid");
 		await tick();
 		await fireEvent.click(screen.getByRole("menuitem", { name: "Clear filters" }));
 
-		expect(appStore.anyFilterActive).toBe(false);
+		expect(appStore.sidebarFilters).toEqual({ active: true, invalid: false, dirty: false });
 	});
 
 	it("opening the menu asks for a fresh git pass", async () => {
@@ -163,10 +167,38 @@ describe("TitleBar — filter menu (v3.18, was the v3.5 active-only toggle)", ()
 		render(TitleBar);
 		expect(tooltipFor(funnel())).toBe("Filter projects");
 		appStore.toggleFilter("active");
+		await tick();
+		expect(tooltipFor(funnel())).toBe("Filter projects");
 		appStore.toggleFilter("dirty");
+		appStore.toggleFilter("invalid");
 		await tick();
 		expect(tooltipFor(funnel())).toBe("Filter projects (2 on)");
 		expect(funnel().parentElement).toHaveClass("filtering");
+	});
+});
+
+describe("TitleBar — Active terminals toggle (v3.22)", () => {
+	const toggle = () => screen.getByRole("button", { name: "Active terminals only" });
+
+	it("is a separate toggle button with a constant name and aria-pressed", async () => {
+		render(TitleBar);
+		expect(toggle()).toHaveAttribute("aria-pressed", "false");
+		expect(toggle()).not.toHaveAttribute("aria-haspopup");
+		await fireEvent.click(toggle());
+		expect(appStore.sidebarFilters.active).toBe(true);
+		expect(toggle()).toHaveAttribute("aria-pressed", "true");
+		expect(toggle().parentElement).toHaveClass("pressed");
+		await fireEvent.click(toggle());
+		expect(appStore.sidebarFilters.active).toBe(false);
+		expect(toggle().parentElement).not.toHaveClass("pressed");
+	});
+
+	it("tooltip states the action; the funnel stays unmarked while only this filter is on", async () => {
+		render(TitleBar);
+		expect(tooltipFor(toggle())).toBe("Show only projects with open terminals");
+		await fireEvent.click(toggle());
+		expect(tooltipFor(toggle())).toBe("Show all projects");
+		expect(screen.getByRole("button", { name: "Filter projects" }).parentElement).not.toHaveClass("filtering");
 	});
 });
 
@@ -367,11 +399,11 @@ describe("TitleBar — shortcut tooltips and filter indicator (v3.10)", () => {
 		}
 	});
 
-	it("marks the filter button wrapper only while the active-only filter is on", async () => {
+	it("marks the filter button wrapper only while a menu filter is on", async () => {
 		render(TitleBar);
 		const wrap = () => screen.getByRole("button", { name: "Filter projects" }).parentElement!;
 		expect(wrap()).not.toHaveClass("filtering");
-		appStore.sidebarFilters.active = true;
+		appStore.sidebarFilters.dirty = true;
 		await tick();
 		expect(wrap()).toHaveClass("filtering");
 	});

@@ -114,12 +114,6 @@
 	let filterMenuOpen = $state(false);
 	const filterItems = $derived<MenuItemDef[]>([
 		{
-			label: "Active projects",
-			checked: appStore.sidebarFilters.active,
-			keepOpen: true,
-			onSelect: () => appStore.toggleFilter("active"),
-		},
-		{
 			label: "Invalid path",
 			checked: appStore.sidebarFilters.invalid,
 			keepOpen: true,
@@ -131,11 +125,11 @@
 			keepOpen: true,
 			onSelect: () => appStore.toggleFilter("dirty"),
 		},
-		...(appStore.anyFilterActive
-			? [{ label: "Clear filters", keepOpen: true, onSelect: () => appStore.clearFilters() } satisfies MenuItemDef]
+		...(appStore.menuFilterActive
+			? [{ label: "Clear filters", keepOpen: true, onSelect: () => appStore.clearMenuFilters() } satisfies MenuItemDef]
 			: []),
 	]);
-	const filterCount = $derived(Object.values(appStore.sidebarFilters).filter(Boolean).length);
+	const filterCount = $derived(Number(appStore.sidebarFilters.invalid) + Number(appStore.sidebarFilters.dirty));
 
 	function openFilterMenu() {
 		// Git status goes stale as soon as the user commits in a terminal, so
@@ -421,13 +415,38 @@
 					</svg>
 				{/if}
 			</Button>
+			<!-- v3.22: "active terminals only" is the most-used filter, so it gets its
+			     own toggle button instead of a menu item. Constant name + aria-pressed
+			     (v3.11 rule); pressed = primary wash + primary bar, see .active-toggle. -->
+			<span class="active-toggle" class:pressed={appStore.sidebarFilters.active}>
+				<Button
+					variant="ghost"
+					size="icon"
+					ariaLabel="Active terminals only"
+					ariaPressed={appStore.sidebarFilters.active}
+					tooltip={appStore.sidebarFilters.active ? "Show all projects" : "Show only projects with open terminals"}
+					onclick={() => appStore.toggleFilter("active")}
+				>
+					{#if appStore.sidebarFilters.active}
+						<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
+							<path d="M19 4a3 3 0 0 1 3 3v10a3 3 0 0 1 -3 3h-14a3 3 0 0 1 -3 -3v-10a3 3 0 0 1 3 -3zm-12.293 5.293a1 1 0 0 0 -1.414 1.414l1.293 1.293l-1.293 1.293a1 1 0 1 0 1.414 1.414l2 -2a1 1 0 0 0 0 -1.414zm5.293 4.707h-2a1 1 0 0 0 0 2h2a1 1 0 0 0 0 -2z" />
+						</svg>
+					{:else}
+						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+							<path d="M3 7a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2z" />
+							<path d="M7 10l2 2l-2 2" />
+							<path d="M12 14h3" />
+						</svg>
+					{/if}
+				</Button>
+			</span>
 			<!-- v3.18 (was the v3.5 active-only toggle): the funnel opens a menu of
 			     combinable filters. Funnel glyph = "filter" (outline while nothing is
 			     filtered, filled while any filter is on — v2.9's outline/filled state
 			     convention), plus the primary dot. The menu is anchored to this
 			     wrapper (Menu's anchored variant positions against the nearest
 			     position:relative ancestor). -->
-			<span class="filter-wrap" class:filtering={appStore.anyFilterActive}>
+			<span class="filter-wrap" class:filtering={appStore.menuFilterActive}>
 				<Button
 					variant="ghost"
 					size="icon"
@@ -437,7 +456,7 @@
 					tooltip={filterCount > 0 ? `Filter projects (${filterCount} on)` : "Filter projects"}
 					onclick={openFilterMenu}
 				>
-					{#if appStore.anyFilterActive}
+					{#if appStore.menuFilterActive}
 						<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
 							<path d="M3 4a1 1 0 0 1 1 -1h16a1 1 0 0 1 1 1v2.172a2 2 0 0 1 -.586 1.414l-5.414 5.414v6a1 1 0 0 1 -.553 .894l-4 2a1 1 0 0 1 -1.447 -.894v-8l-5.414 -5.414a2 2 0 0 1 -.586 -1.414z" />
 						</svg>
@@ -547,6 +566,32 @@
 	   on — visible even when the sidebar is hidden, where the filled funnel is
 	   the only other cue. Decorative; the state is already in the button's
 	   accessible state (aria-pressed). */
+	/* v3.22: pressed state of the Active-terminals toggle — the same primary
+	   wash the sidebar uses for running projects, a primary bar along the
+	   bottom edge, and the icon in --color-text (green-600 on the dark surface
+	   is only ~3:1, too marginal for a state cue). Pressed also survives hover. */
+	.active-toggle {
+		position: relative;
+		display: inline-flex;
+	}
+
+	.active-toggle.pressed :global(.btn) {
+		background: var(--color-primary-bg-subtle);
+		color: var(--color-text);
+	}
+
+	.active-toggle.pressed::after {
+		content: "";
+		position: absolute;
+		left: var(--space-2);
+		right: var(--space-2);
+		bottom: 0;
+		height: var(--border-width-md);
+		border-radius: var(--radius-full);
+		background: var(--color-primary);
+		pointer-events: none;
+	}
+
 	.filter-wrap {
 		position: relative;
 		display: inline-flex;

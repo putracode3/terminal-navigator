@@ -204,6 +204,16 @@ describe("appStore", () => {
 		expect(appStore.anyFilterActive).toBe(false);
 	});
 
+	it("menuFilterActive ignores the Active toggle; clearMenuFilters() leaves it on (v3.22)", () => {
+		appStore.toggleFilter("active");
+		expect(appStore.menuFilterActive).toBe(false);
+		appStore.toggleFilter("invalid");
+		expect(appStore.menuFilterActive).toBe(true);
+		appStore.clearMenuFilters();
+		expect(appStore.sidebarFilters).toEqual({ active: true, invalid: false, dirty: false });
+		appStore.clearFilters();
+	});
+
 	it("refreshDirty() bumps the refresh request counter (v3.18)", () => {
 		const before = appStore.dirtyRefreshRequest;
 		appStore.refreshDirty();

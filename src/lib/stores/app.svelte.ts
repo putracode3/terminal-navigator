@@ -134,12 +134,25 @@ class AppStore {
 		return f.active || f.invalid || f.dirty;
 	}
 
+	/** v3.22: the filters that live in the funnel menu (everything except the
+	 *  dedicated Active-terminals button). Drives the funnel's filled/dot state. */
+	get menuFilterActive(): boolean {
+		return this.sidebarFilters.invalid || this.sidebarFilters.dirty;
+	}
+
 	toggleFilter(key: SidebarFilterKey) {
 		this.sidebarFilters[key] = !this.sidebarFilters[key];
 	}
 
 	clearFilters() {
 		this.sidebarFilters.active = false;
+		this.sidebarFilters.invalid = false;
+		this.sidebarFilters.dirty = false;
+	}
+
+	/** v3.22: the funnel menu's "Clear filters" — resets only the filters the
+	 *  menu owns, leaving the dedicated Active-terminals toggle as it is. */
+	clearMenuFilters() {
 		this.sidebarFilters.invalid = false;
 		this.sidebarFilters.dirty = false;
 	}
