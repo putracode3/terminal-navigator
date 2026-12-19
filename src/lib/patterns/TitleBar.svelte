@@ -323,14 +323,31 @@
 	   .zone-right keeps its own auto margin to stay right-anchored. */
 	.zone-center {
 		margin-left: auto;
+		/* Lets the search field give up width on a narrow window instead of
+		   pushing into the left zone (window minWidth is 640px). */
+		min-width: 0;
 	}
 
 	.zone-right.with-tools {
-		margin-left: var(--space-4);
+		margin-left: var(--space-3);
+	}
+
+	/* Hairline between the tools cluster and the window controls, so the
+	   destructive Close/Minimize group reads as separate from the sidebar
+	   controls. Decorative only (aria-hidden by nature: a pseudo-element). */
+	.zone-right.with-tools::before {
+		content: "";
+		align-self: center;
+		width: var(--border-width-sm);
+		height: var(--control-height-sm);
+		margin-right: var(--space-1);
+		background: var(--color-border-strong);
 	}
 
 	.search-field {
-		width: 14rem; /* token-exempt: fixed field width for the compact title-bar search box, same category as SettingsModal's .slider-value min-width — no spacing-scale value fits a field-width purpose */
+		/* token-exempt: preferred width (14rem) and floor (6rem) for the compact title-bar search box — it shrinks toward the floor on a narrow window; same category as SettingsModal's .slider-value min-width, no spacing-scale value fits a field-width purpose */
+		flex: 0 1 14rem;
+		min-width: 6rem;
 		height: var(--control-height-sm);
 		display: flex;
 		align-items: center;
