@@ -229,7 +229,7 @@ This component's interactivity depends entirely on how many tabs are currently o
 **Use instead:** For a project with 0 or 1 sessions, there is no sub-item list at all — the parent row alone handles everything (see its Behavior section). Never render a single sub-item on its own.
 
 ### Anatomy
-1. Container — indented row, nested directly under its parent `Sidebar Project List Item` in the same list (no wrapping box)
+1. Container — indented row, nested directly under its parent `Sidebar Project List Item` in the same list (no wrapping box). **v3.23 tree guide line:** the list of sub-items carries one `--border-width-sm` `--color-border-strong` line down its left edge (`margin-left: --space-4`), marking the sessions as one group. Each sub-item (and each folder member row) also draws a **branch**: a `--space-2` × `--border-width-sm` `--color-border-strong` horizontal tick from that line to the row at its vertical centre, starting `--border-width-md` in so it never covers the `active` bar. The sub-item itself has no margin of its own; its `active` bar sits on that line. A `Sidebar Folder`'s member list carries the identical line.
 2. Status dot (leading, small) — reuses the same running/ready/error semantics the removed Tab component used to show (aggregate status of that tab's pane tree)
 3. Label — `"Session {n}"`, `n` numbered by creation order (1-indexed, stable per tab — closing "Session 1" does not renumber "Session 2")
 4. Close button (trailing, appears on hover/focus) — small `✕`

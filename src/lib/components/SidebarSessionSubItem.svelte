@@ -54,6 +54,7 @@
 	ondragstart={handleDragStart}
 	ondragend={handleDragEnd}
 >
+	<span class="branch" aria-hidden="true"></span>
 	<span class="status-dot status-{status}" aria-hidden="true"></span>
 	<span class="label">{label}</span>
 	<button
@@ -70,6 +71,7 @@
 
 <style>
 	.sub-item {
+		position: relative;
 		display: flex;
 		align-items: center;
 		gap: var(--space-2);
@@ -79,6 +81,19 @@
 		color: var(--color-text-muted);
 		font-size: var(--text-xs);
 		cursor: pointer;
+	}
+
+	/* Tree branch: a short horizontal tick from the group's guide line to the
+	   row, so each member reads as an entry of the list. Decorative. Starts
+	   past the active bar so it never covers it. */
+	.branch {
+		position: absolute;
+		left: var(--border-width-md);
+		top: 50%;
+		width: var(--space-2);
+		height: var(--border-width-sm);
+		background: var(--color-border-strong);
+		pointer-events: none;
 	}
 
 	.sub-item:hover {

@@ -422,6 +422,7 @@
 			terminalStore.stopDragging();
 			appStore.stopDraggingSidebarEntry();
 		}}
+		nested={destination.type === "folder"}
 		sidebarDragId={filteredView ? null : (appStore.sidebarDrag?.id ?? null)}
 		sidebarDragKind={filteredView ? null : (appStore.sidebarDrag?.kind ?? null)}
 		onSidebarDrop={filteredView

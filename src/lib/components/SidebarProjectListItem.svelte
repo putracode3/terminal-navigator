@@ -30,6 +30,7 @@
 		sidebarDragId = null,
 		sidebarDragKind = null,
 		onSidebarDrop,
+		nested = false,
 	}: {
 		project: ProjectDto;
 		/** This project's open sessions, in creation order. */
@@ -67,6 +68,8 @@
 		 *  folder with this row. Absent entirely (this component reused
 		 *  standalone/in tests) means this row simply isn't a drop target. */
 		onSidebarDrop?: (band: SidebarDropBand) => void;
+		/** v3.24: this row is a folder member — draws the tree branch tick. */
+		nested?: boolean;
 	} = $props();
 
 	let menuOpen = $state(false);
@@ -231,6 +234,7 @@
 	ondragleave={handleRowDragLeave}
 	ondrop={handleRowDrop}
 >
+	{#if nested}<span class="branch" aria-hidden="true"></span>{/if}
 	<div class="text">
 		<div class="name">
 			{#each splitMatches(project.name, highlight) as seg, i (i)}{#if seg.match}<mark>{seg.text}</mark>{:else}{seg.text}{/if}{/each}
@@ -515,6 +519,19 @@
 	/* Tree guide line: one hairline down the left edge marks these sessions
 	   as one group under the project row above. Decorative (the row's own
 	   a11y structure is unchanged), so aria-hidden isn't needed. */
+	/* Tree branch: a short horizontal tick from the group's guide line to the
+	   row, so each member reads as an entry of the list. Decorative. Starts
+	   past the active bar so it never covers it. */
+	.branch {
+		position: absolute;
+		left: var(--border-width-md);
+		top: 50%;
+		width: var(--space-2);
+		height: var(--border-width-sm);
+		background: var(--color-border-strong);
+		pointer-events: none;
+	}
+
 	.sub-items {
 		display: flex;
 		flex-direction: column;
