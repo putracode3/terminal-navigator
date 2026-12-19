@@ -20,7 +20,6 @@
 	import { joinWrappedParagraphs } from "$lib/copy-paragraph";
 	import Menu, { type MenuItemDef } from "./Menu.svelte";
 	import { settingsStore } from "$lib/stores/settings.svelte";
-	import { terminalStore } from "$lib/stores/terminal.svelte";
 	import { getTerminalHandle, registerTerminalHandle, type TerminalHandle } from "$lib/terminal-registry";
 
 	let {
@@ -212,13 +211,6 @@
 			newTerm.buffer.onBufferChange(() => newHandle.onScreenChange());
 
 			newTerm.onData((data) => queueWrite(data));
-
-			// FR-19: the first *user* key press in a restored pane retires its
-			// "Restored" chip. `onKey` — not `onData` — on purpose: `onData` also
-			// carries the terminal's own automatic replies (e.g. answers to a
-			// shell's startup queries), which would clear the chip before the
-			// user ever touched the pane.
-			newTerm.onKey(() => terminalStore.markPaneUsed(sessionId));
 
 			// Both listeners must exist before the backend is told to release the
 			// output it has been holding for this session (`attachTerminal`):
@@ -461,10 +453,7 @@
 	function pasteClipboard() {
 		readText()
 			.then((text) => {
-				if (text) {
-							term?.paste(text);
-							terminalStore.markPaneUsed(sessionId);
-						}
+				if (text) term?.paste(text);
 			})
 			.catch((err) => console.error("clipboard read failed:", err));
 	}

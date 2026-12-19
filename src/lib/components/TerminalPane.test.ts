@@ -217,23 +217,6 @@ describe("TerminalPane — initial fit timing (see the code comment above the fi
 	});
 });
 
-describe("TerminalPane — FR-19 'Restored' chip retirement", () => {
-	// The chip must go away on the first *user* key press — and only then.
-	// `onData` also carries the terminal's own automatic replies, so wiring the
-	// chip to it would clear it before the user touched anything.
-	it("marks the pane used on a user key press (onKey), not on terminal-generated data (onData)", async () => {
-		const { terminalStore } = await import("$lib/stores/terminal.svelte");
-		const spy = vi.spyOn(terminalStore, "markPaneUsed");
-		render(TerminalPane, { sessionId: "restored-1", onFocus: vi.fn(), onExit: vi.fn() });
-
-		onDataCallback!("\u001b[?1;2c"); // e.g. a device-attributes reply the terminal sends by itself
-		expect(spy).not.toHaveBeenCalled();
-
-		onKeyCallback!();
-		expect(spy).toHaveBeenCalledWith("restored-1");
-	});
-});
-
 describe("TerminalPane — keystroke write ordering (regression: typed characters arrived at the PTY out of order, showing up as scrambled/garbled input)", () => {
 	// Each keystroke's writeTerminal() call is an independent Tauri IPC
 	// round-trip with no ordering guarantee relative to other in-flight

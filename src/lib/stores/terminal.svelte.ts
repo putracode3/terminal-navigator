@@ -12,10 +12,6 @@ export interface LeafPane {
 	cwd: string;
 	status: PaneStatus;
 	errorMessage?: string;
-	/** FR-19: this pane was rebuilt by session restore and has not been used
-	 *  yet — drives the header's "Restored" chip (components.md v3.8). Runtime
-	 *  only: never saved, cleared on the first user input. */
-	restored?: boolean;
 }
 
 export interface SplitPane {
@@ -537,7 +533,7 @@ class TerminalStore {
 			if (node.type === "leaf") {
 				const sessionId = crypto.randomUUID();
 				spawns.push({ sessionId, cwd: node.cwd });
-				return { type: "leaf", sessionId, cwd: node.cwd, status: "running", restored: true };
+				return { type: "leaf", sessionId, cwd: node.cwd, status: "running" };
 			}
 			return {
 				type: "split",
@@ -570,18 +566,6 @@ class TerminalStore {
 		this.tabs = tabs;
 		this.activeTabId = (layout.activeTabId && idMap.get(layout.activeTabId)) || tabs[0].id;
 		return spawns;
-	}
-
-	/** FR-19: the user has typed into / pasted into this pane, so the
-	 *  "Restored" chip has done its job. A no-op for any pane that isn't
-	 *  restored — called on every keystroke, so it must not churn state. */
-	markPaneUsed(sessionId: string) {
-		const isRestored = this.tabs.some((tab) => findLeaf(tab.root, sessionId)?.restored);
-		if (!isRestored) return;
-		this.tabs = this.tabs.map((tab) => ({
-			...tab,
-			root: mapLeaf(tab.root, sessionId, (leaf) => ({ ...leaf, restored: false })),
-		}));
 	}
 
 	startDraggingTab(tabId: string) {

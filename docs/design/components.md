@@ -414,7 +414,7 @@ Both variants render **identical content** for the same target and share every s
 2. Pane(s) — each wraps exactly one terminal instance (rendered by the `xterm.js` component, out of design-system scope beyond its container)
 3. Divider(s) — draggable resize handles between sibling panes
 4. Pane header — **always present** (changed in v1.4; used to appear only when 2+ panes existed). Shows the pane's working directory (mono, truncated) and a small close-pane button. This is now the *only* remaining "which project/session am I looking at" indicator anywhere in the app, since there is no tab bar to show a label — see Do/Don't. **v3.1:** also the drag handle for relocating the pane itself within its tab (see Behavior — Drag to move), whenever the tab has 2+ panes — carved out from the close-pane button, which keeps its own click behavior.
-4a. **Restored chip (v3.8, FR-19)** — a small text chip in the pane header, shown only on a pane that was rebuilt by session restore and has not been used yet (see Behavior — Restored chip). Not a standalone component: it exists only inside this header.
+4a. ~~Restored chip (v3.8, FR-19)~~ — **removed in v3.23**: a restored pane's header is identical to any other pane's. (Number kept so the rest of this list does not shift.)
 5. Drop-zone overlay (transient — only exists while a sidebar row/session sub-item, or another pane's own header, is being dragged over a pane — see Behavior — Drag to split / Drag to move)
 
 ### Variants
@@ -436,24 +436,7 @@ N/A — panes fill available space; minimum pane size is `--pane-min-width` × `
 | divider dragging | divider color `--color-primary` while actively dragged |
 | drop-zone active (a sidebar row/sub-item, or another pane, is being dragged over this pane) | see the dedicated drop-zone table below |
 | pane header, draggable (v3.1 — its tab has 2+ panes) | cursor `grab` on hover over the header, outside the close-pane button |
-| restored, not yet used (v3.8) | pane header shows the Restored chip (below); nothing else about the pane changes — border, focus ring, divider and body are untouched |
 | pane being dragged via its own header (v3.1) | opacity 0.4 on the whole pane while the drag is in progress — same treatment `Sidebar Session Sub-item`'s `dragging` state already uses, reused rather than invented fresh |
-
-### Restored chip (v3.8, FR-19)
-
-**Why it exists:** session restore (FR-19) rebuilds tabs, splits and directories but starts **fresh shells** — a `npm run dev` that was running at close is gone. A restored pane looks identical to a live one, so without a cue the user would assume the process is still running. The chip is that cue, and nothing more.
-
-| Aspect | Rule |
-|---|---|
-| Content | The word **"Restored"** (text, not an icon — the header already uses `↻` for "Refresh git branch", and a second circular arrow would read as a refresh control) |
-| Placement | In the pane header, after the path/branch group and before the pane's other header controls. `flex-shrink: 0`; the path group gives way first (it already truncates), so the chip never wraps or clips even at `--pane-min-width` |
-| Style | `--text-xs` / `--weight-medium`, text `--color-text`, border `--border-width-sm` `--color-border-strong`, `--radius-sm`, padding `--space-1` × `--space-2`, transparent background. **`--color-text`, not `--color-text-muted`:** muted text fails contrast over a see-through window (tokens.css, design.md §4.7); `--color-text` holds 4.70:1 at the scrim floor |
-| Tooltip / `title` | "Restored layout — this is a new shell. Programs that were running did not continue." |
-| Dismissal | Disappears the first time the user sends input to that pane (a keystroke or a paste into the terminal). Merely focusing or clicking the pane does **not** dismiss it — reading the pane is not the same as having noticed it is fresh. The flag is per-pane, in-memory only; it is never saved, so the next restore marks panes again |
-| Motion | Fades out over `--duration-fast`; under `prefers-reduced-motion` it is removed instantly |
-| Not shown when | The pane was opened normally this launch (including the FR-01 Home auto-open), or restore is turned off |
-
-**Accessibility:** a plain `<span>` containing the visible text "Restored" followed by visually-hidden text ": new shell, previous programs are not running". It is not focusable and not interactive, so it adds no tab stop. It does not use `aria-live` — announcing it on every restored pane at launch would be noise.
 
 ### Pane body (terminal area) — v3.3, amended v3.4
 
@@ -504,7 +487,7 @@ The overlay's highlighted half previews the *resulting* pane's approximate bound
 
 ### Do / Don't
 - ✅ Do: always show which pane is focused, even with only one pane in the tab (subtle is fine, but never absent) — consistency prevents the user from having to "hunt" for focus when they do split later.
-- ✅ Do (v3.8): keep the Restored chip text-only and dismiss it on first input, not on focus. ❌ Don't: persist the restored flag, add a banner/toast/modal for restore, or tint the pane's border or body to mark it — the chip is the whole treatment.
+- ❌ Don't (v3.23): mark a restored pane in any way — no header chip, banner, toast or tint. The user asked for it to be removed; a restored pane looks like every other pane.
 - ✅ Do: always render the pane header (v1.4) — it is load-bearing now, not decorative; without a tab bar, it's the only place a project/path is visible once you're looking at the terminal area.
 - ✅ Do (v3.1): reuse the exact same 4-zone drop overlay and "not-allowed" invalid-target treatment for pane-sourced drags as sidebar-sourced ones — one drop-zone vocabulary for the whole component, not a second invented for the new source type.
 - ❌ Don't (v3.3/v3.4): add padding to the pane body while a TUI is on the alternate screen, give the pane a border-radius, or reserve a strip for the pane header controls. Each brings back the frame around full-screen TUIs. The normal-screen `--space-1` inset is the only padding. See Pane body.
@@ -739,7 +722,7 @@ No tab bar (removed v1.4). The active tab's `Split Pane Container` fills the *en
 - ✅ Do give icon-only controls a tooltip (Title Bar: Settings, Add project, sidebar toggle, filter, clear, Minimize, Maximize/Restore, Close).
 - ❌ Don't put anything interactive or essential in a tooltip — it is invisible to touch and to anyone who never hovers/focuses; essential information belongs in visible text.
 - ❌ Don't add a second native `title` to the same element (double bubble).
-- **Scope:** as of v3.17 only the Title Bar uses it. Other native `title` attributes (pane path/branch, restored-layout badge, folder name, modal titles are *not* tooltips) are unchanged and may migrate to this component later.
+- **Scope:** as of v3.17 only the Title Bar uses it. Other native `title` attributes (pane path/branch, folder name, modal titles are *not* tooltips) are unchanged and may migrate to this component later.
 
 ### Title Bar (v2.8, ADR-0013)
 

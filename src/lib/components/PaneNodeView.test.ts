@@ -305,24 +305,3 @@ describe("PaneNodeView — drag to move (components.md v3.1, PRD FR-08 v1.16)", 
 		expect(container.querySelector(".leaf")).not.toHaveClass("dragging");
 	});
 });
-
-describe("PaneNodeView — FR-19 Restored chip (components.md v3.8)", () => {
-	it("shows a text 'Restored' chip, with a screen-reader explanation, on a restored pane only", () => {
-		const restored: PaneNode = { type: "leaf", sessionId: "r1", cwd: "/proj", status: "ready", restored: true };
-		render(PaneNodeView, baseProps({ node: restored, focusedPaneId: "r1" }));
-
-		const chip = screen.getByText("Restored", { exact: false });
-		expect(chip).toHaveClass("restored-chip");
-		expect(chip).toHaveAttribute("title", expect.stringContaining("new shell"));
-		expect(chip).toHaveTextContent("new shell, previous programs are not running");
-		// not an interactive control, and not a live region (no per-pane announcement at launch)
-		expect(chip.tagName).toBe("SPAN");
-		expect(chip).not.toHaveAttribute("aria-live");
-		expect(chip).not.toHaveAttribute("tabindex");
-	});
-
-	it("does not show the chip on a normally-opened pane", () => {
-		render(PaneNodeView, baseProps({ node: leaf("n1"), focusedPaneId: "n1" }));
-		expect(document.querySelector(".restored-chip")).toBeNull();
-	});
-});

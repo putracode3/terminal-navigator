@@ -21,7 +21,7 @@ export const REFRESH_INTERVAL_MS = 30_000;
 let enabled = $state(false);
 let stopEffects: (() => void) | undefined;
 /** The last layout sent. `terminalStore.tabs` is replaced wholesale by
- *  unrelated updates (a pane finishing its spawn, a restored chip clearing),
+ *  unrelated updates (a pane finishing its spawn),
  *  which re-runs the effect below without the layout having changed; comparing
  *  against this keeps those from costing a file write each. */
 let lastSent: string | null = null;

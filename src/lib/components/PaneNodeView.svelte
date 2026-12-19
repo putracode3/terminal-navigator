@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { fade } from "svelte/transition";
 	import TerminalPane from "./TerminalPane.svelte";
 	import PaneTitle from "./PaneTitle.svelte";
 	// Self-import for recursion (the modern replacement for the deprecated
@@ -57,13 +56,6 @@
 		onDragStartPane: (sessionId: string) => void;
 		onDragEndPane: () => void;
 	} = $props();
-
-	/** components.md v3.8: under reduced motion the Restored chip is removed
-	 *  instantly instead of fading. */
-	const reducedMotion =
-		typeof window !== "undefined" && typeof window.matchMedia === "function"
-			? window.matchMedia("(prefers-reduced-motion: reduce)").matches
-			: false;
 
 	let containerEl: HTMLDivElement | undefined = $state();
 	// Keyed by the hovered leaf's own sessionId (not just a bare DropZone) —
@@ -235,18 +227,6 @@
 						ondragend={handlePaneDragEnd}
 					>
 						<PaneTitle cwd={child.cwd} focused={child.sessionId === focusedPaneId} />
-						{#if child.restored}
-							<!-- FR-19 / components.md v3.8 "Restored chip": text-only (the
-							     header already uses ↻ for "Refresh git branch"); cleared on the
-							     first input to this pane (terminalStore.markPaneUsed). Not
-							     focusable, no aria-live — announcing it per pane at launch
-							     would be noise. -->
-							<span
-								class="restored-chip"
-								title="Restored layout — this is a new shell. Programs that were running did not continue."
-								transition:fade={{ duration: reducedMotion ? 0 : 120 }}
-							>Restored<span class="sr-only">: new shell, previous programs are not running</span></span>
-						{/if}
 						<button
 							class="pane-close"
 							draggable="false"
@@ -355,34 +335,6 @@
 
 	.leaf.dragging .pane-header[draggable="true"] {
 		cursor: grabbing;
-	}
-
-	/* components.md v3.8 — Restored chip. --color-text, not --color-text-muted:
-	   muted text fails contrast over a see-through window (design.md §4.7).
-	   flex-shrink: 0 so the path group truncates first. */
-	.restored-chip {
-		flex-shrink: 0;
-		margin-right: var(--space-1);
-		padding: var(--space-1) var(--space-2);
-		font-size: var(--text-xs);
-		font-weight: var(--weight-medium);
-		color: var(--color-text);
-		background: transparent;
-		border: var(--border-width-sm) solid var(--color-border-strong);
-		border-radius: var(--radius-sm);
-		white-space: nowrap;
-	}
-
-	.sr-only {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		margin: -1px;
-		padding: 0;
-		overflow: hidden;
-		clip: rect(0, 0, 0, 0);
-		white-space: nowrap;
-		border: 0;
 	}
 
 	.pane-close {

@@ -958,11 +958,11 @@ describe("terminalStore — FR-19 session snapshot/restore", () => {
 		const root = tab.root as Extract<typeof tab.root, { type: "split" }>;
 		expect(root.children.map((c) => (c as { cwd: string }).cwd)).toEqual(["/a", "/b"]);
 		expect(root.children.every((c) => typeof (c as { sessionId?: string }).sessionId === "string")).toBe(true);
-		// status / restored are runtime-only and must not leak into the snapshot
-		expect(JSON.stringify(snap)).not.toMatch(/status|restored|errorMessage/);
+		// status is runtime-only and must not leak into the snapshot
+		expect(JSON.stringify(snap)).not.toMatch(/status|errorMessage/);
 	});
 
-	it("restore() rebuilds the same tree with fresh ids, marks every leaf restored, and returns each leaf to spawn", () => {
+	it("restore() rebuilds the same tree with fresh ids, and returns each leaf to spawn", () => {
 		twoPaneTab();
 		const saved = JSON.parse(JSON.stringify(terminalStore.snapshot()));
 		const oldIds = terminalStore.tabs.flatMap((t) => leafIds(t.root));
@@ -979,7 +979,7 @@ describe("terminalStore — FR-19 session snapshot/restore", () => {
 		expect(newIds.some((id) => oldIds.includes(id))).toBe(false); // session ids are runtime-only
 		expect(spawns.map((s) => s.sessionId)).toEqual(newIds);
 		const leaves = restoredTab.root.type === "split" ? restoredTab.root.children : [];
-		expect(leaves.every((l) => l.type === "leaf" && l.restored === true && l.status === "running")).toBe(true);
+		expect(leaves.every((l) => l.type === "leaf" && l.status === "running")).toBe(true);
 		expect(restoredTab.focusedPaneId).toBe(newIds[1]); // focusedLeaf: 1 survived the round-trip
 		expect(terminalStore.activeTabId).toBe(restoredTab.id);
 	});
@@ -1026,46 +1026,5 @@ describe("terminalStore — FR-19 session snapshot/restore", () => {
 		};
 		expect(terminalStore.restore(layout)).toEqual([]);
 		expect(terminalStore.tabs).toHaveLength(1);
-	});
-
-	it("markPaneUsed() clears only that pane's restored flag, and leaves state untouched for a pane that isn't restored", () => {
-		const layout = {
-			version: 1,
-			activeTabId: "t",
-			tabs: [
-				{
-					id: "t",
-					projectId: null,
-					projectName: "x",
-					focusedLeaf: 0,
-					root: {
-						type: "split" as const,
-						direction: "row" as const,
-						sizes: [0.5, 0.5],
-						children: [
-							{ type: "leaf" as const, cwd: "/a" },
-							{ type: "leaf" as const, cwd: "/b" },
-						],
-					},
-				},
-			],
-		};
-		const [first, second] = terminalStore.restore(layout);
-
-		terminalStore.markPaneUsed(first.sessionId);
-		const root = terminalStore.tabs[0].root;
-		const flags = root.type === "split" ? root.children.map((c) => c.type === "leaf" && c.restored) : [];
-		expect(flags).toEqual([false, true]);
-
-		const before = terminalStore.tabs;
-		terminalStore.markPaneUsed(first.sessionId); // already used
-		terminalStore.markPaneUsed("unknown-session");
-		expect(terminalStore.tabs).toBe(before); // no churn on every keystroke
-		expect(second.sessionId).toBeTruthy();
-	});
-
-	it("a normally-opened pane is never marked restored", () => {
-		const tab = terminalStore.openTab(null, "Home", "/home");
-		expect(tab.root.type === "leaf" && tab.root.restored).toBeFalsy();
 	});
 });
