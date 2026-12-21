@@ -8,6 +8,7 @@ mod project_store;
 mod pty_manager;
 mod session_store;
 mod settings_store;
+mod webkit_env;
 
 use std::sync::Mutex;
 
@@ -18,6 +19,9 @@ use pty_manager::PtyManager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Before anything starts a thread or WebKit initializes — see the module.
+    webkit_env::apply();
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())

@@ -323,6 +323,9 @@ impl PtyManager {
         // shell's terminal capability detection is correct regardless of
         // how this app itself was launched.
         cmd.env("TERM", "xterm-256color");
+        // ADR-0017: the app's own WebKit workaround must not leak into the
+        // user's shells (and from there into WebKit apps they start).
+        crate::webkit_env::strip_from(&mut cmd);
 
         let child = pair.slave.spawn_command(cmd).map_err(|_| PtyError::SpawnFailed)?;
         drop(pair.slave);
@@ -574,6 +577,45 @@ mod tests {
         assert!(
             wait_for_output(&rx, "TERM-IS-[xterm-256color]", Duration::from_secs(5)),
             "expected the spawned shell to see TERM=xterm-256color regardless of this process's own TERM"
+        );
+
+        manager.close(session_id).unwrap();
+    }
+
+    #[test]
+    fn spawned_shell_does_not_inherit_the_apps_own_webkit_workaround() {
+        // ADR-0017 (debugger session 2026-12-21): the app sets
+        // WEBKIT_SKIA_ENABLE_CPU_RENDERING for its own webview; a shell in a
+        // pane must not inherit it. SAFETY: no other test reads this variable.
+        unsafe {
+            std::env::set_var(crate::webkit_env::CPU_RENDERING_VAR, "1");
+        }
+        crate::webkit_env::mark_applied_for_test();
+
+        let manager = PtyManager::new();
+        let dir = tempdir().unwrap();
+        let session_id = Uuid::new_v4();
+        let (tx, rx) = mpsc::channel::<String>();
+
+        manager
+            .spawn(
+                session_id,
+                dir.path(),
+                move |chunk| {
+                    let _ = tx.send(chunk.to_string());
+                },
+                || {},
+            )
+            .unwrap();
+
+        manager.attach(session_id);
+        manager
+            .write(session_id, "echo SKIA-IS-[${WEBKIT_SKIA_ENABLE_CPU_RENDERING-unset}]\n")
+            .unwrap();
+
+        assert!(
+            wait_for_output(&rx, "SKIA-IS-[unset]", Duration::from_secs(5)),
+            "expected the spawned shell not to see the app's WebKit workaround variable"
         );
 
         manager.close(session_id).unwrap();
