@@ -35,8 +35,18 @@ Regression tests (all mutation-checked — each fails when its protection is rem
 
 ## Consequences
 
-- The audit's statement "the app never spawns `git`" is no longer true. `docs/security/audit-2026-07-20.md` v1.12 records the new surface; it is **mitigated and regression-tested by the author, still not reviewed by the auditor**.
+- The audit's statement "the app never spawns `git`" is no longer true. `docs/security/audit-2026-07-20.md` v1.12 records the new surface; it was reviewed in v1.13 (see the amendment below).
 - `git` must be on `PATH` for the filter to work; without it every project is "unknown" and the filter shows nothing (not an error).
 - A repository whose local config legitimately defines a filter or include (Git LFS defines `[filter "lfs"]`) shows as "unknown" and never matches "Git changes". That is a deliberate false negative: the alternative is running an arbitrary configured program from a folder the user never opened.
 - **Residual risk:** system and global git config are trusted and not inspected (they are the user's own). Any *other* repo-config key that could make plain `git status` execute something, not known today, would not be caught by the pre-flight; the one reproduced vector (clean filters) and the two named ones (fsmonitor, includes) are closed. The original draft of this ADR said the residual exposure matched "running `git status` yourself" and that `core.fsmonitor` was "the one that executes on any repo" — both were wrong (review B1, 2026-12-19) and are corrected above.
 - If this proves too slow or too risky, the filter can be removed without touching anything else: the surface is one module function, one command, one frontend module.
+
+## Amendment — 2026-12-22 (security audit M4)
+
+The audit reproduced five ways to have a program run despite layer 1, all because the pre-flight and git could disagree about what the config says or which repository is used. Changes:
+
+- **git is pinned to the checked repository:** the path is resolved, git starts at the top level the pre-flight found, `GIT_CEILING_DIRECTORIES` stops it from looking further up, and a top level that is itself laid out like a bare repository is refused. `--git-dir` was rejected because it disables git's `safe.directory` ownership check.
+- **Pointer files** (`.git`, `commondir`) are read exactly as git reads them; one that can't be read means "unknown".
+- **The config check** inspects every `[` outside comment lines, and also refuses `[lfs]`, `partialClone` and `promisor` settings.
+
+**Consequences:** partial clones, paths whose parent folder contains a `:`, and repositories with a local `[lfs]` section are now "unknown" too. The list of refused settings is still a deny-list; the residual risk above stands.

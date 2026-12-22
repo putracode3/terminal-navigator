@@ -56,17 +56,29 @@ fn sanitize_branch(name: &str) -> Option<String> {
 /// directory, pointing at the real git dir elsewhere — both forms resolve to
 /// the directory that actually contains `HEAD`.
 fn find_git_dir(start: &Path) -> Option<PathBuf> {
+    find_repository(start).map(|(_, git_dir)| git_dir)
+}
+
+/// What follows `prefix` in a one-line pointer file, read exactly as git does:
+/// only trailing line breaks are dropped. Trimming anything else (a trailing
+/// space, say) would name a different directory than the one git uses.
+fn pointer_target<'a>(contents: &'a str, prefix: &str) -> Option<&'a str> {
+    contents.trim_end_matches(['\n', '\r']).strip_prefix(prefix)
+}
+
+/// Like `find_git_dir`, but also returns the directory holding the `.git`
+/// entry: `(top level, git dir)`.
+fn find_repository(start: &Path) -> Option<(PathBuf, PathBuf)> {
     let mut dir = start;
     loop {
         let candidate = dir.join(".git");
         if candidate.is_dir() {
-            return Some(candidate);
+            return Some((dir.to_path_buf(), candidate));
         }
         if candidate.is_file() {
             let contents = read_small_regular_file(&candidate)?;
-            let gitdir = contents.trim().strip_prefix("gitdir:")?.trim();
-            let resolved = PathBuf::from(gitdir);
-            return Some(if resolved.is_absolute() { resolved } else { dir.join(resolved) });
+            // `join` with an absolute path yields that path.
+            return Some((dir.to_path_buf(), dir.join(pointer_target(&contents, "gitdir: ")?)));
         }
         dir = dir.parent()?;
     }
@@ -110,37 +122,52 @@ const GIT_EXIT_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
 /// rather than read in full.
 const MAX_CONFIG_BYTES: u64 = 256 * 1024;
 
-/// Whether config `text` contains a section whose settings can make git run
-/// an external program from a plain `git status`: `[filter …]` (clean/smudge/
-/// process commands, run whenever a tracked file's stat data differs from the
-/// index — after a checkout, unzip, copy or edit), and `[include]` /
-/// `[includeIf …]` (which can pull in a file that defines one). Section names
-/// are case-insensitive and may be written `[filter "x"]`, `[ filter "x" ]`
-/// or the legacy `[filter.x]`. Deliberately conservative: a false positive
-/// only turns a project's status into "unknown".
-fn config_has_executable_sections(text: &str) -> bool {
-    text.lines().any(|line| {
-        let Some(rest) = line.trim_start().strip_prefix('[') else { return false };
-        let name: String = rest
-            .trim_start()
-            .chars()
-            .take_while(|c| !c.is_whitespace() && !matches!(c, ']' | '"' | '.'))
-            .collect::<String>()
-            .to_ascii_lowercase();
-        matches!(name.as_str(), "filter" | "include" | "includeif")
+/// Whether config `text` holds settings that can make a plain `git status` run
+/// an external program:
+/// - `[filter …]`: clean/process commands, run whenever a tracked file's stat
+///   data differs from the index (after a checkout, unzip, copy or edit);
+/// - `[include]` / `[includeIf …]`: can pull in a file that defines one;
+/// - `[lfs …]`: `lfs.extension.*` names commands that a globally installed Git
+///   LFS filter runs;
+/// - `partialClone…` / `promisor`: a missing object is then fetched on demand,
+///   using a transport command (`uploadpack`, `core.sshCommand`, …) from the
+///   same config.
+///
+/// Section names are case-insensitive, may follow another header on the same
+/// line, and may be written `[filter "x"]` or `[filter.x]`, so *every* `[`
+/// outside a comment line is looked at rather than imitating git's parser.
+/// Deliberately conservative: a false positive only turns a project's status
+/// into "unknown".
+fn config_can_execute(text: &str) -> bool {
+    text.lines().filter(|line| !line.trim_start().starts_with(['#', ';'])).any(|line| {
+        let line = line.to_ascii_lowercase();
+        line.contains("partialclone")
+            || line.contains("promisor")
+            || line.split('[').skip(1).any(|rest| {
+                let name = rest.trim_start().split(|c: char| c.is_whitespace() || matches!(c, ']' | '"' | '.')).next();
+                matches!(name, Some("filter" | "include" | "includeif" | "lfs"))
+            })
     })
 }
 
 /// The directories that can hold this repository's *local* config: the git dir
 /// itself, and — for a linked worktree, whose own git dir has no `config` —
-/// the common dir named by its `commondir` file.
-fn local_config_dirs(git_dir: &Path) -> Vec<PathBuf> {
+/// the common dir named by its `commondir` file. `None` if that file exists but
+/// can't be read here: git might still follow it.
+fn local_config_dirs(git_dir: &Path) -> Option<Vec<PathBuf>> {
     let mut dirs = vec![git_dir.to_path_buf()];
-    if let Some(common) = read_small_regular_file(&git_dir.join("commondir")) {
-        let common = PathBuf::from(common.trim());
-        dirs.push(if common.is_absolute() { common } else { git_dir.join(common) });
+    let pointer = git_dir.join("commondir");
+    match fs::metadata(&pointer) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        _ => dirs.push(git_dir.join(pointer_target(&read_small_regular_file(&pointer)?, "")?)),
     }
-    dirs
+    Some(dirs)
+}
+
+/// Whether `dir` itself is laid out like a git dir (a "bare" repository). git
+/// falls back to that when `dir/.git` turns out not to be a real repository.
+fn looks_like_bare_repository(dir: &Path) -> bool {
+    ["HEAD", "objects", "refs"].iter().all(|name| fs::symlink_metadata(dir.join(name)).is_ok())
 }
 
 /// `true` when it is **not** safe to run `git status` here: the repository's own
@@ -150,7 +177,8 @@ fn local_config_dirs(git_dir: &Path) -> Vec<PathBuf> {
 /// does not stop a `filter.<name>.clean` command, which was reproduced running
 /// from a plain stat-dirty `git status`.
 fn local_config_is_unsafe(git_dir: &Path) -> bool {
-    for dir in local_config_dirs(git_dir) {
+    let Some(dirs) = local_config_dirs(git_dir) else { return true };
+    for dir in dirs {
         for name in ["config", "config.worktree"] {
             let path = dir.join(name);
             match fs::metadata(&path) {
@@ -166,7 +194,7 @@ fn local_config_is_unsafe(git_dir: &Path) -> bool {
             }
             // Non-UTF-8 bytes: judge on a lossy view; the section names that
             // matter are ASCII, so nothing is hidden by the replacement.
-            if config_has_executable_sections(&String::from_utf8_lossy(&bytes)) {
+            if config_can_execute(&String::from_utf8_lossy(&bytes)) {
                 return true;
             }
         }
@@ -200,9 +228,17 @@ fn reap_in_background(mut child: std::process::Child) {
 /// input (any folder the user registered, probed without them opening it), so
 /// the invocation is hardened in layers:
 /// 1. **Pre-flight on the repo-local config** (`local_config_is_unsafe`): if it
-///    defines `[filter]` / `[include]` / `[includeIf]` sections, git is never
-///    run. This is what closes `filter.<name>.clean`, which a plain `git
-///    status` executes for any file whose stat data differs from the index.
+///    holds anything `config_can_execute` lists, git is never run. This is
+///    what closes `filter.<name>.clean`, which a plain `git status` executes
+///    for any file whose stat data differs from the index.
+/// 1b. **git is pinned to the repository that was checked** (audit M4). Left to
+///    itself git does its own search and may settle on a different one: it
+///    skips a `.git` that isn't a real repository and looks further up, and it
+///    accepts a folder that is itself a bare repository. So the path is
+///    resolved first, git starts at the top level found here, may not look
+///    above it (`GIT_CEILING_DIRECTORIES`), and a top level that could pass
+///    for a bare repository is refused. (`--git-dir` would pin it too, but
+///    turns off git's own `safe.directory` ownership check.)
 /// 2. `-c core.fsmonitor=false` — a repo's own config could otherwise name an
 ///    arbitrary program as its "file-system monitor"; a `-c` on the command
 ///    line outranks every config file.
@@ -211,8 +247,8 @@ fn reap_in_background(mut child: std::process::Child) {
 ///    read; not descending into submodules keeps it out of reach.
 /// 4. `--no-optional-locks` / `GIT_OPTIONAL_LOCKS=0` — a read-only probe must
 ///    not take `index.lock` and fight the user's own `git` in a terminal.
-/// 5. inherited `GIT_DIR`/`GIT_WORK_TREE`/`GIT_INDEX_FILE` are removed so the
-///    answer is about `path`, and `GIT_TERMINAL_PROMPT=0` forbids prompting.
+/// 5. inherited `GIT_DIR`/`GIT_WORK_TREE`/… are removed so the answer is about
+///    `path`, `GIT_NO_LAZY_FETCH=1` backs up the partial-clone check, and `GIT_TERMINAL_PROMPT=0` forbids prompting.
 /// 6. arguments are an argv (no shell), `path` goes via `-C`, output is read
 ///    bounded (one byte decides), and the run is time-bounded.
 ///
@@ -221,16 +257,25 @@ pub fn is_dirty(path: &Path) -> Option<bool> {
     use std::io::Read as _;
     use std::process::{Command, Stdio};
 
-    let git_dir = find_git_dir(path)?; // plain folder: skip the process spawn entirely
-    if local_config_is_unsafe(&git_dir) {
+    // Symlinks resolved, because git looks upwards from the real location.
+    let path = fs::canonicalize(path).ok()?;
+    let (top_level, git_dir) = find_repository(&path)?; // plain folder: skip the process spawn entirely
+    if looks_like_bare_repository(&top_level) || local_config_is_unsafe(&git_dir) {
+        return None;
+    }
+    // The variable is a `:`-separated list, so such a path can't be expressed.
+    let ceiling = top_level.parent().unwrap_or(&top_level);
+    if ceiling.as_os_str().as_encoded_bytes().contains(&b':') {
         return None;
     }
     let mut child = Command::new("git")
         .arg("-C")
-        .arg(path)
+        .arg(&top_level)
         .args([
             "-c",
             "core.fsmonitor=false",
+            "-c",
+            "safe.bareRepository=explicit",
             "--no-optional-locks",
             "status",
             "--porcelain=v1",
@@ -240,6 +285,10 @@ pub fn is_dirty(path: &Path) -> Option<bool> {
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_COMMON_DIR")
+        .env_remove("GIT_OBJECT_DIRECTORY")
+        .env("GIT_CEILING_DIRECTORIES", ceiling)
+        .env("GIT_NO_LAZY_FETCH", "1")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_ALL", "C")
@@ -584,8 +633,13 @@ mod tests {
             "[include]\n\tpath = ../other",
             "[includeIf \"gitdir:/x/\"]\n\tpath = y",
             "[core]\n\tbare = false\n[filter \"lfs\"]\n",
+            "[core] [filter \"evil\"] clean = x\n",
+            "\u{FEFF}[filter \"evil\"]\n",
+            "[lfs \"extension.evil\"]\n\tclean = x\n",
+            "[extensions]\n\tpartialClone = origin\n",
+            "[remote \"origin\"]\n\tPROMISOR = true\n",
         ] {
-            assert!(config_has_executable_sections(text), "should flag: {text:?}");
+            assert!(config_can_execute(text), "should flag: {text:?}");
         }
     }
 
@@ -595,10 +649,11 @@ mod tests {
             "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n",
             "[remote \"origin\"]\n\turl = https://example.com/filter.git\n",
             "[branch \"include\"]\n\tremote = origin\n",
+            "[remote \"o\"]\n\turl = ssh://[::1]/repo.git\n",
             "# [filter \"commented\"]\n[user]\n\tname = filter\n",
             "",
         ] {
-            assert!(!config_has_executable_sections(text), "should not flag: {text:?}");
+            assert!(!config_can_execute(text), "should not flag: {text:?}");
         }
     }
 
@@ -649,6 +704,136 @@ mod tests {
         let _ = std::process::Command::new("touch").args(["-d", "2001-01-01"]).arg(wt.join("a.txt")).status();
         assert_eq!(is_dirty(&wt), None);
         assert!(!marker.exists(), "the clean filter ran via a linked worktree");
+    }
+
+    // --- security audit 2026-12-22 (M4): ways around the config pre-flight ---
+
+    /// `is_dirty` must refuse (`None`) and must not have run the program.
+    #[cfg(unix)]
+    fn assert_refused(probe: &Path, marker: &Path, how: &str) {
+        let _ = fs::remove_file(marker);
+        let result = is_dirty(probe);
+        assert!(!marker.exists(), "a program named by the repository was executed: {how}");
+        assert_eq!(result, None, "{how}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_filter_section_cannot_be_hidden_from_the_config_check() {
+        if !git_available() {
+            return;
+        }
+        let out = tempdir().unwrap();
+        let marker = out.path().join("ran");
+        for (how, from, to) in [
+            ("second header on one line", "[filter", "[core] [filter"),
+            ("byte-order mark", "", "\u{FEFF}"),
+        ] {
+            let repo = repo_with_marker_clean_filter(&marker);
+            let config = repo.path().join(".git/config");
+            let text = fs::read_to_string(&config).unwrap();
+            let text = if from.is_empty() {
+                // The mark is only skipped at the very start: filter goes first.
+                let at = text.find("[filter").unwrap();
+                format!("{to}{}{}", &text[at..], &text[..at])
+            } else {
+                text.replace(from, to)
+            };
+            fs::write(&config, text).unwrap();
+            assert_refused(repo.path(), &marker, how);
+        }
+    }
+
+    /// git skips a `.git` that isn't a real repository and keeps looking
+    /// upwards; the check must judge the repository git would really use.
+    #[cfg(unix)]
+    #[test]
+    fn a_decoy_dotgit_does_not_hide_the_repository_above_it() {
+        if !git_available() {
+            return;
+        }
+        let out = tempdir().unwrap();
+        let marker = out.path().join("ran");
+        let repo = repo_with_marker_clean_filter(&marker);
+        let sub = repo.path().join("sub");
+        fs::create_dir_all(sub.join(".git")).unwrap();
+        assert_refused(&sub, &marker, "decoy .git directory");
+    }
+
+    /// A folder can itself be laid out as a git dir ("bare" repository) with a
+    /// config that points back at a work tree.
+    #[cfg(unix)]
+    #[test]
+    fn an_embedded_bare_repository_is_never_used() {
+        if !git_available() {
+            return;
+        }
+        let out = tempdir().unwrap();
+        let marker = out.path().join("ran");
+        let evil = repo_with_marker_clean_filter(&marker);
+        git(evil.path(), &["config", "core.worktree", evil.path().to_str().unwrap()]);
+        let outer = committed_repo();
+        let embedded = outer.path().join("embedded");
+        fs::rename(evil.path().join(".git"), &embedded).unwrap();
+        let _ = fs::remove_file(&marker);
+        let result = is_dirty(&embedded);
+        assert!(!marker.exists(), "the embedded repository's filter was executed");
+        // The harmless outer repository is the one that gets reported.
+        assert_eq!(result, Some(false));
+        fs::create_dir(embedded.join(".git")).unwrap();
+        assert_refused(&embedded, &marker, "decoy .git inside a bare repository");
+    }
+
+    /// The pointer files must be read exactly as git reads them.
+    #[cfg(unix)]
+    #[test]
+    fn pointer_files_git_reads_differently_are_refused() {
+        if !git_available() {
+            return;
+        }
+        let out = tempdir().unwrap();
+        let marker = out.path().join("ran");
+
+        let repo = repo_with_marker_clean_filter(&marker);
+        fs::rename(repo.path().join(".git"), repo.path().join("real ")).unwrap();
+        fs::write(repo.path().join(".git"), "gitdir: real \n").unwrap();
+        assert_refused(repo.path(), &marker, "gitdir with a trailing space");
+
+        let repo = repo_with_marker_clean_filter(&marker);
+        let wt = out.path().join("linked");
+        git(repo.path(), &["worktree", "add", "-q", wt.to_str().unwrap()]);
+        let _ = std::process::Command::new("touch").args(["-d", "2001-01-01"]).arg(wt.join("a.txt")).status();
+        let commondir = repo.path().join(".git/worktrees/linked/commondir");
+        fs::write(&commondir, format!("../..{}", "\n".repeat(5000))).unwrap();
+        assert_refused(&wt, &marker, "commondir padded past the size limit");
+    }
+
+    /// In a partial clone git downloads missing objects on demand, with a
+    /// command line the repository's own config controls.
+    #[cfg(unix)]
+    #[test]
+    fn a_partial_clone_cannot_make_the_probe_fetch() {
+        if !git_available() {
+            return;
+        }
+        let out = tempdir().unwrap();
+        let marker = out.path().join("ran");
+        let origin = committed_repo();
+        let repo = committed_repo();
+        let tree = std::process::Command::new("git")
+            .arg("-C").arg(repo.path()).args(["rev-parse", "HEAD^{tree}"]).output().unwrap();
+        let tree = String::from_utf8(tree.stdout).unwrap().trim().to_string();
+        for (k, v) in [
+            ("core.repositoryformatversion", "1".to_string()),
+            ("extensions.partialClone", "origin".to_string()),
+            ("remote.origin.promisor", "true".to_string()),
+            ("remote.origin.url", origin.path().display().to_string()),
+            ("remote.origin.uploadpack", format!("touch {}; git-upload-pack", marker.display())),
+        ] {
+            git(repo.path(), &["config", k, &v]);
+        }
+        fs::remove_file(repo.path().join(".git/objects").join(&tree[..2]).join(&tree[2..])).unwrap();
+        assert_refused(repo.path(), &marker, "lazy fetch in a partial clone");
     }
 
     #[test]
