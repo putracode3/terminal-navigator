@@ -512,7 +512,9 @@ pub fn export_config(destination: String, state: State<AppState>) -> Result<(), 
 /// folder may have moved/been deleted since it was added). Read-only,
 /// side-effect-free — deliberately the smallest possible surface for this
 /// check rather than exposing broader filesystem access to the frontend.
-#[tauri::command]
+/// `async` on purpose, like `get_git_branch`: a folder on an unresponsive
+/// network mount can stall this check, which must not stall the UI.
+#[tauri::command(async)]
 pub fn path_exists(path: String) -> bool {
     std::path::Path::new(&path).exists()
 }

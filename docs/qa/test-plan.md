@@ -1,5 +1,5 @@
 # Test Plan — Terminal Navigator
-> Version 1.46 · 2026-12-22 · Mode context: per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
+> Version 1.47 · 2026-12-22 · Mode context: pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
 > Runner: `cargo test` (Rust, src-tauri) · Vitest (frontend, src) · CI: none yet (personal project, manual builds — see docs/ops/runbook.md §2 for the pre-flight gate that stands in for CI today)
 > Oracles: docs/prd-terminal-navigator.md (FR acceptance criteria) · docs/backend/architecture.md §9 (documented risks) · current behavior where neither specifies
 
@@ -59,6 +59,7 @@ This is a personal, single-developer desktop tool (not a team project, not comme
 | Setup commands auto-run on spawn | integration (real PTY) | `pty_manager/mod.rs` | FR-04 |
 | Two sessions are independent; closing one doesn't affect the other | integration (real PTY) | `pty_manager/mod.rs` | ADR-0007 |
 | Write/close on unknown session fails cleanly | unit | `pty_manager/mod.rs` | error-path correctness |
+| **Output batching:** queued chunks are joined in order and flushed at the end, a full batch is sent without waiting, a lone chunk is passed on without waiting for more, and 100,000 lines from a real shell arrive complete in a number of events bounded by time and volume | unit + integration (real PTY) | `pty_manager/mod.rs` (3 + 1) | ADR-0007 addendum 2026-12-22 |
 | **A program that doesn't read its input blocks no one:** 256 KB written to it returns at once, another pane still accepts input and resizes, and the stuck pane can be closed; input queued meanwhile arrives complete and in order once the program reads | integration (real PTY) | `pty_manager/mod.rs` (2) | regression, ADR-0007 addendum 2026-12-22 |
 | **Spawned shell always sees `TERM=xterm-256color` regardless of this process's own env** | integration (real PTY) | `pty_manager/mod.rs` | regression, commit `ec19eff` |
 | **A multi-byte UTF-8 character split across two PTY reads arrives intact** (60 KB of `é€x` — a 6-byte period, because a full Linux pty read is 4095 bytes and a 5-byte period divides it evenly, hiding the bug); the stream decoder holds only an incomplete tail, still replaces genuinely invalid bytes, and replaces a character cut off by end of stream | integration (real PTY) + unit | `pty_manager/mod.rs` (1 + 3) | regression, debugger session 2026-09-29 |
@@ -303,6 +304,7 @@ Not applicable — no refactor/migration is currently planned (SAFETY-NET mode n
 
 | Version | Date | Change |
 |---|---|---|
+| 1.47 | 2026-12-22 | Output batching: 4 new `pty_manager` tests; three failed with batching disabled, the fourth guards against added echo delay. Verified in the real app against the previous build (numbers in the ADR-0007 addendum). |
 | 1.46 | 2026-12-22 | Bugfix: pty input could freeze every pane. 2 new `pty_manager` tests; the blocking one failed first against the old code, the ordering one passed before and after (it guards the queue). |
 | 1.45 | 2026-12-22 | `sidebar.toggleActive` / `sidebar.clearSearch` coverage (`TerminalArea.test.ts` +6, `TitleBar.test.ts` +1, `keybindings.test.ts` +1) and a `settings_store` regression test for the backfill conflict. |
 | 1.44 | 2026-12-21 | ADR-0017: `webkit_env` unit tests (4 — clean env applies, a user-set value wins, the opt-out, a non-`1` opt-out does not opt out) and `pty_manager` regression `spawned_shell_does_not_inherit_the_apps_own_webkit_workaround` (failed with the strip removed, passes with it); charter §5.1 step 9 for the ghost text itself, which is not unit-testable. |

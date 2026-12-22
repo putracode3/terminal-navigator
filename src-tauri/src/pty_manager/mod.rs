@@ -45,10 +45,9 @@ impl From<CommandRunnerError> for PtyError {
 /// attach. Real early output is a prompt or a few lines; 1 MiB is far beyond
 /// that and still cheap. Past the cap the *oldest* whole chunks are dropped,
 /// so the screen the user ends up with is the most recent one. Dropping whole
-/// chunks can cut an escape sequence in half, and a single chunk larger than
-/// the cap is dropped too — neither can happen in practice (a chunk is at most
-/// ~12 KB, one pty read) and both only matter once someone floods 1 MiB
-/// before the pane has even mounted.
+/// chunks can cut an escape sequence in half, which only matters once someone
+/// floods 1 MiB before the pane has even mounted. A chunk is one output batch
+/// (`MAX_OUTPUT_BATCH_BYTES` plus at most one read), far below the cap.
 const MAX_HELD_OUTPUT_BYTES: usize = 1024 * 1024;
 
 /// If the frontend never attaches (its listener registration failed, or the
@@ -56,6 +55,18 @@ const MAX_HELD_OUTPUT_BYTES: usize = 1024 * 1024;
 /// has passed since the session was created — the next chunk of output or the
 /// exit notification releases it. A session can therefore never stay muted.
 const ATTACH_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Shortest gap between two output events of one session, unless a batch is
+/// already full. Half a 60 Hz frame: batching stays invisible, and output that
+/// follows a quiet moment (a typed character's echo) is not delayed at all.
+const OUTPUT_BATCH_INTERVAL: Duration = Duration::from_millis(8);
+
+/// A batch this large is sent without waiting out the interval.
+const MAX_OUTPUT_BATCH_BYTES: usize = 64 * 1024;
+
+/// Decoded reads that may wait for the batching thread. When it is full the
+/// reader stops reading, and the kernel in turn pauses the program.
+const MAX_QUEUED_READS: usize = 1024;
 
 /// Attach requests that arrive before their session exists are remembered so
 /// `spawn` can honour them; bounded so a misbehaving caller can't grow it.
@@ -133,7 +144,7 @@ impl OutputGate {
         }
     }
 
-    /// Called from the reader thread for each chunk the program writes.
+    /// Called from the session's batching thread for each batch of output.
     fn push(&self, chunk: &str) {
         let mut g = self.lock();
         g.release_if_timed_out();
@@ -151,7 +162,8 @@ impl OutputGate {
         }
     }
 
-    /// Called from the reader thread once, when the pty's shell end closes.
+    /// Called from the batching thread once, after the last output, when the
+    /// pty's shell end has closed.
     fn finish(&self) {
         let mut g = self.lock();
         g.release_if_timed_out();
@@ -266,6 +278,30 @@ struct Session {
     gate: Arc<OutputGate>,
 }
 
+/// Joins the reader's chunks into batches and passes them on in order until the
+/// reader is done and nothing is left.
+///
+/// The pty hands over output in tiny pieces (~85 bytes per read for a program
+/// printing lines), and each one used to become its own event to the webview.
+/// The first chunk after a quiet moment goes out immediately; only what follows
+/// within `OUTPUT_BATCH_INTERVAL` is gathered.
+fn forward_in_batches(rx: &mpsc::Receiver<String>, mut emit: impl FnMut(&str)) {
+    let mut last_emit: Option<Instant> = None;
+    while let Ok(mut batch) = rx.recv() {
+        let due = last_emit.map(|t| t + OUTPUT_BATCH_INTERVAL);
+        while batch.len() < MAX_OUTPUT_BATCH_BYTES {
+            let wait = due.map_or(Duration::ZERO, |d| d.saturating_duration_since(Instant::now()));
+            // A zero wait still takes whatever is already queued.
+            match rx.recv_timeout(wait) {
+                Ok(more) => batch.push_str(&more),
+                Err(_) => break,
+            }
+        }
+        emit(&batch);
+        last_emit = Some(Instant::now());
+    }
+}
+
 /// Starts the thread that performs a session's pty writes, in the order they
 /// were queued. A pty write blocks once the program stops reading and the
 /// kernel's few KB of buffer are full, so it must never happen on the caller's
@@ -362,7 +398,14 @@ impl PtyManager {
             ATTACH_TIMEOUT,
         ));
 
-        let reader_gate = Arc::clone(&gate);
+        let (chunks_tx, chunks_rx) = mpsc::sync_channel::<String>(MAX_QUEUED_READS);
+        let output_gate = Arc::clone(&gate);
+        thread::spawn(move || {
+            forward_in_batches(&chunks_rx, |batch| output_gate.push(batch));
+            output_gate.finish();
+        });
+        // Ending this thread drops `chunks_tx`, which is what lets the batching
+        // thread deliver the remainder and then report the exit.
         thread::spawn(move || {
             let mut buf = [0u8; 4096];
             let mut decoder = Utf8StreamDecoder::default();
@@ -372,8 +415,8 @@ impl PtyManager {
                     Ok(n) => {
                         // Empty when the read held only the start of a character.
                         let text = decoder.decode(&buf[..n]);
-                        if !text.is_empty() {
-                            reader_gate.push(&text);
+                        if !text.is_empty() && chunks_tx.send(text).is_err() {
+                            break;
                         }
                     }
                     Err(_) => break,
@@ -381,9 +424,8 @@ impl PtyManager {
             }
             let rest = decoder.finish();
             if !rest.is_empty() {
-                reader_gate.push(&rest);
+                let _ = chunks_tx.send(rest);
             }
-            reader_gate.finish();
         });
 
         let mut sessions = self.sessions.lock().unwrap();
@@ -584,6 +626,77 @@ mod tests {
         manager.write(id, &format!("stty raw -echo; echo READY-$((6*7)); {program}\n")).unwrap();
         assert!(wait_for_output(&rx, "READY-42", Duration::from_secs(5)));
         id
+    }
+
+    /// Runs `forward_in_batches` over `chunks`, all queued up front.
+    fn batches_of(chunks: &[&str]) -> Vec<String> {
+        let (tx, rx) = mpsc::channel();
+        for c in chunks {
+            tx.send(c.to_string()).unwrap();
+        }
+        drop(tx);
+        let mut out = Vec::new();
+        forward_in_batches(&rx, |b| out.push(b.to_string()));
+        out
+    }
+
+    #[test]
+    fn queued_output_is_joined_in_order_and_flushed_at_the_end() {
+        assert_eq!(batches_of(&["a", "b", "é", "c"]), vec!["abéc"]);
+        assert!(batches_of(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_batch_stops_growing_once_it_is_full() {
+        let chunk = "x".repeat(4096);
+        let batches = batches_of(&vec![chunk.as_str(); 64]);
+        assert_eq!(batches.iter().map(String::len).collect::<Vec<_>>(), vec![MAX_OUTPUT_BATCH_BYTES; 4]);
+    }
+
+    /// A single chunk must not wait for company: this is a keystroke's echo.
+    /// The sender stays alive and silent, so waiting for more would hang.
+    #[test]
+    fn output_after_a_quiet_moment_is_passed_on_without_waiting_for_more() {
+        let (tx, rx) = mpsc::channel::<String>();
+        let (out_tx, out_rx) = mpsc::channel::<String>();
+        std::thread::spawn(move || forward_in_batches(&rx, |b| out_tx.send(b.to_string()).unwrap()));
+        for key in ["a", "b"] {
+            tx.send(key.to_string()).unwrap();
+            assert_eq!(out_rx.recv_timeout(Duration::from_secs(2)).unwrap(), key);
+            std::thread::sleep(OUTPUT_BATCH_INTERVAL * 2);
+        }
+    }
+
+    /// The point of batching, with a real pty: the number of events follows
+    /// elapsed time and volume, not how finely the program's writes were cut.
+    #[test]
+    fn a_flood_of_lines_arrives_complete_in_few_events() {
+        let manager = PtyManager::new();
+        let dir = tempdir().unwrap();
+        let id = Uuid::new_v4();
+        let (tx, rx) = mpsc::channel::<String>();
+        let started = Instant::now();
+        manager.spawn(id, dir.path(), move |c| { let _ = tx.send(c.to_string()); }, || {}).unwrap();
+        manager.attach(id);
+        manager.write(id, "stty -echo; echo BEGIN-$((6*7)); seq 1 100000; echo END-$((6*7))\n").unwrap();
+
+        let (mut all, mut events) = (String::new(), 0u128);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !all.contains("END-42") && Instant::now() < deadline {
+            if let Ok(chunk) = rx.recv_timeout(Duration::from_millis(200)) {
+                all.push_str(&chunk);
+                events += 1;
+            }
+        }
+        let allowed = started.elapsed().as_millis() / OUTPUT_BATCH_INTERVAL.as_millis()
+            + (all.len() / MAX_OUTPUT_BATCH_BYTES) as u128
+            + 2;
+
+        let body = all.split("BEGIN-42\r\n").nth(1).expect("start marker").split("END-42").next().unwrap();
+        let expected: String = (1..=100_000).map(|n| format!("{n}\r\n")).collect();
+        assert!(body == expected, "output was lost, damaged or reordered");
+        assert!(events <= allowed, "{events} events, expected at most {allowed}");
+        manager.close(id).unwrap();
     }
 
     /// Regression: `write` used to run a blocking pty write while holding the

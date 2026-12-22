@@ -50,3 +50,13 @@ Each pane maps 1:1 to its own `PtySession`, identified by a session ID generated
 **Decision:** each session owns a writer thread fed by an in-order queue. `write` only queues. `close` removes the session under the lock, then kills the shell after releasing it, and `close_terminal` is `async` because that kill can wait ~200 ms.
 
 **Consequences:** `Ok` from `write` means queued, not delivered; a write to a shell that just died is reported by the *next* write, not that one (the frontend only logs these errors, and the exit event closes the pane). The queue is unbounded: it only ever holds what the user typed or pasted. One more, normally idle, thread per pane. Alternative rejected: making `write_terminal` `async` alone, which moves the wait off the main thread but still holds the shared lock.
+
+## Addendum — 2026-12-22: output is batched
+
+**Problem:** every pty read became its own Tauri event. A program printing lines yields ~85 bytes per read, so `seq 1 1000000` (7.9 MB) produced about 92,000 events.
+
+**Decision:** a second thread per session joins the reader's chunks, in order, and passes batches to the `OutputGate`. The first chunk after a quiet moment is sent immediately; what follows is gathered for at most 8 ms, or until 64 KB. The queue between the two threads is bounded (1024 reads): when it is full the reader stops and the kernel pauses the program.
+
+**Measured:** 92,000 events became about 125, at the same throughput. In the real app (release build, isolated data, one run each), time until xterm.js had parsed everything: `seq 1 300000` 1.67 s → 0.78 s, 60,000 coloured lines 1.02 s → 0.53 s; idle round trip unchanged (1.2 → 1.3 ms median).
+
+**Consequences:** output that follows other output by less than 8 ms can appear up to 8 ms later. One more, normally idle, thread per pane. Events are still not acknowledged by the webview, so a program that floods output endlessly can still outrun the renderer; add an acknowledgement-based limit if that is ever felt.

@@ -1,6 +1,6 @@
 # System Architecture — Terminal Navigator
 
-> Version 1.33 · 2026-12-22 · Status: approved
+> Version 1.34 · 2026-12-22 · Status: approved
 > Package: architecture.md (this file) · adr/ (decision records)
 > Downstream: db-schema-designer → §5 (optional/light-touch — see note) · backend-implementer → all · design-implementer → §5.7 + §7 (frontend structure)
 > Source PRD: docs/prd-terminal-navigator.md (v1.29)
@@ -72,7 +72,7 @@ graph TB
 - **Owns entities:** `PtySession` (id, working_dir, process handle) — runtime-only, never persisted.
 - **Depends on:** `command_runner` (to feed auto-run commands into a freshly spawned session).
 - **Output gate (v1.23, ADR-0007 addendum):** a session's output chunks and its exit notification are held inside an `OutputGate` until the frontend calls `attach_terminal(session_id)` (once per session, after both its event listeners are registered), then flushed in order and streamed live. Bounded at 1 MiB (oldest whole chunks dropped), opens itself after 10 s if no attach ever arrives (`attach_terminal` is an `async` command), and an attach that beats its `spawn` is remembered (bounded) and applied by `spawn`. Fixes early output being dropped before the frontend's `listen()` existed.
-- **Notes:** Closing a pane tears down exactly its own `PtySession`; sessions are fully independent of each other. A session whose shell exited on its own is *not* torn down by `pty_manager` itself — it stays registered (inert) until the frontend reacts to the exit event by calling the normal close IPC command, same cleanup path either way. **Input (v1.33):** `write` only queues; each session has its own writer thread, so a program that stops reading blocks nothing but its own input. No blocking pty call or child wait may run under the `sessions` lock or on the main thread. See ADR-0003, ADR-0007 (addendum 2026-12-22).
+- **Notes:** Closing a pane tears down exactly its own `PtySession`; sessions are fully independent of each other. A session whose shell exited on its own is *not* torn down by `pty_manager` itself — it stays registered (inert) until the frontend reacts to the exit event by calling the normal close IPC command, same cleanup path either way. **Input (v1.33):** `write` only queues; each session has its own writer thread, so a program that stops reading blocks nothing but its own input. No blocking pty call or child wait may run under the `sessions` lock or on the main thread. **Output (v1.34):** reads are joined into batches before they become events: the first chunk after a quiet moment goes out at once, the rest at most every 8 ms or per 64 KB. See ADR-0003, ADR-0007 (addenda 2026-12-22).
 
 ### 5.4 command_runner (Rust)
 - **Responsibility:** Write a project's configured setup command(s) into a freshly spawned PTY session before handing control to the user.
@@ -246,6 +246,7 @@ You are working within this architecture. Follow these rules:
 
 | Version | Date | Change |
 |---|---|---|
+| 1.34 | 2026-12-22 | Performance: §5.3 `pty_manager` batches output events (ADR-0007 addendum). `path_exists` is now `async`, so an unresponsive network mount cannot stall the UI. |
 | 1.33 | 2026-12-22 | Bugfix (debugger session): §5.3 `pty_manager` input goes through a per-session queue and writer thread; `close` ends the shell outside the `sessions` lock and `close_terminal` is `async`. ADR-0007 addendum. Also corrected the §6 rendering row, which still named the disabled WebGL addon. |
 | 1.32 | 2026-12-22 | Feature (direct product request): keybinding registry extended to 22 actions (§5.6) — `sidebar.toggleActive` (Alt+Shift+A) and `sidebar.clearSearch` (Ctrl+Shift+F, query only). Backfill of new actions now skips a default combo the user already assigned elsewhere. No new module, IPC command or ADR. |
 | 1.31 | 2026-12-21 | Debugger session (ghost text across split panes): added ADR-0017 and a cross-cutting "WebKit rasterization" row (§6). New `webkit_env` module, called first in `run()`, sets `WEBKIT_SKIA_ENABLE_CPU_RENDERING=1` on Linux (user value wins; `TERMINAL_NAVIGATOR_GPU_RASTER=1` opts out). `pty_manager::spawn` strips the variable from shells when the app injected it. The root cause is a hypothesis: the bug is intermittent and was not reproduced on demand. |
