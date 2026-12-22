@@ -9,6 +9,7 @@
 //! `project_store`) is passed in as a closure by the command layer, so this
 //! module has no dependency on either and stays trivially testable.
 
+use std::io::Read;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -22,6 +23,10 @@ pub const SESSION_VERSION: u32 = 1;
 const MAX_TABS: usize = 64;
 const MAX_PANES_PER_TAB: usize = 64;
 const MAX_DEPTH: usize = 16;
+/// Across all tabs: the per-tab limits alone would still allow 4096 shells.
+const MAX_TOTAL_PANES: usize = 256;
+/// A layout at every limit above stays well below this.
+const MAX_FILE_BYTES: u64 = 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -182,6 +187,17 @@ impl SessionLayout {
     }
 }
 
+/// Reads `path` only if it is a regular file of plausible size: opening a FIFO
+/// would block launch, and an endless or huge file would exhaust memory.
+fn read_bounded(path: &Path) -> Option<Vec<u8>> {
+    if !std::fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).ok()?.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= MAX_FILE_BYTES).then_some(bytes)
+}
+
 /// Reads and validates `session.json`. `None` — never an error — for every
 /// "nothing usable here" case: missing file, unreadable file, corrupt JSON,
 /// unknown version, no tabs, or a structurally invalid / oversized layout.
@@ -193,7 +209,7 @@ pub fn load(
     project_exists: impl Fn(&str) -> bool,
     home: &str,
 ) -> Option<SessionLayout> {
-    let bytes = std::fs::read(path).ok()?;
+    let bytes = read_bounded(path)?;
     let mut layout: SessionLayout = serde_json::from_slice(&bytes).ok()?;
     if layout.version != SESSION_VERSION || layout.tabs.is_empty() || layout.tabs.len() > MAX_TABS {
         return None;
@@ -202,7 +218,8 @@ pub fn load(
         .tabs
         .iter()
         .all(|t| t.root.is_well_formed(0) && t.root.leaf_count() <= MAX_PANES_PER_TAB);
-    if !well_formed {
+    let total_panes: usize = layout.tabs.iter().map(|t| t.root.leaf_count()).sum();
+    if !well_formed || total_panes > MAX_TOTAL_PANES {
         return None;
     }
     layout.sanitize(dir_exists, project_exists, home);
@@ -227,6 +244,13 @@ fn write_atomic(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("session.json");
     let tmp_path = dir.join(format!(".{file_name}.tmp"));
     std::fs::write(&tmp_path, contents)?;
+    // The file lists the user's working directories: owner-only, like the
+    // project data file. Set before the rename, which keeps it.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tmp_path, std::fs::Permissions::from_mode(0o600))?;
+    }
     std::fs::rename(&tmp_path, path)?;
     Ok(())
 }
@@ -436,6 +460,66 @@ mod tests {
         let tabs: Vec<_> = (0..=MAX_TABS).map(|i| tab(&format!("t{i}"), None, leaf("/a", None))).collect();
         save(&path, &layout(tabs)).unwrap();
         assert!(load(&path, everything_exists, everything_exists, "/h").is_none());
+    }
+
+    // --- security audit 2026-12-22 (L11) ---
+
+    /// Each tab within its own limit must not add up to thousands of shells.
+    #[test]
+    fn the_total_number_of_panes_is_bounded_across_tabs() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        let full_tab = |i: usize, panes: usize| {
+            tab(
+                &format!("t{i}"),
+                None,
+                PaneLayout::Split {
+                    direction: SplitDirection::Row,
+                    sizes: vec![1.0; panes],
+                    children: vec![leaf("/a", None); panes],
+                },
+            )
+        };
+        save(&path, &layout((0..4).map(|i| full_tab(i, 64)).collect())).unwrap();
+        assert!(load(&path, everything_exists, everything_exists, "/h").is_some(), "256 panes still restore");
+        save(&path, &layout((0..5).map(|i| full_tab(i, 64)).collect())).unwrap();
+        assert!(load(&path, everything_exists, everything_exists, "/h").is_none());
+    }
+
+    #[test]
+    fn an_oversized_file_is_not_read() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        save(&path, &layout(vec![two_pane_tab()])).unwrap();
+        let mut text = std::fs::read_to_string(&path).unwrap();
+        text.push_str(&" ".repeat(2 * 1024 * 1024)); // still valid JSON
+        std::fs::write(&path, text).unwrap();
+        assert!(load(&path, everything_exists, everything_exists, "/h").is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_special_file_does_not_block_launch() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        assert!(std::process::Command::new("mkfifo").arg(&path).status().unwrap().success());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(load(&path, everything_exists, everything_exists, "/h").is_none());
+        });
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(3)), Ok(true), "load blocked on a FIFO");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_file_is_readable_by_its_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        // An existing file from an older version gets tightened too.
+        std::fs::write(&path, "{}").unwrap();
+        save(&path, &layout(vec![two_pane_tab()])).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # System Architecture — Terminal Navigator
 
-> Version 1.35 · 2026-12-22 · Status: approved
+> Version 1.36 · 2026-12-22 · Status: approved
 > Package: architecture.md (this file) · adr/ (decision records)
 > Downstream: db-schema-designer → §5 (optional/light-touch — see note) · backend-implementer → all · design-implementer → §5.7 + §7 (frontend structure)
 > Source PRD: docs/prd-terminal-navigator.md (v1.29)
@@ -248,6 +248,7 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 
 | Version | Date | Change |
 |---|---|---|
+| 1.36 | 2026-12-22 | Security audit v1.15 (L11): `session_store` limits total panes (256) and file size (1 MiB, regular files only) and writes `session.json` 0600; `get_session` is `async`. |
 | 1.35 | 2026-12-22 | Security audit v1.13 (M4): `git_status::is_dirty` pins git to the repository its pre-flight checked and refuses more configs (ADR-0016 amendment). Older changelog rows moved to `docs/archive/changelog.md`. |
 | 1.34 | 2026-12-22 | Performance: §5.3 `pty_manager` batches output events (ADR-0007 addendum). `path_exists` is now `async`, so an unresponsive network mount cannot stall the UI. |
 | 1.33 | 2026-12-22 | Bugfix (debugger session): §5.3 `pty_manager` input goes through a per-session queue and writer thread; `close` ends the shell outside the `sessions` lock and `close_terminal` is `async`. ADR-0007 addendum. Also corrected the §6 rendering row, which still named the disabled WebGL addon. |

@@ -14,7 +14,7 @@ This project uses the skill suite. Contract documents are law; check them before
 | Design system | `docs/design/` (design.md, tokens.css/json, components.md, HANDOFF.md) | all UI values & component specs |
 | Test plan | `docs/qa/test-plan.md` | coverage-vs-risk matrix, test conventions, manual charters (incl. launch-environment charter — see below) |
 | Runbook | `docs/ops/runbook.md` | build, release, rollback, backup/restore, uninstall |
-| Security audits | `docs/security/audit-YYYY-MM-DD.md` | findings & remediation status (latest: `audit-2026-07-20.md` v1.14 — 0 open Critical/High/Medium; the `git` subprocess (ADR-0016) was audited 2026-12-22, which found and fixed M4; 3 original Medium items + L7 + L8 + L9 + L10 fixed-verified; advisory DB refreshed 2026-12-22; **open: L3 sign-off for the 3 remaining npm dev-tooling packages (need SvelteKit 3), FR-19 session restore not yet audited**; remainder accepted/signed-off) |
+| Security audits | `docs/security/audit-YYYY-MM-DD.md` | findings & remediation status (latest: `audit-2026-07-20.md` v1.15 — no open findings; the `git` subprocess (ADR-0016) was audited 2026-12-22, which found and fixed M4; 3 original Medium items + L7 + L8 + L9 + L10 fixed-verified; advisory DB refreshed 2026-12-22; L3 re-accepted 2026-12-22 for the 3 npm dev-tooling packages that need SvelteKit 3; FR-19 audited 2026-12-22 (L11, fixed); remainder accepted/signed-off) |
 
 ### Not applicable here (with reasons)
 - ➖ **DB schema doc** — storage is a single plain local file (ADR-0004; encryption removed by ADR-0014), not a relational database.

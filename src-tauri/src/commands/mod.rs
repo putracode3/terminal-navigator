@@ -639,10 +639,16 @@ pub fn flush_session_on_close(state: &AppState) {
 /// file. Missing directories fall back to the home directory; projects that
 /// no longer exist are nulled out. Does not check the `restore_session`
 /// preference — the frontend owns that decision (it already holds settings).
-#[tauri::command]
+/// `async` on purpose: checking every saved directory can stall on an
+/// unresponsive network mount, which must block neither the main thread nor
+/// (hence the lock being taken per lookup) the project store.
+#[tauri::command(async)]
 pub fn get_session(state: State<AppState>) -> Result<Option<SessionLayout>, AppError> {
-    let guard = state.store.lock().unwrap();
-    let store = guard.as_ref().ok_or_else(AppError::not_ready)?;
+    state.store.lock().unwrap().as_ref().ok_or_else(AppError::not_ready)?;
+    let project_exists = |id: &str| {
+        let Ok(id) = Uuid::parse_str(id) else { return false };
+        state.store.lock().unwrap().as_ref().is_some_and(|store| store.find_project(id).is_some())
+    };
     let home = state
         .home_dir
         .as_ref()
@@ -651,7 +657,7 @@ pub fn get_session(state: State<AppState>) -> Result<Option<SessionLayout>, AppE
     Ok(session_store::load(
         &state.session_file,
         |p| std::path::Path::new(p).is_dir(),
-        |id| Uuid::parse_str(id).ok().and_then(|id| store.find_project(id)).is_some(),
+        project_exists,
         &home,
     ))
 }

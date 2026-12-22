@@ -1,5 +1,5 @@
 # Test Plan — Terminal Navigator
-> Version 1.48 · 2026-12-22 · Mode context: git pre-flight bypasses (audit M4); pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
+> Version 1.49 · 2026-12-22 · Mode context: session file hardening (audit L11); git pre-flight bypasses (audit M4); pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
 > Runner: `cargo test` (Rust, src-tauri) · Vitest (frontend, src) · CI: none yet (personal project, manual builds — see docs/ops/runbook.md §2 for the pre-flight gate that stands in for CI today)
 > Oracles: docs/prd-terminal-navigator.md (FR acceptance criteria) · docs/backend/architecture.md §9 (documented risks) · current behavior where neither specifies
 
@@ -306,6 +306,7 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 
 | Version | Date | Change |
 |---|---|---|
+| 1.49 | 2026-12-22 | Security audit L11: 4 new `session_store` tests (total pane limit, oversized file, FIFO, owner-only permissions), all failed first. |
 | 1.48 | 2026-12-22 | Security audit M4: 5 new `git_status` tests, each with a repository that tries to run a marker-writing program (hidden filter section, decoy `.git`, embedded bare repository, pointer files read differently, partial-clone fetch). All five failed first: the program ran. |
 | 1.47 | 2026-12-22 | Output batching: 4 new `pty_manager` tests; three failed with batching disabled, the fourth guards against added echo delay. Verified in the real app against the previous build (numbers in the ADR-0007 addendum). |
 | 1.46 | 2026-12-22 | Bugfix: pty input could freeze every pane. 2 new `pty_manager` tests; the blocking one failed first against the old code, the ordering one passed before and after (it guards the queue). |
