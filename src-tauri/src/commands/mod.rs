@@ -492,7 +492,9 @@ pub fn resize_terminal(
 }
 
 /// Closes exactly one pane's session — never affects any other pane (ADR-0007).
-#[tauri::command]
+/// `async` on purpose: ending the shell can wait out a short grace period,
+/// which must not happen on the main thread.
+#[tauri::command(async)]
 pub fn close_terminal(session_id: String, state: State<AppState>) -> Result<(), AppError> {
     let session_id = parse_uuid(&session_id)?;
     state.pty_manager.close(session_id)?;

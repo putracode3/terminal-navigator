@@ -42,3 +42,11 @@ Each pane maps 1:1 to its own `PtySession`, identified by a session ID generated
 - `close` frees the gate with the session and forgets any pending attach for it.
 
 **Consequences:** one new IPC command (takes only a session id, touches no project data, same class as `write_terminal`). Every caller of `pty_manager::spawn` now depends on `attach` for output to flow, which is why its own tests attach explicitly. Output emitted between the 10 s timeout and a listener that never registers is still lost, as before, but that is a failed frontend, not a race. Alternatives rejected: (a) sequencing the frontend so the pane mounts and listens before `open_terminal` is invoked — spreads a backend ordering guarantee across two components and still races on remount/split; (b) a polling replay buffer — more state, no stronger guarantee.
+
+## Addendum — 2026-12-22: input is queued per session
+
+**Problem:** `write_terminal` ran a blocking pty write on the main thread while holding the lock all sessions share. The kernel buffers only some KB of unread input, so a large paste into a program that wasn't reading (busy, or stopped) blocked the write, and with it every pane and the `close` that could have ended it. This broke the consequence stated above, that one pane's hang cannot affect another. Reproduced by a unit test with a real pty.
+
+**Decision:** each session owns a writer thread fed by an in-order queue. `write` only queues. `close` removes the session under the lock, then kills the shell after releasing it, and `close_terminal` is `async` because that kill can wait ~200 ms.
+
+**Consequences:** `Ok` from `write` means queued, not delivered; a write to a shell that just died is reported by the *next* write, not that one (the frontend only logs these errors, and the exit event closes the pane). The queue is unbounded: it only ever holds what the user typed or pasted. One more, normally idle, thread per pane. Alternative rejected: making `write_terminal` `async` alone, which moves the wait off the main thread but still holds the shared lock.

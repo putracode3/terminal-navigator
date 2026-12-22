@@ -10,7 +10,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -258,10 +258,32 @@ fn decode_until_incomplete_tail(mut bytes: &[u8]) -> (String, &[u8]) {
 }
 
 struct Session {
-    writer: Box<dyn Write + Send>,
+    /// Input for the session's own writer thread (see `spawn_input_writer`).
+    /// Dropping it, with the session, ends that thread.
+    input: mpsc::Sender<Vec<u8>>,
     master: Box<dyn MasterPty + Send>,
     child: Box<dyn Child + Send + Sync>,
     gate: Arc<OutputGate>,
+}
+
+/// Starts the thread that performs a session's pty writes, in the order they
+/// were queued. A pty write blocks once the program stops reading and the
+/// kernel's few KB of buffer are full, so it must never happen on the caller's
+/// thread (the main thread, for `write_terminal`) or under the `sessions` lock.
+///
+/// The thread ends when the session is dropped or a write fails (the shell's
+/// end of the pty is gone, which also wakes a write that was blocked). It owns
+/// the writer because dropping that writes to the pty too.
+fn spawn_input_writer(mut writer: Box<dyn Write + Send>) -> mpsc::Sender<Vec<u8>> {
+    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    thread::spawn(move || {
+        for data in rx {
+            if writer.write_all(&data).and_then(|()| writer.flush()).is_err() {
+                break;
+            }
+        }
+    });
+    tx
 }
 
 #[derive(Default)]
@@ -370,7 +392,7 @@ impl PtyManager {
         if self.pending_attaches.lock().unwrap().remove(&session_id) {
             gate.attach();
         }
-        sessions.insert(session_id, Session { writer, master: pair.master, child, gate });
+        sessions.insert(session_id, Session { input: spawn_input_writer(writer), master: pair.master, child, gate });
         Ok(())
     }
 
@@ -390,11 +412,13 @@ impl PtyManager {
         Ok(())
     }
 
+    /// Queues `data` as input for the session and returns at once; calls are
+    /// delivered in order. `Ok` means queued, not yet read by the program.
+    /// `WriteFailed` means an earlier write already found the shell gone.
     pub fn write(&self, session_id: Uuid, data: &str) -> Result<(), PtyError> {
-        let mut sessions = self.sessions.lock().unwrap();
-        let session = sessions.get_mut(&session_id).ok_or(PtyError::SessionNotFound)?;
-        session.writer.write_all(data.as_bytes()).map_err(|_| PtyError::WriteFailed)?;
-        session.writer.flush().map_err(|_| PtyError::WriteFailed)
+        let sessions = self.sessions.lock().unwrap();
+        let session = sessions.get(&session_id).ok_or(PtyError::SessionNotFound)?;
+        session.input.send(data.as_bytes().to_vec()).map_err(|_| PtyError::WriteFailed)
     }
 
     pub fn resize(&self, session_id: Uuid, rows: u16, cols: u16) -> Result<(), PtyError> {
@@ -439,10 +463,15 @@ impl PtyManager {
     }
 
     /// Tears down exactly this session — never affects any other pane's session.
+    /// May take a moment: `kill` gives the shell a grace period (~200 ms) to
+    /// exit. That wait happens after `sessions` is released, so it never holds
+    /// up another pane.
     pub fn close(&self, session_id: Uuid) -> Result<(), PtyError> {
-        let mut sessions = self.sessions.lock().unwrap();
-        self.pending_attaches.lock().unwrap().remove(&session_id);
-        let mut session = sessions.remove(&session_id).ok_or(PtyError::SessionNotFound)?;
+        let mut session = {
+            let mut sessions = self.sessions.lock().unwrap();
+            self.pending_attaches.lock().unwrap().remove(&session_id);
+            sessions.remove(&session_id).ok_or(PtyError::SessionNotFound)?
+        };
         let _ = session.child.kill();
         Ok(())
     }
@@ -531,6 +560,90 @@ mod tests {
         assert_eq!(manager.live_cwd(session_id), Some(sub.canonicalize().unwrap()));
 
         manager.close(session_id).unwrap();
+    }
+
+    /// Runs `f` on its own thread and reports whether it finished in time, so
+    /// a call that blocks forever fails the test instead of hanging the suite.
+    fn finishes_within(timeout: Duration, f: impl FnOnce() + Send + 'static) -> bool {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            f();
+            let _ = tx.send(());
+        });
+        rx.recv_timeout(timeout).is_ok()
+    }
+
+    /// Spawns a shell and has it run `program` with the terminal in raw mode,
+    /// returning once that program is running (raw: input is not line-buffered
+    /// or dropped by the kernel, exactly what a full-screen program sets).
+    fn spawn_running(manager: &PtyManager, dir: &Path, program: &str) -> Uuid {
+        let id = Uuid::new_v4();
+        let (tx, rx) = mpsc::channel::<String>();
+        manager.spawn(id, dir, move |c| { let _ = tx.send(c.to_string()); }, || {}).unwrap();
+        manager.attach(id);
+        manager.write(id, &format!("stty raw -echo; echo READY-$((6*7)); {program}\n")).unwrap();
+        assert!(wait_for_output(&rx, "READY-42", Duration::from_secs(5)));
+        id
+    }
+
+    /// Regression: `write` used to run a blocking pty write while holding the
+    /// lock every session shares, on the main thread. The kernel buffers only
+    /// some KB of unread input, so one large paste into a program that wasn't
+    /// reading froze every pane, and `close` could not get the lock to end it.
+    #[test]
+    fn a_program_that_does_not_read_its_input_blocks_no_one() {
+        let manager = Arc::new(PtyManager::new());
+        let dir = tempdir().unwrap();
+        let stuck = spawn_running(&manager, dir.path(), "sleep 30");
+        let other = spawn_running(&manager, dir.path(), "cat > other.txt");
+
+        let m = Arc::clone(&manager);
+        assert!(
+            finishes_within(Duration::from_secs(2), move || m.write(stuck, &"x".repeat(256 * 1024)).unwrap()),
+            "writing to a program that isn't reading must not block the caller"
+        );
+        let m = Arc::clone(&manager);
+        assert!(
+            finishes_within(Duration::from_secs(2), move || {
+                m.write(other, "hello").unwrap();
+                m.resize(other, 30, 100).unwrap();
+            }),
+            "other panes must stay usable"
+        );
+        let m = Arc::clone(&manager);
+        assert!(
+            finishes_within(Duration::from_secs(2), move || m.close(stuck).unwrap()),
+            "the stuck pane must still be closable"
+        );
+        manager.close(other).unwrap();
+    }
+
+    /// The other half: input that had to wait is delivered complete and in
+    /// order once the program starts reading.
+    #[test]
+    fn input_queued_while_the_program_was_busy_arrives_intact_and_in_order() {
+        let manager = PtyManager::new();
+        let dir = tempdir().unwrap();
+        let expected: String = (0..20_000).map(|i| format!("{i:05};")).collect();
+        let id = spawn_running(
+            &manager,
+            dir.path(),
+            &format!("sleep 1; head -c {} > got.txt; mv got.txt done.txt", expected.len()),
+        );
+
+        let (big, rest) = expected.split_at(100_000);
+        manager.write(id, big).unwrap();
+        for piece in rest.as_bytes().chunks(7) {
+            manager.write(id, std::str::from_utf8(piece).unwrap()).unwrap();
+        }
+
+        let done = dir.path().join("done.txt");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(std::fs::read_to_string(&done).expect("all input must arrive") == expected, "input was reordered or damaged");
+        manager.close(id).unwrap();
     }
 
     #[test]
