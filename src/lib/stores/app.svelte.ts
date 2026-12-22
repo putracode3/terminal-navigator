@@ -167,6 +167,13 @@ class AppStore {
 		this.searchFocusRequest += 1;
 	}
 
+	/** v3.25: the rebindable `sidebar.clearSearch` shortcut (Ctrl+Shift+F) —
+	 *  empties the query only. Filters and keyboard focus stay as they are, so
+	 *  it can be pressed from inside a terminal without interrupting typing. */
+	clearSearch() {
+		this.search = "";
+	}
+
 	/** ADR-0014: called after either `initStore` or `migrateAndLoad`
 	 *  resolves — same end state either way, so one method covers both. */
 	finishLoading(entries: SidebarEntryDto[]) {

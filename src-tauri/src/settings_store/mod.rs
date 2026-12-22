@@ -162,6 +162,8 @@ fn default_keybindings() -> HashMap<String, String> {
         ("terminal.previousTab", "Ctrl+Shift+Tab"),
         ("sidebar.toggle", "Ctrl+B"),
         ("sidebar.search", "Ctrl+F"),
+        ("sidebar.toggleActive", "Alt+Shift+A"),
+        ("sidebar.clearSearch", "Ctrl+Shift+F"),
     ]
     .into_iter()
     .map(|(action, combo)| (action.to_string(), combo.to_string()))
@@ -207,17 +209,22 @@ pub fn load(path: &Path) -> Result<Settings, SettingsStoreError> {
 /// `HashMap<String, String>` only ever deserializes the keys that were
 /// actually persisted, so `#[serde(default)]` on the `keybindings` field
 /// itself can't help here. Without this, every action added to the registry
-/// after a user's first save (this app has no "unbind" — every action always
-/// has exactly one combo, so an absent key can only mean "didn't exist yet
-/// when this file was written," never a deliberate removal to detect and
+/// after a user's first save (this app has no "unbind", so an absent key can
+/// only mean "didn't exist yet when this file was written," never a deliberate removal to detect and
 /// preserve) would be silently unreachable for them forever: neither this
 /// module's own `validate()` nor the frontend's `settings.svelte.ts`
 /// (`apply()` replaces its keybindings state wholesale from whatever this
 /// function returns, no merge of its own) ever fills the gap. Only adds
 /// missing action ids; never touches one the user already rebound.
+///
+/// A default combo the user already gave to another action is skipped: adding
+/// it would create a duplicate that `validate()` rejects, blocking every later
+/// save. The new action then stays unbound ("—" in Settings) until rebound.
 fn backfill_missing_keybindings(settings: &mut Settings) {
     for (action, combo) in default_keybindings() {
-        settings.keybindings.entry(action).or_insert(combo);
+        if !settings.keybindings.values().any(|used| *used == combo) {
+            settings.keybindings.entry(action).or_insert(combo);
+        }
     }
 }
 
@@ -352,9 +359,9 @@ mod tests {
     }
 
     #[test]
-    fn defaults_include_all_twenty_registry_actions() {
+    fn defaults_include_all_registry_actions() {
         let settings = Settings::default();
-        assert_eq!(settings.keybindings.len(), 20);
+        assert_eq!(settings.keybindings.len(), 22);
         assert_eq!(settings.keybindings.get("clipboard.copyParagraph"), Some(&"Ctrl+Alt+C".to_string()));
         assert_eq!(settings.keybindings.get("clipboard.copy"), Some(&"Ctrl+Shift+C".to_string()));
         assert_eq!(settings.keybindings.get("pane.moveFocusDown"), Some(&"Alt+ArrowDown".to_string()));
@@ -369,6 +376,8 @@ mod tests {
         assert_eq!(settings.keybindings.get("terminal.previousTab"), Some(&"Ctrl+Shift+Tab".to_string()));
         assert_eq!(settings.keybindings.get("sidebar.toggle"), Some(&"Ctrl+B".to_string()));
         assert_eq!(settings.keybindings.get("sidebar.search"), Some(&"Ctrl+F".to_string()));
+        assert_eq!(settings.keybindings.get("sidebar.toggleActive"), Some(&"Alt+Shift+A".to_string()));
+        assert_eq!(settings.keybindings.get("sidebar.clearSearch"), Some(&"Ctrl+Shift+F".to_string()));
     }
 
     /// Regression: adding `glass_intensity` (FR-14) must not orphan the
@@ -463,6 +472,31 @@ mod tests {
             Some(&"Ctrl+Alt+H".to_string()),
             "the user's own rebind must survive backfill unchanged"
         );
+    }
+
+    /// A new action's default may already be taken by a combo the user chose
+    /// for something else. Backfilling it anyway would create a duplicate
+    /// that `validate()` rejects, so every later settings save would fail.
+    #[test]
+    fn load_leaves_a_new_action_unbound_when_its_default_combo_is_taken() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(
+            &path,
+            r#"{
+                "theme_preset": "dracula",
+                "keybindings": {"sidebar.search": "Ctrl+Shift+F"},
+                "sidebar_position": "left"
+            }"#,
+        )
+        .unwrap();
+
+        let settings = load(&path).unwrap();
+
+        assert_eq!(settings.keybindings.get("sidebar.search"), Some(&"Ctrl+Shift+F".to_string()));
+        assert_eq!(settings.keybindings.get("sidebar.clearSearch"), None);
+        assert_eq!(settings.keybindings.get("sidebar.toggleActive"), Some(&"Alt+Shift+A".to_string()));
+        save(&path, &settings).expect("settings must stay saveable after backfill");
     }
 
     #[test]

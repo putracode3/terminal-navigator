@@ -25,7 +25,9 @@ export type ActionId =
 	| "terminal.nextTab"
 	| "terminal.previousTab"
 	| "sidebar.toggle"
-	| "sidebar.search";
+	| "sidebar.search"
+	| "sidebar.toggleActive"
+	| "sidebar.clearSearch";
 
 export interface KeybindingActionDef {
 	id: ActionId;
@@ -33,7 +35,7 @@ export interface KeybindingActionDef {
 	group: "Clipboard" | "Panes" | "Terminal" | "Tabs" | "Sidebar";
 }
 
-/** The 20-action registry (architecture.md §5.6) — order here is the order
+/** The 22-action registry (architecture.md §5.6) — order here is the order
  * rows render in the Settings panel (components.md, Keybinding Row /
  * Settings Panel pattern). */
 export const KEYBINDING_ACTIONS: KeybindingActionDef[] = [
@@ -66,6 +68,11 @@ export const KEYBINDING_ACTIONS: KeybindingActionDef[] = [
 	// the standard Ctrl+F convention. Works with no active tab, like
 	// sidebar.toggle above, and does not toggle any sidebar state itself.
 	{ id: "sidebar.search", label: "Focus project search", group: "Sidebar" },
+	// v3.25: keyboard path for the Title Bar's Active-terminals toggle, and a
+	// query-only clear that leaves filters and keyboard focus alone (unlike the
+	// field's ✕ / Escape, which reset the filters too).
+	{ id: "sidebar.toggleActive", label: "Show active terminals only", group: "Sidebar" },
+	{ id: "sidebar.clearSearch", label: "Clear project search", group: "Sidebar" },
 ];
 
 export function actionLabel(id: string): string {
@@ -104,6 +111,8 @@ export const DEFAULT_KEYBINDINGS: Record<ActionId, string> = {
 	"terminal.previousTab": "Ctrl+Shift+Tab",
 	"sidebar.toggle": "Ctrl+B",
 	"sidebar.search": "Ctrl+F",
+	"sidebar.toggleActive": "Alt+Shift+A",
+	"sidebar.clearSearch": "Ctrl+Shift+F",
 };
 
 /** Physical-key based (like the app's existing Ctrl+Shift+C/V checks used

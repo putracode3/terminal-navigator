@@ -601,7 +601,7 @@ N/A — cards are laid out in a 2-column CSS grid (`grid-template-columns: repea
 
 ## Keybinding Row (v1.6, FR-13)
 
-**Purpose:** One row per rebindable action (architecture.md §5.6's registry — 20 actions as of architecture v1.28: clipboard, panes, terminal, tabs, sidebar) — shows the action's current combo and lets the user capture a new one, with live conflict detection.
+**Purpose:** One row per rebindable action (architecture.md §5.6's registry — 22 actions as of architecture v1.32: clipboard, panes, terminal, tabs, sidebar) — shows the action's current combo and lets the user capture a new one, with live conflict detection.
 **Use instead:** This is specific to the fixed action registry; don't repurpose it for arbitrary "pick a value from a list" needs — use Menu for those.
 
 ### Anatomy
@@ -759,6 +759,8 @@ The close button's hover is the one deliberate deviation from plain `ghost`: ins
 
 **Search field & clear control (v3.7):**
 
+**Clear shortcut (v3.25):** `sidebar.clearSearch` (default Ctrl+Shift+F) empties the query **only**. Unlike ✕ and Escape it leaves every filter and the keyboard focus alone, so it works from inside a terminal. ✕ does not advertise it, because the two do different things.
+
 The clear control is the app's existing ✕ close glyph (Modal, error banner, session sub-item), repurposed as "clear", and it clears **both** things that can narrow the list at once — the search query and the active-only filter — because that is the single question the user is asking: "show me everything again."
 
 | Property | Value |
@@ -869,7 +871,7 @@ Manual, session-only (not persisted across restarts) sidebar controls, reached f
 #### Active-terminals toggle (v3.22)
 The "Active" filter is the one the user reaches for most, so it is a **dedicated toggle button** in the Title Bar tools group — one click, no menu — instead of a menu item. Same predicate as before (project scope: at least one open terminal session) and it still combines (AND) with the menu filters and the search query.
 - **Placement:** between the sidebar toggle and the funnel. Ghost icon `Button`, 16×16 inline SVG `currentColor`: a terminal window with a `>` prompt (outline when off, filled when on).
-- **State:** constant accessible name "Active terminals only" + `aria-pressed` (v3.11 rule: never a flipping label). Tooltip carries the action — "Show only projects with open terminals" / "Show all projects".
+- **State:** constant accessible name "Active terminals only" + `aria-pressed` (v3.11 rule: never a flipping label). Tooltip carries the action — "Show only projects with open terminals" / "Show all projects", followed by the live `sidebar.toggleActive` binding (v3.25, default Alt+Shift+A), omitted when unbound.
 - **Pressed look:** background `--color-primary-bg-subtle` (the sidebar's running-project wash, so the button and the rows it filters share one colour), icon `--color-text` (not `--color-primary`: green-600 on the dark surface is ≈3:1, too marginal for a state cue), plus a `--border-width-md` `--color-primary` bar along the bottom edge inset `--space-2` per side, so the state reads without relying on the wash alone. Hover keeps the wash.
 - **Funnel independence:** the funnel's filled glyph, dot and "(N on)" tooltip count only Invalid path / Git changes. The result count and the search ✕ ("Clear search and filters") still treat Active as a filter, and the ✕ resets it.
 

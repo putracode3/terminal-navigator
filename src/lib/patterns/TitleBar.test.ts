@@ -195,9 +195,9 @@ describe("TitleBar — Active terminals toggle (v3.22)", () => {
 
 	it("tooltip states the action; the funnel stays unmarked while only this filter is on", async () => {
 		render(TitleBar);
-		expect(tooltipFor(toggle())).toBe("Show only projects with open terminals");
+		expect(tooltipFor(toggle())).toBe("Show only projects with open terminals (Alt+Shift+A)");
 		await fireEvent.click(toggle());
-		expect(tooltipFor(toggle())).toBe("Show all projects");
+		expect(tooltipFor(toggle())).toBe("Show all projects (Alt+Shift+A)");
 		expect(screen.getByRole("button", { name: "Filter projects" }).parentElement).not.toHaveClass("filtering");
 	});
 });
@@ -386,6 +386,14 @@ describe("TitleBar — shortcut tooltips and filter indicator (v3.10)", () => {
 		// The search field deliberately has no tooltip: it would cover the first
 		// dropdown result (review M1); the placeholder names it instead.
 		expect(tooltipFor(screen.getByLabelText("Search projects"))).toBeNull();
+	});
+
+	it("shows the sidebar.toggleActive binding on the Active-terminals toggle", async () => {
+		render(TitleBar);
+		const button = screen.getByRole("button", { name: "Active terminals only" });
+		expect(tooltipFor(button)).toBe("Show only projects with open terminals (Alt+Shift+A)");
+		await fireEvent.click(button);
+		expect(tooltipFor(button)).toBe("Show all projects (Alt+Shift+A)");
 	});
 
 	it("follows a rebound shortcut and drops the suffix when unbound", () => {

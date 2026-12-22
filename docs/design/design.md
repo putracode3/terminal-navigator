@@ -1,6 +1,6 @@
 # Design System — Terminal Navigator
 
-> Version 3.23 · 2026-12-20 · Status: approved
+> Version 3.25 · 2026-12-22 · Status: approved
 > Files: design.md (this file, rules & rationale) · tokens.css / tokens.json (values) · components.md (component specs)
 > Source docs: docs/prd-terminal-navigator.md (v1.28) · docs/backend/architecture.md (v1.27)
 
@@ -539,6 +539,7 @@ You are implementing UI for this project. Follow these rules:
 |---|---|---|
 | 3.18 | 2026-12-19 | EVOLVE per direct product request (enhancement round; backend ADR-0016 in the same change-set): the Title Bar's active-only filter button becomes a **filter menu** of three combinable (AND) filters — *Active projects*, *Invalid path* (folder missing), *Git changes* (uncommitted tracked changes; unknown never matches). `Menu` gains **checkable** items (`menuitemcheckbox`, `aria-checked`, ✓ gutter) and `keepOpen`; `Button` gains `ariaHasPopup`. The funnel's name is now constant "Filter projects" with `aria-haspopup`/`aria-expanded` (replaces v3.11's `aria-pressed` for this control); the result count now shows whenever the list is narrowed (query **or** filter); the ✕ clear resets query and every filter. No new tokens. The path/git status passes move out of `Sidebar` into a renderless `ProjectStatus` (the Sidebar unmounts when hidden; the Title Bar count must not). Full spec: components.md → "Sidebar filters". |
 | 3.23 | 2026-12-20 | REMOVE per direct product request: the pane header's **"Restored" chip** (v3.8, FR-19) is gone, along with its runtime `restored` flag. Session restore itself is unchanged; a restored pane's header looks like any other. PRD FR-19 criterion amended in the same change-set. |
+| 3.25 | 2026-12-22 | EVOLVE per direct product request: keyboard shortcuts `sidebar.toggleActive` (Alt+Shift+A) and `sidebar.clearSearch` (Ctrl+Shift+F, query only — filters and focus stay). The Active-terminals tooltip shows its live binding. Behavioral only, no new tokens. |
 | 3.24 | 2026-12-20 | EVOLVE per direct product request: each row of a grouped list gets a **branch** — a short horizontal tick (`--space-2`, 1px `--color-border-strong`) from the guide line to the row, so the group reads as a list. Decorative, no new tokens. |
 | 3.23 | 2026-12-20 | EVOLVE per direct product request: **tree guide line** — a 1px `--color-border-strong` vertical line down the left edge of a grouped project's session list and of a folder's member list, marking each as one group. Decorative, no new tokens. |
 | 3.22 | 2026-12-20 | EVOLVE per direct product request: the **Active filter gets its own toggle button** in the Title Bar tools group (components.md, *Active-terminals toggle*), because it is the most-used filter. The funnel menu keeps Invalid path and Git changes; its filled glyph, dot, "(N on)" tooltip and *Clear filters* now cover only those two. Pressed look = primary wash + bottom bar, icon in `--color-text` (green-600 ≈3:1 on dark). No new tokens. |

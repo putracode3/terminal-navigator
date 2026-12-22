@@ -129,6 +129,20 @@
 			return;
 		}
 
+		// v3.25: also sidebar chrome, so also ahead of the tab/pane guard.
+		if (matchesCombo(e, kb["sidebar.toggleActive"])) {
+			e.preventDefault();
+			e.stopPropagation();
+			appStore.toggleFilter("active");
+			return;
+		}
+		if (matchesCombo(e, kb["sidebar.clearSearch"])) {
+			e.preventDefault();
+			e.stopPropagation();
+			appStore.clearSearch();
+			return;
+		}
+
 		const tabId = terminalStore.activeTabId;
 		const tab = terminalStore.activeTab;
 		if (!tabId || !tab) return;

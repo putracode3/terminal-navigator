@@ -94,6 +94,8 @@ beforeEach(() => {
 	settingsStore.keybindings = { ...DEFAULT_KEYBINDINGS };
 	appStore.sidebarHidden = false;
 	appStore.searchFocusRequest = 0;
+	appStore.search = "";
+	appStore.clearFilters();
 	vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => setTimeout(() => cb(0), 0));
 	vi.stubGlobal(
 		"ResizeObserver",
@@ -726,5 +728,78 @@ describe("TerminalArea — sidebar.search shortcut (Ctrl+F)", () => {
 
 		await fireEvent.keyDown(window, { altKey: true, shiftKey: true, code: "KeyF" });
 		expect(appStore.searchFocusRequest).toBe(1);
+	});
+});
+
+describe("TerminalArea — sidebar.toggleActive shortcut (Alt+Shift+A)", () => {
+	const press = () => fireEvent.keyDown(window, { altKey: true, shiftKey: true, code: "KeyA" });
+
+	it("toggles only the Active filter, with no active tab", async () => {
+		render(TerminalArea);
+		expect(terminalStore.activeTabId).toBeNull();
+		appStore.sidebarFilters.dirty = true;
+
+		await press();
+		expect(appStore.sidebarFilters).toEqual({ active: true, invalid: false, dirty: true });
+
+		await press();
+		expect(appStore.sidebarFilters).toEqual({ active: false, invalid: false, dirty: true });
+	});
+
+	it("respects a rebound combo", async () => {
+		settingsStore.keybindings = { ...DEFAULT_KEYBINDINGS, "sidebar.toggleActive": "Ctrl+Alt+A" };
+		render(TerminalArea);
+
+		await press();
+		expect(appStore.sidebarFilters.active).toBe(false);
+
+		await fireEvent.keyDown(window, { ctrlKey: true, altKey: true, code: "KeyA" });
+		expect(appStore.sidebarFilters.active).toBe(true);
+	});
+});
+
+describe("TerminalArea — sidebar.clearSearch shortcut (Ctrl+Shift+F)", () => {
+	const press = () => fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, code: "KeyF" });
+
+	it("clears the query but keeps filters, and does not request search focus", async () => {
+		render(TerminalArea);
+		appStore.search = "alpha";
+		appStore.sidebarFilters.active = true;
+
+		await press();
+		expect(appStore.search).toBe("");
+		expect(appStore.sidebarFilters.active).toBe(true);
+		expect(appStore.searchFocusRequest).toBe(0);
+	});
+
+	it("respects a rebound combo", async () => {
+		settingsStore.keybindings = { ...DEFAULT_KEYBINDINGS, "sidebar.clearSearch": "Ctrl+Alt+F" };
+		render(TerminalArea);
+		appStore.search = "alpha";
+
+		await press();
+		expect(appStore.search).toBe("alpha");
+
+		await fireEvent.keyDown(window, { ctrlKey: true, altKey: true, code: "KeyF" });
+		expect(appStore.search).toBe("");
+	});
+});
+
+describe("TerminalArea — v3.25 sidebar shortcuts own the keystroke", () => {
+	it.each([
+		["sidebar.toggleActive", { altKey: true, shiftKey: true, code: "KeyA" }],
+		["sidebar.clearSearch", { ctrlKey: true, shiftKey: true, code: "KeyF" }],
+	])("%s must not also reach xterm as terminal input", async (_id, init) => {
+		render(TerminalArea);
+		terminalStore.openTab("proj-a", "a", "/a");
+		await flush();
+
+		const event = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+		const stopPropagationSpy = vi.spyOn(event, "stopPropagation");
+		window.dispatchEvent(event);
+		await flush();
+
+		expect(stopPropagationSpy).toHaveBeenCalled();
+		expect(event.defaultPrevented).toBe(true);
 	});
 });

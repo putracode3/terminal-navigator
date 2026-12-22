@@ -149,6 +149,8 @@ Aplikasi desktop (Rust + Tauri) yang berfungsi sebagai **project launcher + term
     - [ ] Every app shortcut (clipboard copy/paste, split-pane, close pane/tab, open in new tab, etc.) can be rebound to a different key combination
     - [ ] Assigning a combination already used by another action is blocked/flagged with a conflict warning before it's saved
     - [ ] Rebound shortcuts persist across restarts and take effect immediately
+    - [ ] **v1.32:** the Active-terminals filter can be toggled (default Alt+Shift+A) and the project search text cleared (default Ctrl+Shift+F) from the keyboard, including while a terminal has focus or no tab is open; clearing leaves filters and keyboard focus unchanged
+    - [ ] **v1.32:** a shortcut added by an app update never takes a combination the user already assigned; it starts unbound instead
   - **Sidebar position:**
     - [ ] User can toggle the sidebar between left and right
     - [ ] Chosen position persists across restarts
@@ -424,6 +426,7 @@ User wants a properly installed package from the start (not just running from so
 ## 13. Changelog
 | Version | Date | Change |
 |---|---|---|
+| 1.32 | 2026-12-22 | FR-13 (no new FR): two more rebindable shortcuts per direct product request — toggle the Active-terminals filter (Alt+Shift+A) and clear the project search text (Ctrl+Shift+F; filters and focus unchanged). Design v3.25, architecture v1.32. |
 | 1.31 | 2026-12-20 | FR-19: removed the "Restored" pane-header chip acceptance criterion per direct product request (design v3.23). Layout restore behaviour is unchanged. |
 | 1.30 | 2026-12-20 | Title Bar search (sits with FR-11 sidebar behaviour; no new FR): choosing a result with Enter or click now moves keyboard focus into the active terminal pane; search matching documented as case-insensitive (design v3.21). Tests: `focus-active-terminal.test.ts` (3), `TitleBar.test.ts` (+2). |
 | 1.29 | 2026-12-19 | Sidebar filtering extended per direct product request (no new FR; sits with FR-11/FR-01 sidebar behaviour): the active-only filter becomes a **filter menu** of combinable (AND) filters — *Active projects*, *Invalid path* (folder missing on disk), *Git changes* (uncommitted changes to tracked files) — plus a search result count ("3/24") and match highlighting. Session-only state. "Git changes" is the first feature that runs `git` (ADR-0016); unknown status (not a repo / no git / timeout) never matches. Routed via ui-ux-designer (design v3.18) + system-architect (ADR-0016) in the same change-set. |

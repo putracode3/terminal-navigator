@@ -86,8 +86,8 @@ describe("actionLabel", () => {
 });
 
 describe("KEYBINDING_ACTIONS / DEFAULT_KEYBINDINGS", () => {
-	it("has exactly 20 actions, matching architecture.md §5.6's registry", () => {
-		expect(KEYBINDING_ACTIONS).toHaveLength(20);
+	it("has exactly 22 actions, matching architecture.md §5.6's registry", () => {
+		expect(KEYBINDING_ACTIONS).toHaveLength(22);
 	});
 
 	it("pane.move{Left,Right,Up,Down} default to Alt+Shift+Arrow*, pairing with pane.moveFocus*'s plain Alt+Arrow*", () => {
@@ -107,6 +107,11 @@ describe("KEYBINDING_ACTIONS / DEFAULT_KEYBINDINGS", () => {
 
 	it("sidebar.search defaults to Ctrl+F", () => {
 		expect(DEFAULT_KEYBINDINGS["sidebar.search"]).toBe("Ctrl+F");
+	});
+
+	it("sidebar.toggleActive / sidebar.clearSearch default to Alt+Shift+A / Ctrl+Shift+F", () => {
+		expect(DEFAULT_KEYBINDINGS["sidebar.toggleActive"]).toBe("Alt+Shift+A");
+		expect(DEFAULT_KEYBINDINGS["sidebar.clearSearch"]).toBe("Ctrl+Shift+F");
 	});
 
 	it("every action has a default combo, and every default combo is unique", () => {

@@ -424,7 +424,10 @@
 					size="icon"
 					ariaLabel="Active terminals only"
 					ariaPressed={appStore.sidebarFilters.active}
-					tooltip={appStore.sidebarFilters.active ? "Show all projects" : "Show only projects with open terminals"}
+					tooltip={withShortcut(
+						appStore.sidebarFilters.active ? "Show all projects" : "Show only projects with open terminals",
+						"sidebar.toggleActive",
+					)}
 					onclick={() => appStore.toggleFilter("active")}
 				>
 					{#if appStore.sidebarFilters.active}
