@@ -26,11 +26,17 @@ export interface ThemePresetDef {
  *  identity is what keeps design.md §4.6 Finding 2 true (terminal-pane
  *  translucency is inert on the default preset, because the preset composites
  *  over itself) — see `appDefaultTheme` below. */
+//
+// `selectionBackground` (design.md §4.5b) is set only on the presets where
+// xterm's default, 30% white, fails: it is invisible on a light background and
+// swallows Solarized Dark's grey text. Opaque on purpose — FR-15 empties the
+// theme background, and xterm would blend a translucent value against black.
 const APP_DEFAULT_LIGHT: ITheme = {
 	background: "#F3F4F7",
 	foreground: "#14161B",
 	cursor: "#16741C",
 	cursorAccent: "#F3F4F7",
+	selectionBackground: "#BED0EE",
 	// Systematic inversion of the dark variant, including bright*: on a light
 	// background the emphatic direction is DARKER, so bright* sits below its
 	// normal counterpart rather than above it (design.md §4.5a). `black` takes
@@ -148,6 +154,7 @@ export const THEME_PRESETS: ThemePresetDef[] = [
 			foreground: "#839496",
 			cursor: "#93A1A1",
 			cursorAccent: "#002B36",
+			selectionBackground: "#083E55",
 			black: "#073642",
 			red: "#DC322F",
 			green: "#859900",
@@ -178,6 +185,7 @@ export const THEME_PRESETS: ThemePresetDef[] = [
 			foreground: "#657B83",
 			cursor: "#586E75",
 			cursorAccent: "#FDF6E3",
+			selectionBackground: "#D2E1E0",
 			black: "#073642",
 			red: "#DC322F",
 			green: "#859900",
@@ -204,6 +212,7 @@ export const THEME_PRESETS: ThemePresetDef[] = [
 			foreground: "#24292F",
 			cursor: "#24292F",
 			cursorAccent: "#FFFFFF",
+			selectionBackground: "#C2DAF6",
 			black: "#24292F",
 			red: "#CF222E",
 			green: "#116329",

@@ -40,6 +40,7 @@ const termInstance = {
 		wheelEventHandler = handler;
 	}),
 	getSelection: getSelectionMock,
+	clearSelection: vi.fn(),
 	hasSelection: () => !!getSelectionMock(),
 	modes: { mouseTrackingMode: "none" as string },
 	paste: pasteMock,
@@ -76,6 +77,25 @@ vi.mock("@xterm/addon-web-links", () => ({
 	WebLinksAddon: vi.fn(function WebLinksAddon(handler: (event: MouseEvent, uri: string) => void) {
 		webLinksHandler = handler;
 		return {};
+	}),
+}));
+
+const findNextMock = vi.fn();
+const findPreviousMock = vi.fn();
+const clearDecorationsMock = vi.fn();
+const searchDisposeMock = vi.fn();
+let searchResultsCallback: ((r: { resultIndex: number; resultCount: number }) => void) | undefined;
+vi.mock("@xterm/addon-search", () => ({
+	SearchAddon: vi.fn(function SearchAddon() {
+		return {
+			findNext: findNextMock,
+			findPrevious: findPreviousMock,
+			clearDecorations: clearDecorationsMock,
+			dispose: searchDisposeMock,
+			onDidChangeResults: (cb: typeof searchResultsCallback) => {
+				searchResultsCallback = cb;
+			},
+		};
 	}),
 }));
 
@@ -149,6 +169,11 @@ beforeEach(() => {
 	readTextMock.mockReset();
 	readTextMock.mockResolvedValue("");
 	getSelectionMock.mockReset();
+	findNextMock.mockReset();
+	findPreviousMock.mockReset();
+	clearDecorationsMock.mockReset();
+	searchDisposeMock.mockReset();
+	searchResultsCallback = undefined;
 	pasteMock.mockClear();
 	refreshMock.mockClear();
 	listenMock.mockClear();
@@ -915,5 +940,130 @@ describe("TerminalPane — attach after the listeners exist (debugger session 20
 		expect(attachTerminalMock).toHaveBeenCalledWith("s1");
 		expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("attachTerminal(s1) failed"), expect.anything());
 		errorSpy.mockRestore();
+	});
+});
+
+describe("TerminalPane — FR-20: find in terminal (terminal.find)", () => {
+	const props = { sessionId: "s1", focused: true, onFocus: () => {}, onExit: () => {} };
+	const findField = () => screen.queryByRole("textbox", { name: "Find in terminal" }) as HTMLInputElement | null;
+
+	async function pressFind() {
+		const event = new KeyboardEvent("keydown", { code: "KeyF", ctrlKey: true, altKey: true, cancelable: true });
+		const passedToShell = keyEventHandler!(event);
+		await vi.advanceTimersByTimeAsync(0);
+		return { event, passedToShell };
+	}
+
+	it("Ctrl+Alt+F opens the bar with the field focused, and never reaches the shell", async () => {
+		render(TerminalPane, props);
+		expect(findField()).toBeNull();
+		const { event, passedToShell } = await pressFind();
+		expect(passedToShell).toBe(false);
+		expect(event.defaultPrevented).toBe(true);
+		expect(document.activeElement).toBe(findField());
+	});
+
+	it("respects a rebound combo", async () => {
+		settingsStore.keybindings = { ...DEFAULT_KEYBINDINGS, "terminal.find": "Ctrl+Alt+G" };
+		render(TerminalPane, props);
+		expect((await pressFind()).passedToShell).toBe(true);
+		expect(findField()).toBeNull();
+	});
+
+	it("searches from the newest output upward as the user types, ignoring case", async () => {
+		render(TerminalPane, props);
+		await pressFind();
+		await fireEvent.input(findField()!, { target: { value: "err" } });
+		expect(findPreviousMock).toHaveBeenLastCalledWith("err", expect.objectContaining({ caseSensitive: false }));
+		searchResultsCallback!({ resultIndex: 2, resultCount: 3 });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(screen.getByRole("status").textContent).toBe("3/3");
+	});
+
+	it("Shift+Enter steps to the next match", async () => {
+		render(TerminalPane, props);
+		await pressFind();
+		await fireEvent.input(findField()!, { target: { value: "err" } });
+		await fireEvent.keyDown(findField()!, { key: "Enter", shiftKey: true });
+		expect(findNextMock).toHaveBeenCalledWith("err", expect.anything());
+	});
+
+	it("Match case searches again, case-sensitively", async () => {
+		render(TerminalPane, props);
+		await pressFind();
+		await fireEvent.input(findField()!, { target: { value: "Err" } });
+		await fireEvent.click(screen.getByRole("button", { name: "Match case" }));
+		expect(findPreviousMock).toHaveBeenLastCalledWith("Err", expect.objectContaining({ caseSensitive: true }));
+	});
+
+	it("emptying the field clears highlights and the count", async () => {
+		render(TerminalPane, props);
+		await pressFind();
+		await fireEvent.input(findField()!, { target: { value: "err" } });
+		searchResultsCallback!({ resultIndex: 0, resultCount: 3 });
+		await fireEvent.input(findField()!, { target: { value: "" } });
+		expect(clearDecorationsMock).toHaveBeenCalled();
+		expect(screen.getByRole("status").textContent).toBe("");
+	});
+
+	it("starts from a single-line selection, but not a multi-line one", async () => {
+		getSelectionMock.mockReturnValue("ENOENT");
+		const { unmount } = render(TerminalPane, props);
+		await pressFind();
+		expect(findField()!.value).toBe("ENOENT");
+		expect(findPreviousMock).toHaveBeenCalledWith("ENOENT", expect.anything());
+		unmount();
+
+		getSelectionMock.mockReturnValue("a\nb");
+		render(TerminalPane, props);
+		await pressFind();
+		expect(findField()!.value).toBe("");
+	});
+
+	it("Escape closes the bar, removes the highlights and returns focus to the terminal", async () => {
+		render(TerminalPane, props);
+		await pressFind();
+		termInstance.focus.mockClear();
+		await fireEvent.keyDown(findField()!, { key: "Escape" });
+		expect(findField()).toBeNull();
+		expect(searchDisposeMock).toHaveBeenCalledTimes(1);
+		expect(termInstance.focus).toHaveBeenCalled();
+	});
+
+	it("removes the highlights when the pane is remounted with the bar open", async () => {
+		const { unmount } = render(TerminalPane, props);
+		await pressFind();
+		unmount();
+		expect(searchDisposeMock).toHaveBeenCalledTimes(1);
+	});
+
+	it("clicking into the bar of an unfocused pane does not send focus to the terminal", async () => {
+		const { rerender } = render(TerminalPane, props);
+		await pressFind();
+		await rerender({ ...props, focused: false });
+		findField()!.focus();
+		termInstance.focus.mockClear();
+		await rerender({ ...props, focused: true });
+		expect(termInstance.focus).not.toHaveBeenCalled();
+	});
+
+	it("pressing the shortcut again only refocuses the field — it does not skip a match", async () => {
+		render(TerminalPane, props);
+		await pressFind();
+		await fireEvent.input(findField()!, { target: { value: "err" } });
+		getSelectionMock.mockReturnValue("Err"); // the current match, selected by the addon
+		findPreviousMock.mockClear();
+		await pressFind();
+		expect(findPreviousMock).not.toHaveBeenCalled();
+		expect(findField()!.value).toBe("err");
+		expect(document.activeElement).toBe(findField());
+	});
+
+	it("is offered in the right-click menu", async () => {
+		const { container } = render(TerminalPane, props);
+		await fireEvent.contextMenu(container.querySelector(".pane")!);
+		await fireEvent.click(screen.getByRole("menuitem", { name: "Find…" }));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(document.activeElement).toBe(findField());
 	});
 });

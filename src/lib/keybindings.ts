@@ -21,6 +21,7 @@ export type ActionId =
 	| "pane.moveDown"
 	| "terminal.zoomIn"
 	| "terminal.zoomOut"
+	| "terminal.find"
 	| "terminal.closeSession"
 	| "terminal.nextTab"
 	| "terminal.previousTab"
@@ -35,7 +36,7 @@ export interface KeybindingActionDef {
 	group: "Clipboard" | "Panes" | "Terminal" | "Tabs" | "Sidebar";
 }
 
-/** The 22-action registry (architecture.md §5.6) — order here is the order
+/** The 23-action registry (architecture.md §5.6) — order here is the order
  * rows render in the Settings panel (components.md, Keybinding Row /
  * Settings Panel pattern). */
 export const KEYBINDING_ACTIONS: KeybindingActionDef[] = [
@@ -59,6 +60,7 @@ export const KEYBINDING_ACTIONS: KeybindingActionDef[] = [
 	{ id: "pane.moveDown", label: "Move pane down", group: "Panes" },
 	{ id: "terminal.zoomIn", label: "Zoom in", group: "Terminal" },
 	{ id: "terminal.zoomOut", label: "Zoom out", group: "Terminal" },
+	{ id: "terminal.find", label: "Find in terminal", group: "Terminal" },
 	{ id: "terminal.closeSession", label: "Close terminal", group: "Terminal" },
 	{ id: "terminal.nextTab", label: "Next tab", group: "Tabs" },
 	{ id: "terminal.previousTab", label: "Previous tab", group: "Tabs" },
@@ -103,6 +105,8 @@ export const DEFAULT_KEYBINDINGS: Record<ActionId, string> = {
 	"pane.moveDown": "Alt+Shift+ArrowDown",
 	"terminal.zoomIn": "Ctrl+=",
 	"terminal.zoomOut": "Ctrl+-",
+	// Not Ctrl+Shift+F, the usual terminal convention: sidebar.clearSearch has it.
+	"terminal.find": "Ctrl+Alt+F",
 	// Closes the *focused pane*, not the whole tab — and the tab goes with it
 	// only when that was its last pane (`closePane`'s own rule). Matches
 	// Tilix/Terminator, whose Ctrl+Shift+W this deliberately mirrors.

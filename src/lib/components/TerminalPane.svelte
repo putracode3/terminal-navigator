@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy, onMount, tick } from "svelte";
+	import { onDestroy, onMount, tick, untrack } from "svelte";
 	import { listen } from "@tauri-apps/api/event";
 	import { writeText, readText } from "@tauri-apps/plugin-clipboard-manager";
 	import { Terminal } from "@xterm/xterm";
@@ -7,6 +7,7 @@
 	import { fitTerminal } from "$lib/terminal-fit";
 	import { preserveSoftWrapOnErase } from "$lib/terminal-wrap";
 	import { WebLinksAddon } from "@xterm/addon-web-links";
+	import { SearchAddon } from "@xterm/addon-search";
 	import "@xterm/xterm/css/xterm.css";
 	import { openUrl } from "@tauri-apps/plugin-opener";
 	import { writeTerminal, resizeTerminal, attachTerminal } from "$lib/api";
@@ -18,6 +19,8 @@
 	import { themeStore } from "$lib/stores/theme.svelte";
 	import { matchesCombo } from "$lib/keybindings";
 	import { joinWrappedParagraphs } from "$lib/copy-paragraph";
+	import { FIND_HIGHLIGHT_LIMIT, searchDecorations, type FindResult } from "$lib/terminal-find";
+	import FindBar from "./FindBar.svelte";
 	import Menu, { type MenuItemDef } from "./Menu.svelte";
 	import { settingsStore } from "$lib/stores/settings.svelte";
 	import { getTerminalHandle, registerTerminalHandle, type TerminalHandle } from "$lib/terminal-registry";
@@ -133,6 +136,9 @@
 			const newTerm = new Terminal({
 				fontFamily: cssVar("--font-family-mono"),
 				fontSize,
+				// Match highlighting (FR-20) uses registerDecoration, which xterm
+				// still gates as proposed API; without this it throws.
+				allowProposedApi: true,
 				// FR-13/design.md §4.5: a named preset's full Theme (background,
 				// foreground, cursor, cursorAccent, all 16 ANSI colors) —
 				// replaces the old partial CSS-var-derived object that left the
@@ -297,6 +303,12 @@
 				return false;
 			}
 
+			if (matchesCombo(event, settingsStore.keybindings["terminal.find"])) {
+				event.preventDefault();
+				openFind();
+				return false;
+			}
+
 			if (matchesCombo(event, settingsStore.keybindings["terminal.zoomIn"])) {
 				event.preventDefault();
 				applyZoom(FONT_SIZE_STEP);
@@ -398,16 +410,22 @@
 		if (containerEl) handle.resizeObserver.observe(containerEl);
 	});
 
-	// Deliberately does NOT unsubscribe/dispose anything — this component can
+	// Deliberately does NOT unsubscribe/dispose any session resource — this component can
 	// be destroyed for reasons that have nothing to do with the session
 	// actually closing (see `handle`'s own doc comment above, and
 	// `$lib/terminal-registry`). Real teardown happens exactly once, via
 	// `disposeTerminalHandle`, called by whichever code path just confirmed
 	// the session's shell process is genuinely gone.
-	onDestroy(() => {});
+	// The search addon is the exception: it belongs to this instance's find
+	// bar, and its highlights would otherwise outlive the bar on a remount.
+	onDestroy(() => searchAddon?.dispose());
 
 	$effect(() => {
-		if (focused && active) term?.focus();
+		if (!focused || !active) return;
+		// Focus that just moved into this pane's own find bar is what made the
+		// pane focused; taking it back would make the field unclickable.
+		if (untrack(() => findBar?.hasFocus())) return;
+		term?.focus();
 	});
 
 	/** Regression: switching tabs away and back left a backgrounded split's
@@ -458,6 +476,73 @@
 			.catch((err) => console.error("clipboard read failed:", err));
 	}
 
+	// FR-20: find in terminal. The addon exists only while the bar is open —
+	// it re-searches after every burst of output, which an idle pane must not
+	// pay for, and disposing it cancels a pending re-search that would
+	// otherwise clear the user's selection just after closing.
+	let findBar: ReturnType<typeof FindBar> | undefined = $state();
+	let findOpen = $state(false);
+	let findQuery = $state("");
+	let findCaseSensitive = $state(false);
+	let findResult = $state<FindResult | null>(null);
+	let searchAddon: SearchAddon | undefined;
+
+	function openFind() {
+		if (!term) return;
+		// Already open: just return to the field. Searching again would step
+		// past the current match.
+		if (!searchAddon) {
+			const selection = term.getSelection();
+			if (selection && !selection.includes("\n")) findQuery = selection;
+			searchAddon = new SearchAddon({ highlightLimit: FIND_HIGHLIGHT_LIMIT });
+			searchAddon.onDidChangeResults(({ resultIndex, resultCount }) => {
+				findResult = { index: resultIndex, count: resultCount };
+			});
+			term.loadAddon(searchAddon);
+			find("previous");
+		}
+		findOpen = true;
+		tick().then(() => findBar?.focusField());
+	}
+
+	function closeFind() {
+		searchAddon?.dispose();
+		searchAddon = undefined;
+		findResult = null;
+		findOpen = false;
+		// The current match stays selected, so it can be copied.
+		term?.focus();
+	}
+
+	function find(direction: "previous" | "next") {
+		if (!searchAddon || !findQuery) return;
+		const options = {
+			caseSensitive: findCaseSensitive,
+			decorations: searchDecorations(getThemePreset(settingsStore.themePreset, themeStore.resolved).theme),
+		};
+		if (direction === "previous") searchAddon.findPrevious(findQuery, options);
+		else searchAddon.findNext(findQuery, options);
+	}
+
+	function handleFindQuery(query: string) {
+		findQuery = query;
+		if (query) {
+			find("previous");
+		} else {
+			searchAddon?.clearDecorations();
+			term?.clearSelection();
+			findResult = null;
+		}
+	}
+
+	function toggleFindCase() {
+		findCaseSensitive = !findCaseSensitive;
+		// Start again from the newest output rather than stepping past the
+		// current match, which may still be a match.
+		term?.clearSelection();
+		find("previous");
+	}
+
 	let menuOpen = $state(false);
 	let menuAnchor = $state<{ x: number; y: number } | null>(null);
 	let menuItems = $state<MenuItemDef[]>([]);
@@ -483,6 +568,7 @@
 					]
 				: []),
 			{ label: "Paste", onSelect: act(pasteClipboard) },
+			{ label: "Find…", onSelect: act(openFind) },
 		];
 		menuAnchor = { x: e.clientX, y: e.clientY };
 		menuOpen = true;
@@ -518,6 +604,21 @@
 	<div class="xterm-container" bind:this={containerEl}></div>
 	<Menu open={menuOpen} items={menuItems} anchorPosition={menuAnchor} onClose={() => (menuOpen = false)} />
 </div>
+{#if findOpen}
+	<!-- Outside .pane: clicks and right-clicks here are not the terminal's. -->
+	<FindBar
+		bind:this={findBar}
+		query={findQuery}
+		caseSensitive={findCaseSensitive}
+		result={findResult}
+		onQuery={handleFindQuery}
+		onToggleCase={toggleFindCase}
+		onPrevious={() => find("previous")}
+		onNext={() => find("next")}
+		onClose={closeFind}
+		{onFocus}
+	/>
+{/if}
 
 <style>
 	.pane {

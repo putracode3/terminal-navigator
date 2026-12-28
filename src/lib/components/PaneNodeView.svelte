@@ -373,6 +373,12 @@
 		opacity: 1;
 	}
 
+	/* The Find Bar (v3.26) takes the same corner; hidden, not covered, so its
+	   buttons can't take keyboard focus underneath. */
+	.pane-body:has(:global(.find-bar)) .pane-toolbar {
+		display: none;
+	}
+
 	.pane-toolbar button {
 		background: var(--color-surface-elevated);
 		border: var(--border-width-sm) solid var(--color-border-strong);

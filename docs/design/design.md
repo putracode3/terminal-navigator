@@ -1,6 +1,6 @@
 # Design System — Terminal Navigator
 
-> Version 3.25 · 2026-12-22 · Status: approved
+> Version 3.26 · 2026-12-28 · Status: approved
 > Files: design.md (this file, rules & rationale) · tokens.css / tokens.json (values) · components.md (component specs)
 > Source docs: docs/prd-terminal-navigator.md (v1.28) · docs/backend/architecture.md (v1.27)
 
@@ -198,6 +198,21 @@ Until v2.6 every preset was dark, justified as "extending the app's dark-only st
 
 Solarized Light and GitHub Light are reproduced verbatim from their upstream definitions and are **not** held to that AA bar — the same stance already taken for Dracula, Nord, and Solarized Dark. These are third-party reference palettes whose recognizability *is* the feature; silently "fixing" their contrast would make them no longer the palette the user asked for. This asymmetry is deliberate: we own App Default, so we hold it to our standard; we don't own the others, so we ship them faithfully.
 
+
+#### 4.5b Match highlight and selection colours (v3.26, FR-20)
+
+- **Match:** the preset's own `background` mixed 20% towards its own `yellow` (computed in `src/lib/terminal-find.ts`, never hand-picked). Default text keeps at least 3.4:1 on it in every preset, 10:1 or more on App Default.
+- **Current match:** the selection colour plus a 1px outline in the preset's `foreground` (at least 4.1:1 against the background), so it does not depend on colour alone.
+- **Selection:** xterm's default (30% white) stays on App Default Dark, Dracula and Nord. It failed on the other four: 1.00–1.03:1 against a light background, which is invisible, and it left Solarized Dark's text at 1.8:1. Those set `selectionBackground`, their background mixed towards their own blue:
+
+| Preset | `selectionBackground` | vs background | default text on it |
+|---|---|---|---|
+| App Default Light | `#BED0EE` | 1.42:1 | 11.59:1 |
+| Solarized Dark | `#083E55` | 1.31:1 | 3.63:1 |
+| Solarized Light | `#D2E1E0` | 1.25:1 | 3.31:1 |
+| GitHub Light | `#C2DAF6` | 1.43:1 | 10.22:1 |
+
+The value must be an opaque hex: with a transparent window (§4.7) xterm would blend a translucent one against black. This adds a slot upstream does not define; the third-party palettes' own colours stay verbatim (§8). Solarized's text is below AA on its own background too (4.1–4.8:1), so 3:1 is the floor here. `terminal-find.test.ts` checks all of the above.
 
 ### 4.6 Glass surfaces (FR-14, v2.0) — app-chrome tokens only, and only where the effect can actually exist
 
@@ -540,6 +555,7 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 | Version | Date | Change |
 |---|---|---|
 | 3.23 | 2026-12-20 | REMOVE per direct product request: the pane header's **"Restored" chip** (v3.8, FR-19) is gone, along with its runtime `restored` flag. Session restore itself is unchanged; a restored pane's header looks like any other. PRD FR-19 criterion amended in the same change-set. |
+| 3.26 | 2026-12-28 | EVOLVE for PRD FR-20: new **Find Bar** component (components.md) and §4.5b, match highlight and selection colours for terminal presets. Fixes selected text being invisible on light presets. No new app-chrome tokens. |
 | 3.25 | 2026-12-22 | EVOLVE per direct product request: keyboard shortcuts `sidebar.toggleActive` (Alt+Shift+A) and `sidebar.clearSearch` (Ctrl+Shift+F, query only — filters and focus stay). The Active-terminals tooltip shows its live binding. Behavioral only, no new tokens. |
 | 3.24 | 2026-12-20 | EVOLVE per direct product request: each row of a grouped list gets a **branch** — a short horizontal tick (`--space-2`, 1px `--color-border-strong`) from the guide line to the row, so the group reads as a list. Decorative, no new tokens. |
 | 3.23 | 2026-12-20 | EVOLVE per direct product request: **tree guide line** — a 1px `--color-border-strong` vertical line down the left edge of a grouped project's session list and of a folder's member list, marking each as one group. Decorative, no new tokens. |

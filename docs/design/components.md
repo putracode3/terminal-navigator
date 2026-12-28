@@ -500,6 +500,53 @@ The overlay's highlighted half previews the *resulting* pane's approximate bound
 
 ---
 
+## Find Bar (v3.26, FR-20)
+
+**Purpose:** Searches one pane's terminal text. Floats over the top-right corner of the pane body.
+
+### Anatomy
+1. Text field — placeholder "Find…", accessible name "Find in terminal"
+2. Count — "3/24", "1000+", "No results"; empty when the field is empty
+3. Match case toggle ("Aa")
+4. Previous match (↑), Next match (↓)
+5. Close (✕)
+
+### Sizes
+| Part | Value |
+|---|---|
+| Position | `--space-2` from the pane body's top and right; `--z-sticky` |
+| Bar | padding and gap `--space-1`; `--radius-md`; `--shadow-md`; bg `--color-surface-elevated`; border `--border-width-sm` `--color-border-strong` |
+| Field | height `--control-height-sm`; 12rem preferred, shrinks first in a narrow pane; `--text-xs` |
+| Buttons | `--control-height-sm` square, 16px / 1.5-stroke SVG icons |
+
+### States
+| State | Visual change |
+|---|---|
+| field focused | border `--color-primary` |
+| button hover | bg `--color-surface`, icon `--color-text` |
+| button focus-visible | inset `--color-focus` ring |
+| Previous/Next with an empty field | disabled, opacity 0.4 |
+| Match case on | bg `--color-primary-bg-subtle`, text `--color-text`, `--border-width-md` primary bar at the bottom (same look as the Title Bar's Active-terminals toggle) |
+
+Match and current-match colours belong to the terminal preset, not to app chrome: design.md §4.5b.
+
+### Behavior
+- Opens with `terminal.find` (Ctrl+Alt+F) from a focused terminal, or right-click → "Find…". Pressing the shortcut again returns to the field and selects its text, without moving to another match.
+- Enter = previous (older, upwards) match, Shift+Enter = next. Terminal output grows downwards, so the search starts at the newest line and Enter goes back in time.
+- Escape anywhere in the bar closes it and returns focus to the terminal.
+- Focusing the bar focuses its pane, so pane shortcuts act on the pane being searched.
+- While open it replaces the split buttons, which use the same corner. The pane's split shortcuts still work.
+
+### Accessibility
+- `role="search"`; the count is a `role="status"` live region; Match case is an `aria-pressed` toggle with a constant name.
+- Every icon button has an accessible name and a tooltip with its key.
+
+### Do / Don't
+- ❌ Don't: give the bar its own row in the layout. That would resize the terminal and make full-screen programs redraw.
+- ❌ Don't: hardcode a highlight colour. It has to stay readable on seven terminal backgrounds.
+
+---
+
 ## Modal / Dialog
 
 **Purpose:** Focused, blocking interaction for a self-contained task: Add/Edit Project form, confirmations (close tab/pane with running process, delete project). The Migration prompt (v3.0, was "Unlock screen") is a **full-page** pattern, not a Modal (see Patterns).
