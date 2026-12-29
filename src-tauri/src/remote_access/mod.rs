@@ -99,6 +99,8 @@ pub trait RemoteHost: Send + Sync + 'static {
     fn split_pane(&self, session: Uuid);
     /// Ends this terminal and what runs in it. The phone has asked its user.
     fn close_pane(&self, session: Uuid);
+    /// The same for all terminals of a tab.
+    fn close_tab(&self, tab: &str);
     /// Gives the terminal this many rows and columns instead of its pane's;
     /// `None` gives it back to the pane.
     fn fit(&self, session: Uuid, size: Option<(u16, u16)>);

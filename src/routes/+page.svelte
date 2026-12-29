@@ -44,6 +44,7 @@
 				openProject: handleOpenProject,
 				splitPane: (session) => terminalArea?.splitForPhone(session),
 				closePane: (session) => terminalArea?.closeForPhone(session),
+				closeTab: (tab) => terminalArea?.closeTabForPhone(tab),
 			})
 			.catch((err) => console.error("remote access unavailable:", errorMessage(err)));
 	});

@@ -336,6 +336,8 @@ enum FromPhone {
     Split { session: Uuid },
     /// Closes one of the terminals on screen.
     Close { session: Uuid },
+    /// Closes a tab with all its terminals; it need not be on screen.
+    CloseTab { tab: String },
 }
 
 #[derive(Serialize)]
@@ -534,6 +536,12 @@ async fn talk(shared: &Shared, mut socket: WebSocket) -> Result<(), ()> {
                                 shared.host.close_pane(session);
                             }
                         }
+                        Ok(FromPhone::CloseTab { tab }) if typing.allowed() => {
+                            typing = Typing(Some(Instant::now()));
+                            if shared.host.workspace().tabs.iter().any(|t| t.id == tab) {
+                                shared.host.close_tab(&tab);
+                            }
+                        }
                         Ok(FromPhone::Fit { session, size: None }) => {
                             if fitted.as_ref().is_some_and(|f| f.1 == session) {
                                 fitted = None;
@@ -555,7 +563,8 @@ async fn talk(shared: &Shared, mut socket: WebSocket) -> Result<(), ()> {
                             | FromPhone::Fit { .. }
                             | FromPhone::Start { .. }
                             | FromPhone::Split { .. }
-                            | FromPhone::Close { .. },
+                            | FromPhone::Close { .. }
+                            | FromPhone::CloseTab { .. },
                         ) => {
                             typing = Typing::default();
                             fitted = None;

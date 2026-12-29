@@ -423,6 +423,7 @@ Aplikasi desktop (Rust + Tauri) yang berfungsi sebagai **project launcher + term
   - [x] What is typed goes to the pane with the bright frame only, and typing locks if that pane is closed on the computer
   - [x] While Type is on, "+" in a pane's caption opens a shell beside it in the same folder, dividing the longer side on the computer. The new pane is selected and can be typed into
   - [x] While Type is on, "✕" in a pane's caption closes it, after a question on the phone and none on the computer. Typing goes on in the panes left
+  - [x] While Type is on, "✕" beside a tab's name in the list closes the whole session, after a question on the phone and none on the computer (v1.53)
   - [x] A page left open on the phone loads itself again when it reconnects to an updated app
   - [x] The phone gets names of projects and sidebar folders, never paths, setup commands or notes
   - [ ] Checked on a real phone
@@ -430,8 +431,6 @@ Aplikasi desktop (Rust + Tauri) yang berfungsi sebagai **project launcher + term
 
 ### 4.3 Future Backlog
 - ~~Program status (FR-28) on the phone's page~~ — shipped
-- Close a whole session (a tab with all its panes) from the phone, after a question, only while Type is on (author request 2026-12-29). Closing one pane exists: "✕" in its caption while Type is on
-- Larger button icons on the phone, as SVG from a free icon set instead of text characters: the arrows in the row of keys above all, also ☰, ⤢, +, ✕ (author request 2026-12-29)
 - Notifications that programs send themselves (OSC 9 and 777), for those without OSC 7501
 - ~~Search/filter across project list~~ — shipped (Title Bar search, v1.29)
 - ~~Configurable scrollback length~~ — shipped as FR-21
@@ -566,8 +565,8 @@ User wants a properly installed package from the start (not just running from so
 Older entries: [`docs/archive/changelog.md`](archive/changelog.md). Keep about the five newest here.
 | Version | Date | Change |
 |---|---|---|
+| 1.53 | 2026-12-29 | FR-29: closing a session from the phone; SVG icons there. |
 | 1.52 | 2026-12-29 | FR-29: panes scroll on a phone held upright. Queued: closing a session from the phone, larger SVG icons there. |
 | 1.51 | 2026-12-29 | FR-13: Settings in categories. |
 | 1.50 | 2026-12-29 | FR-29: adding and closing panes from the phone, moved into scope by the author. |
 | 1.49 | 2026-12-29 | FR-29: the phone's page follows an update of the app by itself. |
-| 1.48 | 2026-12-29 | FR-29 after first use: the split stays until one pane is enlarged on request; writing first, then sending, on a phone on its side. |

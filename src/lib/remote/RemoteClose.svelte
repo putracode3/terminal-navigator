@@ -1,10 +1,15 @@
 <script lang="ts">
-	// FR-29 — asks before a pane is closed from the phone. The computer does not
+	// FR-29 — asks before a pane or a session is closed from the phone. The computer does not
 	// ask again: nobody may be there to answer.
 	import { onMount } from "svelte";
 	import Button from "$lib/components/Button.svelte";
 
-	let { label, onAnswer }: { label: string; onAnswer: (close: boolean) => void } = $props();
+	let { label, text = "Anything still running in it stops.", action = "Close pane", onAnswer }: {
+		label: string;
+		text?: string;
+		action?: string;
+		onAnswer: (close: boolean) => void;
+	} = $props();
 
 	let dialog: HTMLDialogElement;
 	// Escape and Android's Back close it, which means no.
@@ -19,10 +24,10 @@
 
 <dialog bind:this={dialog} class="liquid" role="alertdialog" aria-labelledby="close-title" aria-describedby="close-text" oncancel={() => onAnswer(false)}>
 	<h1 id="close-title">Close {label}?</h1>
-	<p id="close-text">Anything still running in it stops.</p>
+	<p id="close-text">{text}</p>
 	<div class="answers">
 		<Button variant="ghost" onclick={() => answer(false)}>Keep open</Button>
-		<Button onclick={() => answer(true)}>Close pane</Button>
+		<Button onclick={() => answer(true)}>{action}</Button>
 	</div>
 </dialog>
 

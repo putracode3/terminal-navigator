@@ -1,6 +1,6 @@
 # Design System — Terminal Navigator
 
-> Version 3.43 · 2026-12-29 · Status: approved
+> Version 3.44 · 2026-12-29 · Status: approved
 > Files: design.md (this file, rules & rationale) · tokens.css / tokens.json (values) · components.md (component specs)
 > Source docs: docs/prd-terminal-navigator.md (v1.28) · docs/backend/architecture.md (v1.27)
 
@@ -580,8 +580,8 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 | Version | Date | Change |
 |---|---|---|
 | 3.23 | 2026-12-20 | REMOVE per direct product request: the pane header's **"Restored" chip** (v3.8, FR-19) is gone, along with its runtime `restored` flag. Session restore itself is unchanged; a restored pane's header looks like any other. PRD FR-19 criterion amended in the same change-set. |
+| 3.44 | 2026-12-29 | The phone: closing a session, SVG icons from Lucide (components.md → Remote access). No new token. |
 | 3.43 | 2026-12-29 | The phone held upright: panes in a column that scrolls, 60% of the screen each (components.md → Remote access). No new token. |
 | 3.42 | 2026-12-29 | Settings in five categories (components.md → Settings Panel). New tokens: `--modal-width-settings`, `--modal-height-settings`, `--settings-categories-width`. |
 | 3.41 | 2026-12-29 | The phone: "+" and "✕" in a pane's caption while Type is on, and the question before closing (components.md → Remote access). No new token. |
 | 3.40 | 2026-12-29 | The phone: the split stays until a pane is enlarged on request; a field to write in on its side (components.md → Remote access). No new token. |
-| 3.39 | 2026-12-29 | FR-29: split panes, drawer and closed projects on the phone (§4.8 rules 7-8, components.md → Remote access). No new token. |

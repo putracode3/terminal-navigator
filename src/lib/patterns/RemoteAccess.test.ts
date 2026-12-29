@@ -116,7 +116,7 @@ describe("the question about a new phone", () => {
 
 describe("remoteStore", () => {
 	it("re-reads the status when told, and answers snapshot requests", async () => {
-		await remoteStore.start({ openProject: vi.fn(), splitPane: vi.fn(), closePane: vi.fn() });
+		await remoteStore.start({ openProject: vi.fn(), splitPane: vi.fn(), closePane: vi.fn(), closeTab: vi.fn() });
 		const phone = { id: "d", name: "P", pairedAt: "", connected: true };
 		api.remoteStatus.mockResolvedValue({ ...ON, devices: [phone, { ...phone, id: "e", connected: false }] });
 		listeners.get("remote-changed")!({ payload: null });
@@ -131,12 +131,14 @@ describe("remoteStore", () => {
 
 	it("opens the project a phone asks for, and no unknown one", async () => {
 		const open = vi.fn();
-		const [splitPane, closePane] = [vi.fn(), vi.fn()];
-		await remoteStore.start({ openProject: open, splitPane, closePane });
+		const [splitPane, closePane, closeTab] = [vi.fn(), vi.fn(), vi.fn()];
+		await remoteStore.start({ openProject: open, splitPane, closePane, closeTab });
 		listeners.get("remote-split-pane")!({ payload: "s" });
 		listeners.get("remote-close-pane")!({ payload: "t" });
 		expect(splitPane).toHaveBeenCalledExactlyOnceWith("s");
 		expect(closePane).toHaveBeenCalledExactlyOnceWith("t");
+		listeners.get("remote-close-tab")!({ payload: "u" });
+		expect(closeTab).toHaveBeenCalledExactlyOnceWith("u");
 		const project = { id: "p", name: "Shop", path: "/shop", setupCommands: [], notes: "" };
 		appStore.finishLoading([{ type: "project", ...project }]);
 		listeners.get("remote-open-project")!({ payload: "gone" });

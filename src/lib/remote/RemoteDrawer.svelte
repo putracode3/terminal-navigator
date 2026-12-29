@@ -3,6 +3,7 @@
 	// upright, beside them while it lies on its side.
 	import type { Snippet } from "svelte";
 	import Button from "$lib/components/Button.svelte";
+	import Icon from "./Icon.svelte";
 
 	let { open = $bindable(), docked, children }: { open: boolean; docked: boolean; children: Snippet } = $props();
 
@@ -17,20 +18,21 @@
 	});
 </script>
 
-<!-- Turning the phone closes and opens it in one go; "close" arrives after. -->
+<!-- Turning the phone closes and opens it in one go; "close" arrives after,
+     even when the drawer is gone by then. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog
 	bind:this={dialog}
 	class="liquid"
 	class:docked
 	aria-label="Terminals"
-	onclose={() => !dialog.open && (open = false)}
+	onclose={() => !dialog?.open && (open = false)}
 	onclick={(e) => e.target === dialog && (open = false)}
 >
 	<div class="content">
 		<header>
 			<h1>Terminals</h1>
-			<Button variant="ghost" ariaLabel="Close the list" onclick={() => (open = false)}>✕</Button>
+			<Button variant="ghost" ariaLabel="Close the list" onclick={() => (open = false)}><Icon name="close" /></Button>
 		</header>
 		{@render children()}
 	</div>

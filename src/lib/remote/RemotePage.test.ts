@@ -281,6 +281,32 @@ describe("the terminals (FR-29)", () => {
 		expect(sent("lock")).toHaveLength(0);
 	});
 
+	it("closes a session from the list only with Type on and after asking", async () => {
+		await connected();
+		expect(screen.queryByRole("button", { name: "Close session Shop" })).toBeNull();
+		await fireEvent.click(button("Type"));
+		await fireEvent.click(button("Close session Shop"));
+		expect(screen.getByRole("alertdialog", { name: "Close Shop?" })).toHaveTextContent("Its 2 terminals are closed");
+		await fireEvent.click(button("Keep open"));
+		expect(sent("closetab")).toEqual([]);
+		await fireEvent.click(button("Close session Shop"));
+		await fireEvent.click(button("Close session"));
+		expect(sent("closetab")).toEqual([{ type: "closetab", tab: "1" }]);
+		expect(screen.queryByRole("alertdialog")).toBeNull();
+	});
+
+	it("goes back to the list without a surprise after closing the session on screen", async () => {
+		await connected();
+		await fireEvent.click(button(/^1\. web/));
+		await fireEvent.click(button("Type"));
+		await fireEvent.click(button(/^Terminals/));
+		await fireEvent.click(button("Close session Shop"));
+		await fireEvent.click(button("Close session"));
+		says([docs]);
+		await waitFor(() => expect(button(/^docs/)).toBeInTheDocument());
+		expect(screen.queryByText(/was closed on the computer/)).toBeNull();
+	});
+
 	it("goes back to the list without a surprise after closing the last pane", async () => {
 		await connected();
 		await fireEvent.click(button(/^docs/));

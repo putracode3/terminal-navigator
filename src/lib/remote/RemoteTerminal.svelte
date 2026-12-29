@@ -9,6 +9,7 @@
 	import type { RemoteConnection } from "./connection.svelte";
 	import { TouchScroll, followTouch } from "./touch-scroll";
 	import { lastUsedRow, reveal } from "./reveal";
+	import Icon from "./Icon.svelte";
 	import RemoteStatus from "./RemoteStatus.svelte";
 	import type { ProgramState } from "$lib/program-status";
 
@@ -254,14 +255,14 @@
 					aria-label="New pane beside {label}"
 					disabled={!!connection.adding && !connection.adding.failed}
 					onmousedown={(e) => e.preventDefault()}
-					onclick={onSplit}>+</button
+					onclick={onSplit}><Icon name="plus" /></button
 				>
 			{/if}
 			{#if !alone}
-				<button type="button" class="tool" aria-label="Show only {label}" onclick={onEnlarge}>⤢</button>
+				<button type="button" class="tool" aria-label="Show only {label}" onclick={onEnlarge}><Icon name="enlarge" /></button>
 			{/if}
 			{#if connection.typing}
-				<button type="button" class="tool" aria-label="Close {label}" onmousedown={(e) => e.preventDefault()} onclick={onClose}>✕</button>
+				<button type="button" class="tool" aria-label="Close {label}" onmousedown={(e) => e.preventDefault()} onclick={onClose}><Icon name="close" /></button>
 			{/if}
 		</div>
 	{/if}
@@ -340,9 +341,10 @@
 		position: relative;
 		z-index: 1;
 		flex: none;
+		display: flex;
+		align-items: center;
+		justify-content: center;
 		width: calc(var(--space-1) * 11);
-		font-size: var(--text-base);
-		text-align: center;
 	}
 
 	/* 44px to touch, reaching a little into the terminal. */

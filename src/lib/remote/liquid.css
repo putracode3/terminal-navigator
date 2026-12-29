@@ -21,8 +21,10 @@
 	}
 }
 
-/* Controls on glass. design.md §7: touch targets of at least 44px. */
-.liquid .btn {
+/* Controls on glass. design.md §7: touch targets of at least 44px. The class
+   is named twice to win over Button's own styles, which are as specific as a
+   single one and may come later in the page. */
+.liquid .btn.btn {
 	min-width: calc(var(--space-1) * 11);
 	height: calc(var(--space-1) * 11);
 	border-radius: var(--radius-full);
@@ -33,17 +35,17 @@
 }
 
 /* A phone keeps "hover" on what was tapped last. */
-.liquid .btn-ghost:hover:not(:disabled) {
+.liquid .btn.btn-ghost:hover:not(:disabled) {
 	background: transparent;
 }
 
-.liquid .btn:active:not(:disabled) {
+.liquid .btn.btn:active:not(:disabled) {
 	background-color: var(--liquid-press);
 	transform: scale(0.92);
 }
 
-.liquid .btn-primary,
-.liquid .btn-primary:hover:not(:disabled) {
+.liquid .btn.btn-primary,
+.liquid .btn.btn-primary:hover:not(:disabled) {
 	background: var(--color-primary);
 	color: var(--color-on-primary);
 	box-shadow: inset 0 var(--border-width-sm) 0 var(--liquid-press);

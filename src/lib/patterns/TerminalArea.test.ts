@@ -879,4 +879,20 @@ describe("TerminalArea — a phone adds and closes panes (FR-29)", () => {
 		expect(closeTerminalMock).toHaveBeenCalledExactlyOnceWith(tab.focusedPaneId);
 		expect(closeGuard.question).toBeNull();
 	});
+
+	it("closes a tab with all its panes without asking, and ignores unknown tabs", async () => {
+		const { component } = render(TerminalArea);
+		const tab = terminalStore.openTab("proj-a", "a", "/a");
+		const other = terminalStore.openTab("proj-b", "b", "/b");
+		await component.splitForPhone(tab.focusedPaneId);
+		const sessions = root().children.map((pane) => pane.sessionId);
+		runningCommandsMock.mockResolvedValue(["vim"]);
+		await component.closeTabForPhone("gone");
+		expect(terminalStore.tabs).toHaveLength(2);
+		closeTerminalMock.mockClear();
+		await component.closeTabForPhone(tab.id);
+		expect(terminalStore.tabs.map((t) => t.id)).toEqual([other.id]);
+		expect(closeTerminalMock.mock.calls.map(([id]) => id)).toEqual(sessions);
+		expect(closeGuard.question).toBeNull();
+	});
 });

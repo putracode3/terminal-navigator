@@ -4,6 +4,7 @@
 	// phone on its side, it is written in a field that shows it, and sent whole.
 	import { untrack } from "svelte";
 	import Button from "$lib/components/Button.svelte";
+	import Icon, { type IconName } from "./Icon.svelte";
 	import { BACKSPACE, EMPTY, TypedText, controlCode, keyCode, pasted } from "./typed-text";
 
 	let { send, modes, compose = false, target = "", draft = $bindable("") }: {
@@ -17,13 +18,13 @@
 		draft?: string;
 	} = $props();
 
-	const KEYS = [
-		{ key: "Escape", name: "Esc", label: "Esc" },
-		{ key: "Tab", name: "Tab", label: "Tab" },
-		{ key: "ArrowLeft", name: "Left", label: "←" },
-		{ key: "ArrowDown", name: "Down", label: "↓" },
-		{ key: "ArrowUp", name: "Up", label: "↑" },
-		{ key: "ArrowRight", name: "Right", label: "→" },
+	const KEYS: { key: string; name: string; icon?: IconName }[] = [
+		{ key: "Escape", name: "Esc" },
+		{ key: "Tab", name: "Tab" },
+		{ key: "ArrowLeft", name: "Left", icon: "left" },
+		{ key: "ArrowDown", name: "Down", icon: "down" },
+		{ key: "ArrowUp", name: "Up", icon: "up" },
+		{ key: "ArrowRight", name: "Right", icon: "right" },
 	];
 
 	let field: HTMLTextAreaElement;
@@ -161,8 +162,8 @@
 		{#if compose && !draft}<span class="hint" aria-hidden="true">Type for {target}</span>{/if}
 	</div>
 	<Button variant="ghost" ariaPressed={ctrl} onclick={() => (ctrl = !ctrl)}>Ctrl</Button>
-	{#each KEYS as { key, name, label } (key)}
-		<Button variant="ghost" ariaLabel={name} onclick={() => press(key, ctrl)}>{label}</Button>
+	{#each KEYS as { key, name, icon } (key)}
+		<Button variant="ghost" ariaLabel={name} onclick={() => press(key, ctrl)}>{#if icon}<Icon name={icon} />{:else}{name}{/if}</Button>
 	{/each}
 	{#if compose}<Button onclick={submit}>Send</Button>{/if}
 </div>

@@ -1,6 +1,6 @@
 # System Architecture — Terminal Navigator
 
-> Version 1.51 · 2026-12-29 · Status: approved
+> Version 1.52 · 2026-12-29 · Status: approved
 > Package: architecture.md (this file) · adr/ (decision records)
 > Downstream: db-schema-designer → §5 (optional/light-touch — see note) · backend-implementer → all · design-implementer → §5.7 + §7 (frontend structure)
 > Source PRD: docs/prd-terminal-navigator.md (v1.29)
@@ -161,6 +161,8 @@ graph TB
 
 **Adding and closing panes (v1.51).** `split {session}` and `close {session}` count only for a viewed session while typing is unlocked; `split` also only below 64 viewed terminals. They become the events `remote-split-pane` and `remote-close-pane`, which `TerminalArea` handles: `splitForPhone` divides the pane's longer side, computed from the pane tree so that it works in a hidden tab, and `closeForPhone` skips FR-27's question, which nobody may be there to answer; the phone has asked. There is no reply: the phone finds the new pane by comparing the next `workspace` with the terminals it knew.
 
+**Closing a tab (v1.52).** `closetab {tab}` counts only while typing is unlocked and for a tab in the current workspace; it need not be viewed, as the phone's list offers it. It becomes the event `remote-close-tab`, handled by `closeTabForPhone`, also without FR-27's question.
+
 **Updates (v1.50).** `GET /api/me`, which the page asks before every connection, answers a paired phone with `x-page`, a hash of the page this app serves. If it differs from the first one seen, the page loads itself again instead of connecting. So messages may change between builds without support for older pages. Pages from before v1.50 have to be reloaded by hand once.
 
 ### 5.6e single_instance *(new, FR-26, ADR-0020)*
@@ -303,8 +305,8 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 
 | Version | Date | Change |
 |---|---|---|
+| 1.52 | 2026-12-29 | `closetab` from the phone (§5.6d). |
 | 1.51 | 2026-12-29 | `split` and `close` from the phone (§5.6d). |
 | 1.50 | 2026-12-29 | `x-page` on `/api/me`: an open page notices an updated app (§5.6d). |
 | 1.49 | 2026-12-29 | FR-29: several viewed terminals, projects and `start` in `remote_access` (§5.6d). |
 | 1.48 | 2026-12-29 | FR-28 on the phone: command `set_program_states`, optional field `status` per pane in the `workspace` message. |
-| 1.47 | 2026-12-29 | Feature (FR-28, ADR-0021): program status in the frontend (§5.6g). No new command, event or dependency. |

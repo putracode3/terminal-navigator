@@ -6,6 +6,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.48 | 2026-12-29 | FR-29 after first use: the split stays until one pane is enlarged on request; writing first, then sending, on a phone on its side. |
 | 1.47 | 2026-12-29 | Added FR-29 (split panes, drawer and closed projects on the phone). |
 | 1.46 | 2026-12-29 | FR-28: status on the phone's page. |
 | 1.45 | 2026-12-29 | Added FR-28 (see which terminal needs you); two ideas in the backlog. |
@@ -62,6 +63,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.47 | 2026-12-29 | Feature (FR-28, ADR-0021): program status in the frontend (§5.6g). No new command, event or dependency. |
 | 1.46 | 2026-12-29 | Feature (FR-27): new module `close_guard` (§5.6f), commands `running_commands` and `answer_close`, event `close-blocked`. SvelteKit's version name is now the app version instead of the build time. |
 | 1.45 | 2026-12-29 | Feature (FR-26, ADR-0020): new module `single_instance` (§5.6e), command line argument `--toggle`. No new dependency or IPC command. |
 | 1.44 | 2026-12-29 | Feature (FR-25): git status in the project list, frontend-only. New module `project_git` (§5.7); ADR-0016 amended: `git` also runs for projects with an open terminal. No new IPC command. |
@@ -114,6 +116,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 3.39 | 2026-12-29 | FR-29: split panes, drawer and closed projects on the phone (§4.8 rules 7-8, components.md → Remote access). No new token. |
 | 3.38 | 2026-12-29 | Program status in the phone's list (components.md → Program status). No new token. |
 | 3.37 | 2026-12-29 | Program status on sidebar rows and collapsed folders (components.md → Program status). No new token. |
 | 3.36 | 2026-12-29 | Close confirmation, and focus stays in a dialog when its backdrop is pressed (components.md → Modal / Dialog). No new token. |
@@ -178,6 +181,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.65 | 2026-12-29 | FR-29: 7 more Vitest tests; second round of §5.1i. |
 | 1.64 | 2026-12-29 | FR-29: 16 Vitest and 4 Rust tests; new charter §5.1i. |
 | 1.63 | 2026-12-29 | FR-28 on the phone: 2 Vitest tests, 1 Rust test extended. |
 | 1.62 | 2026-12-29 | FR-28: 30 Vitest tests; new charter §5.1h. |

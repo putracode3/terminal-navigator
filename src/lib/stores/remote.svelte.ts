@@ -26,6 +26,7 @@ class RemoteStore {
 		openProject: (project: ProjectDto) => void;
 		splitPane: (session: string) => unknown;
 		closePane: (session: string) => unknown;
+		closeTab: (tab: string) => unknown;
 	}): Promise<void> {
 		const report = (err: unknown) => console.error("remote access:", errorMessage(err));
 		await listen("remote-changed", () => this.refresh().catch(report));
@@ -46,6 +47,7 @@ class RemoteStore {
 		});
 		await listen<string>("remote-split-pane", ({ payload }) => phone.splitPane(payload));
 		await listen<string>("remote-close-pane", ({ payload }) => phone.closePane(payload));
+		await listen<string>("remote-close-tab", ({ payload }) => phone.closeTab(payload));
 		await this.refresh();
 	}
 }

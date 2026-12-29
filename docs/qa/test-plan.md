@@ -1,5 +1,5 @@
 # Test Plan — Terminal Navigator
-> Version 1.69 · 2026-12-29 · Mode context: program status (FR-28); ask before closing (FR-27); show from anywhere (FR-26); git status in the project list (FR-25); remote access (FR-24); synchronized input (FR-23); command-finished notifications (FR-22); scrollback length (FR-21); find in terminal (FR-20); session file hardening (audit L11); git pre-flight bypasses (audit M4); pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
+> Version 1.70 · 2026-12-29 · Mode context: program status (FR-28); ask before closing (FR-27); show from anywhere (FR-26); git status in the project list (FR-25); remote access (FR-24); synchronized input (FR-23); command-finished notifications (FR-22); scrollback length (FR-21); find in terminal (FR-20); session file hardening (audit L11); git pre-flight bypasses (audit M4); pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
 > Runner: `cargo test` (Rust, src-tauri) · Vitest (frontend, src) · CI: none yet (personal project, manual builds — see docs/ops/runbook.md §2 for the pre-flight gate that stands in for CI today)
 > Oracles: docs/prd-terminal-navigator.md (FR acceptance criteria) · docs/backend/architecture.md §9 (documented risks) · current behavior where neither specifies
 
@@ -338,6 +338,8 @@ Adding and closing panes, checked in the real app with an emulated phone and rea
 
 Scrolling the panes, in headless Chrome at 393×750 with touch events and a stand-in for the computer (four panes): a finger on a caption scrolls and stops at a pane, one in a terminal moves only its history; Type, a keyboard-sized window, enlarging and turning five times all end at the selected pane. Found this way, both fixed, neither visible to jsdom: hidden panes made the page scroll into nothing while one was enlarged, and turning the phone stopped at the wrong pane.
 
+Closing a session and the icons, same way against the production build at 393px and 360px: every button is 44px and on screen. Check looks against `vite build` + `vite preview`, not `vite dev`: the order of the styles differs, and there the glass buttons were 32px and grey until their rules were made more specific.
+
 **Not checked, needs a real phone:** that "+" opens or keeps the keyboard; turning it, the real keyboard's height and its Enter key in the field, Back closing the drawer, scrolling the column by a caption, also with the keyboard open.
 
 ### 5.1h Program status charter (FR-28)
@@ -387,8 +389,8 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 
 | Version | Date | Change |
 |---|---|---|
+| 1.70 | 2026-12-29 | Closing a session from the phone: 3 new Vitest and 1 Rust test, §5.1i. |
 | 1.69 | 2026-12-29 | Panes that scroll on the phone: 6 new Vitest tests, §5.1i. |
 | 1.68 | 2026-12-29 | Settings categories: 6 new Vitest tests; all five categories, the arrow keys and a 640px window looked at in the real app. Found on the way and fixed: closing Settings while recording a shortcut left every other Rebind button disabled. |
 | 1.67 | 2026-12-29 | Panes added and closed from the phone: 9 Vitest and 1 Rust test, §5.1i. |
 | 1.66 | 2026-12-29 | Reload after an update: 1 Vitest and 1 Rust test, §5.1i. |
-| 1.65 | 2026-12-29 | FR-29: 7 more Vitest tests; second round of §5.1i. |

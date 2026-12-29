@@ -2,6 +2,8 @@
 	// FR-24, FR-29 — every terminal and project of the computer: the first
 	// page, and what is in the drawer.
 	import Button from "$lib/components/Button.svelte";
+	import Icon from "./Icon.svelte";
+	import RemoteClose from "./RemoteClose.svelte";
 	import RemoteStatus from "./RemoteStatus.svelte";
 	import type { RemoteConnection } from "./connection.svelte";
 	import { paneLabel, panesOf, type RemoteTab } from "./layout";
@@ -14,6 +16,11 @@
 		/** Each group is a piece of glass of its own. */
 		glass?: boolean;
 	} = $props();
+
+	/** The tab the user is asked about; gone if it was closed meanwhile. */
+	let asked = $state<string | null>(null);
+	const toClose = $derived(connection.typing ? connection.tabs.find(({ id }) => id === asked) : undefined);
+	const ends = $derived(toClose ? panesOf(toClose.root).length : 0);
 
 	const closed = $derived(connection.projects.filter(({ id }) => !connection.tabs.some((tab) => tab.project === id)));
 	const opening = $derived(connection.opening);
@@ -32,7 +39,12 @@
 	{@const panes = panesOf(tab.root)}
 	{@const here = current?.tab === tab.id}
 	<section>
-		<h2>{tab.name}</h2>
+		<div class="heading">
+			<h2>{tab.name}</h2>
+			{#if connection.typing}
+				<button type="button" class="close" aria-label="Close session {tab.name}" onclick={() => (asked = tab.id)}><Icon name="close" /></button>
+			{/if}
+		</div>
 		<div class="group" class:liquid={glass}>
 			{#each panes as { session } (session)}
 				{@render row(
@@ -84,6 +96,18 @@
 	</section>
 {/if}
 
+{#if toClose}
+	<RemoteClose
+		label={toClose.name}
+		text={ends > 1 ? `Its ${ends} terminals are closed, and anything still running in them stops.` : undefined}
+		action="Close session"
+		onAnswer={(yes) => {
+			if (yes && toClose) connection.closeTab(toClose);
+			asked = null;
+		}}
+	/>
+{/if}
+
 <style>
 	section {
 		display: flex;
@@ -102,6 +126,28 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
+	}
+
+	.close {
+		display: grid;
+		flex: none;
+		place-items: center;
+		width: calc(var(--space-1) * 11);
+		height: calc(var(--space-1) * 11);
+		margin-right: var(--space-2);
+		padding: 0;
+		border: 0;
+		border-radius: var(--radius-full);
+		background: transparent;
+		color: var(--color-text);
+	}
+
+	.close:active {
+		background: var(--liquid-press);
+	}
+
+	.close:focus-visible {
+		outline: var(--border-width-md) solid var(--color-text);
 	}
 
 	.switch {

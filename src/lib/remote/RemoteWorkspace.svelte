@@ -3,6 +3,7 @@
 	// above them and the row of keys below.
 	import { flushSync, untrack } from "svelte";
 	import Button from "$lib/components/Button.svelte";
+	import Icon from "./Icon.svelte";
 	import RemoteClose from "./RemoteClose.svelte";
 	import RemoteTerminal from "./RemoteTerminal.svelte";
 	import TypingKeys from "./TypingKeys.svelte";
@@ -179,13 +180,13 @@
 	<header role="toolbar" aria-label="Terminal" tabindex="-1" onmousedown={(e) => connection.typing && e.preventDefault()}>
 		<div class="liquid title">
 			<Button variant="ghost" ariaLabel={waiting ? "Terminals, one needs you" : "Terminals"} ariaExpanded={menuOpen} onclick={onMenu}>
-				<span class="menu" class:waiting>☰</span>
+				<span class="menu" class:waiting><Icon name="menu" /></span>
 			</Button>
 			<h1>{several && full ? paneLabel(tab, active) : tab.name}</h1>
 		</div>
 		<div class="liquid tools">
 			{#if several && enlarged}
-				<Button ariaLabel="Show all panes" onclick={() => (enlarged = false)}>⤢</Button>
+				<Button ariaLabel="Show all panes" onclick={() => (enlarged = false)}><Icon name="shrink" /></Button>
 			{/if}
 			<Button variant={connection.typing ? "primary" : "ghost"} ariaPressed={connection.typing} onclick={toggleTyping}>Type</Button>
 				<Button variant="ghost" ariaLabel="Smaller text" onclick={() => terminals[active]?.zoom(-1)}>A−</Button>

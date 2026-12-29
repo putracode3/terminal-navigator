@@ -359,6 +359,13 @@ export class RemoteConnection {
 		this.send({ type: "close", session });
 	}
 
+	/** Ends all terminals of this tab on the computer. */
+	closeTab(tab: RemoteTab): void {
+		if (!this.typing) return;
+		this.closing.push(...panesOf(tab.root).map((pane) => pane.session));
+		this.send({ type: "closetab", tab: tab.id });
+	}
+
 	input(session: string, data: string): void {
 		if (!this.typing) return;
 		for (let start = 0; start < data.length; ) {

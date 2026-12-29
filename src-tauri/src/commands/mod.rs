@@ -899,6 +899,10 @@ impl RemoteHost for AppRemoteHost {
         let _ = self.0.emit("remote-close-pane", session.to_string());
     }
 
+    fn close_tab(&self, tab: &str) {
+        let _ = self.0.emit("remote-close-tab", tab);
+    }
+
     fn fit(&self, session: Uuid, size: Option<(u16, u16)>) {
         // The pane decides its terminal's size, so it has to know.
         let _ = self.0.emit("remote-fit", PhoneSize { session_id: session.to_string(), size });

@@ -29,6 +29,7 @@ struct Desktop {
     opened: Mutex<Vec<Uuid>>,
     split: Mutex<Vec<Uuid>>,
     closed: Mutex<Vec<Uuid>>,
+    closed_tabs: Mutex<Vec<String>>,
 }
 
 struct Host(Arc<Desktop>, Uuid);
@@ -47,6 +48,9 @@ impl RemoteHost for Host {
     }
     fn close_pane(&self, session: Uuid) {
         self.0.closed.lock().unwrap().push(session);
+    }
+    fn close_tab(&self, tab: &str) {
+        self.0.closed_tabs.lock().unwrap().push(tab.into());
     }
     fn watch(&self, session: Uuid, viewer: Viewer) -> bool {
         if (session != self.1 && !self.0.more.lock().unwrap().contains(&session)) || *self.0.ended.lock().unwrap() {
@@ -633,6 +637,21 @@ async fn a_phone_splits_and_closes_only_what_it_shows_and_only_after_unlocking()
     eventually(|| (!f.desktop.closed.lock().unwrap().is_empty()).then_some(())).await;
     assert_eq!(*f.desktop.split.lock().unwrap(), [f.session]);
     assert_eq!(*f.desktop.closed.lock().unwrap(), [f.session]);
+}
+
+#[tokio::test]
+async fn a_phone_closes_a_tab_only_if_it_exists_and_only_after_unlocking() {
+    let f = Fixture::new().await;
+    let mut phone = f.viewing("$ ", 0).await;
+    say(&mut phone, r#"{"type":"closetab","tab":"tab"}"#).await;
+    assert_eq!(next(&mut phone).await, serde_json::json!({"type": "typing", "on": false}));
+    assert!(f.desktop.closed_tabs.lock().unwrap().is_empty());
+    say(&mut phone, r#"{"type":"unlock"}"#).await;
+    assert_eq!(next(&mut phone).await["on"], true);
+    say(&mut phone, r#"{"type":"closetab","tab":"other"}"#).await;
+    say(&mut phone, r#"{"type":"closetab","tab":"tab"}"#).await;
+    eventually(|| (!f.desktop.closed_tabs.lock().unwrap().is_empty()).then_some(())).await;
+    assert_eq!(*f.desktop.closed_tabs.lock().unwrap(), ["tab"]);
 }
 
 #[tokio::test]

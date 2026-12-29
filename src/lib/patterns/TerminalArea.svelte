@@ -16,7 +16,10 @@
 	async function closePane(tabId: string, sessionId: string) {
 		// It may have been closed another way while the question was open.
 		if (terminalStore.getPaneCwd(tabId, sessionId) === undefined) return;
-		const { closedSessionIds } = terminalStore.closePane(tabId, sessionId);
+		await end(terminalStore.closePane(tabId, sessionId).closedSessionIds);
+	}
+
+	async function end(closedSessionIds: string[]) {
 		for (const id of closedSessionIds) {
 			try {
 				await closeTerminal(id);
@@ -58,6 +61,11 @@
 	export async function closeForPhone(sessionId: string) {
 		const pane = terminalStore.paneShare(sessionId);
 		if (pane) await closePane(pane.tabId, sessionId);
+	}
+
+	/** The same for a tab with all its panes. */
+	export async function closeTabForPhone(tabId: string) {
+		if (terminalStore.tabs.some((tab) => tab.id === tabId)) await end(terminalStore.closeTab(tabId));
 	}
 
 	function handleResizeSplit(tabId: string, splitId: string, sizes: number[]) {
