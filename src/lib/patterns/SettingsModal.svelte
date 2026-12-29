@@ -138,7 +138,7 @@
 		return groups;
 	});
 
-	const restoreSessionOptions = [
+	const onOffOptions = [
 		{ value: "on", label: "On" },
 		{ value: "off", label: "Off" },
 	];
@@ -352,13 +352,29 @@
 		</section>
 
 		<section>
+			<h3>Notifications</h3>
+			<!-- FR-22 / components.md v3.28. -->
+			<p class="hint">Notify when a long command finishes</p>
+			<SegmentedControl
+				options={onOffOptions}
+				value={settingsStore.notifyCommandFinished ? "on" : "off"}
+				onChange={(value) => {
+					settingsError = "";
+					settingsStore.setNotifyCommandFinished(value === "on").catch((e) => (settingsError = errorMessage(e)));
+				}}
+				ariaLabel="Notify when a long command finishes"
+			/>
+			<p class="hint">Only for commands that ran 10 seconds or more in a terminal you are not looking at.</p>
+		</section>
+
+		<section>
 			<h3>Session</h3>
 			<!-- FR-19 / components.md v3.8: an On/Off Segmented Control, not a new
 			     Switch component. Applies on the next launch and never deletes the
 			     saved layout. -->
 			<p class="hint">Restore previous session on launch</p>
 			<SegmentedControl
-				options={restoreSessionOptions}
+				options={onOffOptions}
 				value={settingsStore.restoreSession ? "on" : "off"}
 				onChange={(value) => {
 					settingsError = "";

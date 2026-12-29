@@ -4,6 +4,7 @@ mod config_sync;
 mod crypto;
 mod error;
 mod git_status;
+mod notifier;
 mod project_store;
 mod pty_manager;
 mod session_store;
@@ -15,6 +16,7 @@ use std::sync::Mutex;
 use tauri::Manager;
 
 use commands::AppState;
+use notifier::Notifier;
 use pty_manager::PtyManager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -66,6 +68,8 @@ pub fn run() {
                 session_file: data_dir.join("session.json"),
                 session_latest: Mutex::new(None),
             });
+            app.manage(Notifier::default());
+            commands::watch_commands(app.handle().clone());
 
             // tauri.conf.json's `"maximized": true` alone is unreliable on Linux:
             // the window manager can ignore a maximize request made before the
@@ -97,6 +101,9 @@ pub fn run() {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
                 commands::flush_session_on_close(&window.state::<AppState>());
             }
+            if let tauri::WindowEvent::Focused(true) = event {
+                window.state::<Notifier>().window_gained_focus();
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::init_store,
@@ -126,6 +133,7 @@ pub fn run() {
             commands::save_settings,
             commands::get_session,
             commands::save_session,
+            commands::show_notification,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

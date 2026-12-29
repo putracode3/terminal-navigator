@@ -33,12 +33,22 @@ import {
 	errorMessage,
 	getSession,
 	saveSession,
+	showNotification,
 } from "./index";
 
 describe("api/index — IPC command mapping", () => {
 	beforeEach(() => {
 		invokeMock.mockReset();
 		invokeMock.mockResolvedValue(undefined);
+	});
+
+	it("showNotification → show_notification", async () => {
+		await showNotification("s1", "cargo finished", "api · 12s");
+		expect(invokeMock).toHaveBeenCalledWith("show_notification", {
+			sessionId: "s1",
+			title: "cargo finished",
+			body: "api · 12s",
+		});
 	});
 
 	// Each assertion pins the exact command name (must match the Rust

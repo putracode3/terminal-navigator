@@ -33,6 +33,7 @@ function dto(overrides: Partial<SettingsDto> = {}): SettingsDto {
 		folderExpanded: {},
 		restoreSession: true,
 		scrollbackLines: 5000,
+		notifyCommandFinished: true,
 		...overrides,
 	};
 }
@@ -53,6 +54,7 @@ beforeEach(() => {
 	settingsStore.folderExpanded = {};
 	settingsStore.restoreSession = true;
 	settingsStore.scrollbackLines = 5000;
+	settingsStore.notifyCommandFinished = true;
 	settingsStore.loaded = false;
 });
 
@@ -373,5 +375,28 @@ describe("settingsStore.scrollbackLines — FR-21", () => {
 		saveSettingsMock.mockRejectedValue(new Error("disk full"));
 		await expect(settingsStore.setScrollbackLines(20000)).rejects.toThrow("disk full");
 		expect(settingsStore.scrollbackLines).toBe(1000);
+	});
+});
+
+describe("settingsStore.notifyCommandFinished — FR-22", () => {
+	it("load() applies the stored value, and treats a payload that lacks the field as on", async () => {
+		getSettingsMock.mockResolvedValue(dto({ notifyCommandFinished: false }));
+		await settingsStore.load();
+		expect(settingsStore.notifyCommandFinished).toBe(false);
+
+		const withoutField: Partial<SettingsDto> = dto();
+		delete withoutField.notifyCommandFinished;
+		getSettingsMock.mockResolvedValue(withoutField);
+		await settingsStore.load();
+		expect(settingsStore.notifyCommandFinished).toBe(true);
+	});
+
+	it("saves the new value, and rolls it back if the save fails", async () => {
+		await settingsStore.setNotifyCommandFinished(false);
+		expect(saveSettingsMock).toHaveBeenCalledWith(expect.objectContaining({ notifyCommandFinished: false }));
+
+		saveSettingsMock.mockRejectedValue(new Error("disk full"));
+		await expect(settingsStore.setNotifyCommandFinished(true)).rejects.toThrow("disk full");
+		expect(settingsStore.notifyCommandFinished).toBe(false);
 	});
 });

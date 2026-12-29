@@ -10,6 +10,7 @@
 	import { terminalStore } from "$lib/stores/terminal.svelte";
 	import { settingsStore } from "$lib/stores/settings.svelte";
 	import { launchWorkspace } from "$lib/launch";
+	import { startCommandNotifications } from "$lib/command-notify";
 	import { initStore, openTerminal, errorMessage, isAppError, type ProjectDto } from "$lib/api";
 
 	// FR-13: settings load independently of the project store — must be
@@ -21,6 +22,10 @@
 	let settingsReady: Promise<unknown> = Promise.resolve();
 	onMount(() => {
 		settingsReady = settingsStore.load().catch((err) => console.error("failed to load settings:", err));
+	});
+
+	onMount(() => {
+		startCommandNotifications().catch((err) => console.error("command notifications unavailable:", errorMessage(err)));
 	});
 
 	// ADR-0014: replaces the old unlock-on-submit flow. Resolves directly

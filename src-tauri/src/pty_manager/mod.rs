@@ -7,6 +7,8 @@
 //! `AppHandle` directly — that keeps this module testable without a running
 //! Tauri app, and matches the pattern used in `command_runner`.
 
+mod command_watch;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -17,6 +19,9 @@ use std::time::{Duration, Instant};
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use thiserror::Error;
 use uuid::Uuid;
+
+pub use command_watch::FinishedCommand;
+use command_watch::CommandWatch;
 
 use crate::command_runner::{self, CommandRunnerError};
 use crate::project_store::Project;
@@ -276,6 +281,7 @@ struct Session {
     master: Box<dyn MasterPty + Send>,
     child: Box<dyn Child + Send + Sync>,
     gate: Arc<OutputGate>,
+    watch: CommandWatch,
 }
 
 /// Joins the reader's chunks into batches and passes them on in order until the
@@ -434,7 +440,16 @@ impl PtyManager {
         if self.pending_attaches.lock().unwrap().remove(&session_id) {
             gate.attach();
         }
-        sessions.insert(session_id, Session { input: spawn_input_writer(writer), master: pair.master, child, gate });
+        sessions.insert(
+            session_id,
+            Session {
+                input: spawn_input_writer(writer),
+                master: pair.master,
+                child,
+                gate,
+                watch: CommandWatch::default(),
+            },
+        );
         Ok(())
     }
 
@@ -504,6 +519,29 @@ impl PtyManager {
         read_process_cwd(pid)
     }
 
+    /// Samples every session once (FR-22) and returns the foreground commands
+    /// that have finished since the last call after running for at least `min`.
+    /// Meant to be called about once a second; costs a few syscalls per pane.
+    pub fn finished_commands(&self, now: Instant, min: Duration) -> Vec<(Uuid, FinishedCommand)> {
+        let mut sessions = self.sessions.lock().unwrap();
+        sessions
+            .iter_mut()
+            .filter_map(|(id, session)| {
+                let shell = session.child.process_id()? as i32;
+                let foreground = foreground_group(session.master.as_ref())?;
+                let finished = session.watch.observe(
+                    foreground,
+                    shell,
+                    now,
+                    min,
+                    command_watch::process_name,
+                    command_watch::is_stopped,
+                )?;
+                Some((*id, finished))
+            })
+            .collect()
+    }
+
     /// Tears down exactly this session — never affects any other pane's session.
     /// May take a moment: `kill` gives the shell a grace period (~200 ms) to
     /// exit. That wait happens after `sessions` is released, so it never holds
@@ -517,6 +555,16 @@ impl PtyManager {
         let _ = session.child.kill();
         Ok(())
     }
+}
+
+#[cfg(unix)]
+fn foreground_group(master: &dyn MasterPty) -> Option<i32> {
+    master.process_group_leader()
+}
+
+#[cfg(not(unix))]
+fn foreground_group(_master: &dyn MasterPty) -> Option<i32> {
+    None
 }
 
 /// `/proc/<pid>/cwd` on Linux; `None` elsewhere (ADR-0015, risk §9.8).
@@ -983,6 +1031,30 @@ mod tests {
         for marker in ["seq-one", "seq-two", "seq-three"] {
             assert_eq!(all.matches(marker).count(), 1, "{marker} exactly once: {all:?}");
         }
+        manager.close(session_id).unwrap();
+    }
+
+    /// FR-22, against a real shell: the finished command is reported by name,
+    /// and an idle prompt reports nothing.
+    #[test]
+    fn finished_commands_reports_a_command_run_in_a_real_shell() {
+        let manager = PtyManager::new();
+        let dir = tempdir().unwrap();
+        let session_id = Uuid::new_v4();
+        manager.spawn(session_id, dir.path(), |_| {}, || {}).unwrap();
+        manager.write(session_id, "sleep 2\n").unwrap();
+
+        let mut finished = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !finished.iter().any(|(_, f): &(Uuid, FinishedCommand)| f.command == "sleep") && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+            finished.extend(manager.finished_commands(Instant::now(), Duration::from_secs(1)));
+        }
+        let (id, command) = finished.last().expect("the command was reported");
+        assert_eq!((*id, command.command.as_str()), (session_id, "sleep"));
+
+        std::thread::sleep(Duration::from_millis(1200));
+        assert!(manager.finished_commands(Instant::now(), Duration::ZERO).is_empty());
         manager.close(session_id).unwrap();
     }
 

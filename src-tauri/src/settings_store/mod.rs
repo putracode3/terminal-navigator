@@ -66,6 +66,11 @@ fn normalize_scrollback(lines: u32) -> u32 {
     if SCROLLBACK_CHOICES.contains(&lines) { lines } else { SCROLLBACK_DEFAULT }
 }
 
+/// `#[serde(default = ...)]` target for `notify_command_finished`.
+pub fn default_notify_command_finished() -> bool {
+    true
+}
+
 /// `#[serde(default = ...)]` target for `scrollback_lines`.
 pub fn default_scrollback_lines() -> u32 {
     SCROLLBACK_DEFAULT
@@ -129,6 +134,9 @@ pub struct Settings {
     /// `SCROLLBACK_CHOICES`.
     #[serde(default = "default_scrollback_lines")]
     pub scrollback_lines: u32,
+    /// FR-22: notify when a long command finishes out of sight.
+    #[serde(default = "default_notify_command_finished")]
+    pub notify_command_finished: bool,
 }
 
 pub fn default_restore_session() -> bool {
@@ -155,6 +163,7 @@ impl Default for Settings {
             folder_expanded: HashMap::new(),
             restore_session: true,
             scrollback_lines: SCROLLBACK_DEFAULT,
+            notify_command_finished: true,
         }
     }
 }
@@ -724,6 +733,20 @@ mod tests {
             std::fs::write(&path, edited.to_string()).unwrap();
             assert_eq!(load(&path).unwrap().scrollback_lines, stored, "loaded for {given}");
         }
+    }
+
+    /// FR-22: on for a file written before the field existed; Off persists.
+    #[test]
+    fn command_notifications_default_on_and_off_persists() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut value = serde_json::to_value(Settings::default()).unwrap();
+        value.as_object_mut().unwrap().remove("notify_command_finished");
+        std::fs::write(&path, value.to_string()).unwrap();
+        assert!(load(&path).unwrap().notify_command_finished);
+
+        save(&path, &Settings { notify_command_finished: false, ..Settings::default() }).unwrap();
+        assert!(!load(&path).unwrap().notify_command_finished);
     }
 
     #[test]

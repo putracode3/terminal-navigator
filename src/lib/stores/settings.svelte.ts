@@ -64,6 +64,8 @@ class SettingsStore {
 	restoreSession = $state(true);
 	// FR-21 — read by every open TerminalPane.
 	scrollbackLines = $state(SCROLLBACK_DEFAULT);
+	// FR-22 — read by command-notify.ts.
+	notifyCommandFinished = $state(true);
 	loaded = $state(false);
 
 	async load(): Promise<void> {
@@ -84,6 +86,7 @@ class SettingsStore {
 		this.folderExpanded = settings.folderExpanded;
 		this.restoreSession = settings.restoreSession ?? true;
 		this.scrollbackLines = settings.scrollbackLines ?? SCROLLBACK_DEFAULT;
+		this.notifyCommandFinished = settings.notifyCommandFinished ?? true;
 	}
 
 	private toDto(): SettingsDto {
@@ -98,6 +101,7 @@ class SettingsStore {
 			folderExpanded: this.folderExpanded,
 			restoreSession: this.restoreSession,
 			scrollbackLines: this.scrollbackLines,
+			notifyCommandFinished: this.notifyCommandFinished,
 		};
 	}
 
@@ -208,6 +212,18 @@ class SettingsStore {
 			await saveSettings(this.toDto());
 		} catch (e) {
 			this.restoreSession = previous;
+			throw e;
+		}
+	}
+
+	/** FR-22 */
+	async setNotifyCommandFinished(enabled: boolean): Promise<void> {
+		const previous = this.notifyCommandFinished;
+		this.notifyCommandFinished = enabled;
+		try {
+			await saveSettings(this.toDto());
+		} catch (e) {
+			this.notifyCommandFinished = previous;
 			throw e;
 		}
 	}

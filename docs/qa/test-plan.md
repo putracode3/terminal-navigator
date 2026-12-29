@@ -1,5 +1,5 @@
 # Test Plan — Terminal Navigator
-> Version 1.51 · 2026-12-29 · Mode context: scrollback length (FR-21); find in terminal (FR-20); session file hardening (audit L11); git pre-flight bypasses (audit M4); pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
+> Version 1.52 · 2026-12-29 · Mode context: command-finished notifications (FR-22); scrollback length (FR-21); find in terminal (FR-20); session file hardening (audit L11); git pre-flight bypasses (audit M4); pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
 > Runner: `cargo test` (Rust, src-tauri) · Vitest (frontend, src) · CI: none yet (personal project, manual builds — see docs/ops/runbook.md §2 for the pre-flight gate that stands in for CI today)
 > Oracles: docs/prd-terminal-navigator.md (FR acceptance criteria) · docs/backend/architecture.md §9 (documented risks) · current behavior where neither specifies
 
@@ -105,6 +105,8 @@ This is a personal, single-developer desktop tool (not a team project, not comme
 | FR-11: `isFolderExpanded(id)` defaults to `true` for a folder id absent from `folderExpanded`; `setFolderExpanded(id, expanded)` autosaves immediately, keyed independently per folder, and rolls back on a failed save. `SidebarFolder.svelte` seeds its display from a caller-supplied `expanded` prop (re-syncing if it changes later — covers `settingsStore.load()` resolving after the sidebar's first render) and reports every user toggle via `onToggleExpanded`, which stays optional so the component still works with no persistence wired up at all | unit (Vitest) | `settings.svelte.test.ts`, `SidebarFolder.test.ts` | ADR-0009, ADR-0011; components.md "Sidebar Folder" State/Behavior |
 
 | Scrollback length: old files get 5,000; only the offered lengths survive save and load; the store changes only after a successful save; Settings shows and saves the three options; new and open terminals get the value | unit (Rust, Vitest) | `settings_store`, `settings.svelte.test.ts`, `SettingsModal.test.ts`, `TerminalPane.test.ts` | FR-21 |
+
+| Command-finished notifications: when a run counts as finished (minimum time, prompt in between, chained commands, Ctrl+Z, name after exec), and once against a real shell; click rules and text cleaning; who gets notified and where a click goes; the setting | unit (Rust, Vitest) | `pty_manager/command_watch.rs`, `pty_manager`, `notifier.rs`, `settings_store`, `command-notify.test.ts`, `settings.svelte.test.ts`, `SettingsModal.test.ts` | FR-22 |
 
 ### 3.5 Project list, sidebar chrome & config sync (`src/lib/patterns/Sidebar.svelte`, `components/SidebarFolder.svelte`, `components/SidebarProjectListItem.svelte`, `components/Menu.svelte`, `patterns/ProjectFormModal.svelte`, `src-tauri/src/config_sync`)
 | Behavior under test | Level | File | Oracle |
@@ -270,6 +272,19 @@ Not applicable — no refactor/migration is currently planned (SAFETY-NET mode n
 
 **Observation:** with restore **Off**, autosave still runs and `session.json` is overwritten with the Home-only layout, so switching restore back **On** later restores that, not the pre-Off workspace. This follows ADR-0015 as written (the snapshot is "where you left off"); recorded so it is a decision, not a surprise.
 
+### 5.1d Notification-click charter (FR-22, ADR-0018)
+
+**Why this exists:** whether a click raises the window is decided by the desktop, not by this app, so no unit test can show it. Repeat after a GNOME upgrade. It can be run without touching the live session: `gnome-shell --nested --wayland` inside Xephyr, with its own D-Bus session and `XDG_*` directories.
+
+| # | Steps | 2026-12-29, nested GNOME Shell 43.9, release build |
+|---|---|---|
+| 1 | Two tabs, first one split. Run `sleep 12` in its left pane, focus the right pane, go to the other tab, wait, click the notification | ✅ first tab, left pane focused |
+| 2 | Same, but with another application's window focused | ✅ window raised, first tab, left pane focused |
+| 3 | `sleep 11` in a visible pane of the focused window | ✅ no notification |
+| 4 | Ctrl+Z on a program after more than 10 s, then switch tab at once | ✅ no notification |
+| 5 | No notification service on the bus | ✅ terminal unaffected |
+| 6 | Steps 1 and 2 in the real session, started from the app grid | ⬜ next release (runbook §2) |
+
 ### 5.2 WebGL renderer fallback — RESOLVED 2026-07-21, superseded by this charter
 
 **Original goal:** confirm the `try/catch` around `WebglAddon` construction (`TerminalPane.svelte`) actually results in a usable (if less optimal) terminal when WebGL is unavailable — architecture.md §9 risk 2 flagged this as unverified.
@@ -310,8 +325,8 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 
 | Version | Date | Change |
 |---|---|---|
+| 1.52 | 2026-12-29 | FR-22 command-finished notifications: 12 Rust and 11 Vitest tests; new manual charter §5.1d, run in a nested GNOME Shell. |
 | 1.51 | 2026-12-29 | FR-21 scrollback length: 2 Rust and 7 Vitest tests, all failed first. Checked in the release build: the first of 12,000 lines is found at 20,000, and switching to 1,000 trims the open terminal. Also fixed a flaky test, `held_output_keeps_its_order_and_is_not_duplicated`: it slept a fixed 1.6 s and failed when a loaded machine started the shell late; it now waits for the output (6 of 6 passes with every core busy). |
 | 1.50 | 2026-12-28 | FR-20 find in terminal: `terminal-find.test.ts` (25), `FindBar.test.ts` (10), `TerminalPane.test.ts` (+12), registry count tests. All failed first. The addon is mocked in the pane tests, so the real search was checked by hand in the release build in an isolated instance: dark and light, scrollback jump, late output, three narrow panes, inside `less` and after quitting it. |
 | 1.49 | 2026-12-22 | Security audit L11: 4 new `session_store` tests (total pane limit, oversized file, FIFO, owner-only permissions), all failed first. |
 | 1.48 | 2026-12-22 | Security audit M4: 5 new `git_status` tests, each with a repository that tries to run a marker-writing program (hidden filter section, decoy `.git`, embedded bare repository, pointer files read differently, partial-clone fetch). All five failed first: the program ran. |
-| 1.47 | 2026-12-22 | Output batching: 4 new `pty_manager` tests; three failed with batching disabled, the fourth guards against added echo delay. Verified in the real app against the previous build (numbers in the ADR-0007 addendum). |

@@ -4,13 +4,15 @@
 
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use uuid::Uuid;
 
 use crate::config_sync;
 use crate::error::AppError;
+use crate::notifier::Notifier;
 use crate::project_store::{Folder, MoveDestination, Project, ProjectInput, ProjectStore, SidebarEntry};
 use crate::pty_manager::PtyManager;
 use crate::session_store::{self, SessionLayout};
@@ -198,6 +200,9 @@ pub struct SettingsDto {
     /// FR-21 — see `settings_store::Settings::scrollback_lines`.
     #[serde(default = "crate::settings_store::default_scrollback_lines")]
     pub scrollback_lines: u32,
+    /// FR-22 — see `settings_store::Settings::notify_command_finished`.
+    #[serde(default = "crate::settings_store::default_notify_command_finished")]
+    pub notify_command_finished: bool,
 }
 
 impl From<Settings> for SettingsDto {
@@ -213,6 +218,7 @@ impl From<Settings> for SettingsDto {
             folder_expanded: s.folder_expanded,
             restore_session: s.restore_session,
             scrollback_lines: s.scrollback_lines,
+            notify_command_finished: s.notify_command_finished,
         }
     }
 }
@@ -230,6 +236,7 @@ impl From<SettingsDto> for Settings {
             folder_expanded: dto.folder_expanded,
             restore_session: dto.restore_session,
             scrollback_lines: dto.scrollback_lines,
+            notify_command_finished: dto.notify_command_finished,
         }
     }
 }
@@ -700,6 +707,54 @@ pub fn save_settings(settings: SettingsDto, state: State<AppState>) -> Result<Se
     Ok(settings.into())
 }
 
+/// FR-22 — a foreground command finished in the pane `session_id`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CommandFinished {
+    session_id: String,
+    command: String,
+    seconds: u64,
+}
+
+const COMMAND_POLL_INTERVAL: Duration = Duration::from_secs(1);
+/// Shorter commands are never reported.
+const COMMAND_MIN_DURATION: Duration = Duration::from_secs(10);
+
+/// FR-22 — reports finished commands to the frontend, which knows whether the
+/// user can see the pane and decides about notifying.
+pub fn watch_commands(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(COMMAND_POLL_INTERVAL);
+        let finished =
+            app.state::<AppState>().pty_manager.finished_commands(Instant::now(), COMMAND_MIN_DURATION);
+        for (session_id, finished) in finished {
+            let _ = app.emit(
+                "command-finished",
+                CommandFinished {
+                    session_id: session_id.to_string(),
+                    command: finished.command,
+                    seconds: finished.duration.as_secs(),
+                },
+            );
+        }
+    });
+}
+
+/// FR-22 — shows a desktop notification about one pane. `async`: it waits for
+/// the notification service, which must not happen on the main thread.
+#[tauri::command(async)]
+pub fn show_notification(
+    app: AppHandle,
+    session_id: String,
+    title: String,
+    body: String,
+    notifier: State<Notifier>,
+) -> Result<(), AppError> {
+    let session_id = parse_uuid(&session_id)?;
+    notifier
+        .show(&app, session_id, &title, &body)
+        .map_err(|e| AppError { kind: "io", message: format!("Could not show a notification: {e}") })
+}
 
 #[cfg(test)]
 mod tests {

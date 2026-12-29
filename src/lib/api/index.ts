@@ -235,6 +235,8 @@ export interface SettingsDto {
 	/** FR-21 — lines of scrollback each terminal keeps. settings_store
 	 *  replaces any value Settings does not offer with the default. */
 	scrollbackLines: number;
+	/** FR-22 — notify when a long command finishes out of sight. */
+	notifyCommandFinished: boolean;
 }
 
 /** FR-19 (ADR-0015) — the workspace layout, as sent to / read from
@@ -286,4 +288,10 @@ export function getSettings(): Promise<SettingsDto> {
 
 export function saveSettings(settings: SettingsDto): Promise<SettingsDto> {
 	return invoke("save_settings", { settings });
+}
+
+/** FR-22 — a desktop notification about one pane. Clicking it raises the window
+ *  and emits `notification-activated` with the session id. */
+export function showNotification(sessionId: string, title: string, body: string): Promise<void> {
+	return invoke("show_notification", { sessionId, title, body });
 }

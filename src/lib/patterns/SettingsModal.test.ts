@@ -44,6 +44,7 @@ beforeEach(() => {
 	settingsStore.themeMode = "dark";
 	settingsStore.restoreSession = true;
 	settingsStore.scrollbackLines = 5000;
+	settingsStore.notifyCommandFinished = true;
 	appStore.entries = [];
 });
 
@@ -202,6 +203,19 @@ describe("SettingsModal — Scrollback group (FR-21, components.md v3.27)", () =
 
 		await waitFor(() => expect(saveSettingsMock).toHaveBeenCalledWith(expect.objectContaining({ scrollbackLines: 20000 })));
 		expect(settingsStore.scrollbackLines).toBe(20000);
+	});
+});
+
+describe("SettingsModal — Notifications group (FR-22, components.md v3.28)", () => {
+	it("is On by default and autosaves Off", async () => {
+		render(SettingsModal, { open: true, onClose: vi.fn() });
+
+		expect(screen.getByRole("heading", { name: "Notifications" })).toBeInTheDocument();
+		const group = screen.getByRole("radiogroup", { name: "Notify when a long command finishes" });
+		expect(within(group).getByRole("radio", { name: "On" })).toHaveAttribute("aria-checked", "true");
+		await fireEvent.click(within(group).getByRole("radio", { name: "Off" }));
+
+		await waitFor(() => expect(saveSettingsMock).toHaveBeenCalledWith(expect.objectContaining({ notifyCommandFinished: false })));
 	});
 });
 
