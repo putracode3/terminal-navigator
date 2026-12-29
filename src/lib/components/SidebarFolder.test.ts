@@ -436,3 +436,15 @@ describe("SidebarFolder — drop bands (FR-11)", () => {
 		expect(header).not.toHaveClass("drop-merge");
 	});
 });
+
+describe("SidebarFolder — program status (FR-28)", () => {
+	const status = { id: "", state: "blocked" };
+
+	it("says that a program inside needs the user, only while its row is folded away", () => {
+		const { unmount } = render(SidebarFolder, baseProps({ status, expanded: false }));
+		expect(screen.getByText("needs you")).toBeInTheDocument();
+		unmount();
+		render(SidebarFolder, baseProps({ status, expanded: true }));
+		expect(screen.queryByText("needs you")).toBeNull();
+	});
+});

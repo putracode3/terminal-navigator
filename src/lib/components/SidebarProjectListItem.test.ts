@@ -636,3 +636,35 @@ describe("git status (v3.34)", () => {
 		expect(screen.getByLabelText("my-project, /home/user/my-project")).toBeInTheDocument();
 	});
 });
+
+describe("program status (FR-28, components.md v3.37)", () => {
+	const blocked = { id: "", state: "blocked", app: "claude-code", msg: "approve Bash: ls" };
+
+	it("says in words that a program needs the user, in place of the branch", () => {
+		render(SidebarProjectListItem, {
+			props: baseProps({ sessions: [session("t1", 1)], branch: "main", statusOf: () => blocked }),
+		});
+		expect(screen.getByText("needs you")).toHaveAttribute("title", "claude-code: approve Bash: ls");
+		expect(screen.queryByText("main")).toBeNull();
+		expect(screen.getByRole("button", { name: /my-project.*needs you/ })).toBeInTheDocument();
+	});
+
+	it("keeps the branch beside a program that is working, and shows its progress", () => {
+		render(SidebarProjectListItem, {
+			props: baseProps({ sessions: [session("t1", 1)], branch: "main", statusOf: () => ({ id: "", state: "working", progress: 40 }) }),
+		});
+		expect(screen.getByText("main")).toBeInTheDocument();
+		expect(screen.getByText("40%")).toBeInTheDocument();
+	});
+
+	it("shows it on the session it belongs to when there are several", () => {
+		render(SidebarProjectListItem, {
+			props: baseProps({
+				sessions: [session("t1", 1), session("t2", 2)],
+				statusOf: (tabs: TabState[]) => (tabs.length === 1 && tabs[0].id === "t2" ? { id: "", state: "done" } : undefined),
+			}),
+		});
+		expect(screen.getAllByText("done")).toHaveLength(1);
+		expect(screen.getByText("done").closest(".sub-item")).toHaveTextContent("Session 2");
+	});
+});

@@ -6,6 +6,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.40 | 2026-12-29 | **FR-24** complete with "fit to phone". Queued: liquid glass style for the phone's page. |
 | 1.39 | 2026-12-29 | **FR-24**: typing from the phone built, after the security audit; checked on a real phone. |
 | 1.38 | 2026-12-29 | **FR-24** approved by the author; viewing from a phone built (ADR-0019 steps 1 and 2). |
 | 1.37 | 2026-12-29 | Drafted **FR-24 (Use the Terminals From a Phone)** with ADR-0019, both waiting for the author's approval. |
@@ -54,6 +55,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.42 | 2026-12-29 | Feature (FR-24, ADR-0019 step 3): typing from the phone. Messages `unlock`, `lock`, `input`, `typing`; `RemoteHost::type_into`. |
 | 1.41 | 2026-12-29 | Feature (FR-24, ADR-0019 steps 1 and 2): new module `remote_access` (§5.6d), `pty_manager::watch`, frontend `remote`. The app can now listen on a network port, on loopback only. New direct dependencies: `axum`, `tokio`, `sha2`, `base64`, `qrcode`, `libc`, `@xterm/addon-serialize`. |
 | 1.40 | 2026-12-29 | Feature (FR-23): synchronized input, frontend-only. New module `terminal_input` (§5.7); registry extended to 24 actions (`terminal.syncInput`). No new IPC command or ADR. |
 | 1.39 | 2026-12-29 | Feature (FR-22, ADR-0018): new module `notifier` (§5.6c), `pty_manager::finished_commands`, frontend `command_notify`, command `show_notification`, setting `notify_command_finished`. `zbus` becomes a direct dependency (already in the tree). |
@@ -101,6 +103,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 3.32 | 2026-12-29 | FR-24 "fit to phone": Fit as a toggle while typing, "Sized for your phone · Restore" in the pane (components.md → Remote access). No new tokens. |
 | 3.31 | 2026-12-29 | FR-24 typing: "Type" toggle and key row on the phone's page (components.md → Remote access). No new tokens. |
 | 3.30 | 2026-12-29 | EVOLVE for PRD FR-24: Settings group **Remote access**, Title Bar indicator, pairing question and the phone's page (components.md → Remote access). New tokens `--color-qr-background`, `--color-qr-code`. |
 | 3.29 | 2026-12-29 | EVOLVE for PRD FR-23: Split Pane Container gains a **synced** pane state and header button, using the existing `--color-warning`. No new token. |
@@ -158,6 +161,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.57 | 2026-12-29 | FR-24 "fit to phone": 3 Rust and 7 Vitest tests, all failed first. The real phone showed one defect, fixed: a tap on the bar closed the keyboard. |
 | 1.56 | 2026-12-29 | FR-24 typing: 3 Rust and 23 Vitest tests, all failed first. Tried on a real phone, which showed two defects, both fixed: quick taps selected lines, and the prompt stayed out of view after panning. |
 | 1.55 | 2026-12-29 | Audit of FR-24: 4 Rust tests, all failed first (connection limit, unfinished request, 60 days unused, policy on every answer). Charter §5.1e step 6 run on a real phone; §5.1d step 2 repeated after the `zbus` update. |
 | 1.54 | 2026-12-29 | FR-24 viewing from a phone: 30 new Rust and 31 new Vitest tests. The server tests were written together with the code, so seven rules were broken on purpose instead (Host, internet, Origin, token, snapshot overlap, removal, switching off): each was caught. New charter §5.1e, run with a stand-in for Tailscale and emulated touch; it found four defects, all fixed: no touch scrolling, a QR code without its light background, a removed phone keeping its last screen, and a scan ignored while the page was already open. **Step 6, a real phone through a real tailnet, is still to do.** |

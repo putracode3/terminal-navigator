@@ -550,6 +550,23 @@ Match and current-match colours belong to the terminal preset, not to app chrome
 
 ---
 
+## Program status (v3.37, FR-28)
+
+**Purpose:** says on a sidebar row what the program in that terminal reports about itself. `ProgramStatusMark.svelte`.
+
+| State | Shown | Colour |
+|---|---|---|
+| blocked | "needs you" | `--color-warning`, semibold |
+| error | "failed" | `--color-danger`, semibold |
+| done | "done" | `--color-text`, semibold |
+| working | dot (`--space-1`, `--color-primary`), and "40%" if known | `--color-text-muted` |
+| idle | nothing | |
+
+- `--text-xs`, right of the name. The first three **replace the git branch**: the row has room for one of them, and this one is urgent. Beside a working program the branch stays.
+- With several sessions each sub-item shows its own. A collapsed folder shows the most urgent of its members, but not "working".
+- Always words, never colour alone; the row's accessible name includes them. The program's own message is the tooltip.
+- Nothing moves or blinks.
+
 ## Modal / Dialog
 
 **Purpose:** Focused, blocking interaction for a self-contained task: Add/Edit Project form, confirmations (close tab/pane with running process, delete project). The Migration prompt (v3.0, was "Unlock screen") is a **full-page** pattern, not a Modal (see Patterns).
@@ -966,7 +983,7 @@ Reuses Modal's existing `form` variant chrome as-is (480px, `--modal-width-form`
 4. **Keybindings** — a list of `Keybinding Row`s, one per architecture.md §5.6's registry (19 as of v3.6), grouped visually by area (Clipboard: copy/paste; Panes: split/move-focus/pane-move; Terminal: zoom/close; Tabs: next/previous; Sidebar: show-hide/search) via a `--text-xs`/`--color-text-muted` sub-label, not a second heading level. A single `--text-xs`/`--color-text-muted` helper line under the section heading sets expectations honestly: "Some combinations may be intercepted by your desktop environment before this app sees them" — a plain disclaimer rather than attempting per-combo OS-reserved detection, which isn't reliable enough across platforms to promise (see architecture.md risk #5).
 5. **Sidebar position** — one `Segmented Control` ("Left" / "Right").
 8. **Scrollback** (v3.27, FR-21 — sits **between Sidebar position and Session**) — helper line "Lines of past output each terminal keeps", one `Segmented Control` ("1,000" / "5,000" / "20,000", default 5,000), then a second helper line: "Applies to open terminals right away. A shorter length discards their oldest lines; a longer one uses more memory." Both lines `--text-xs` / `--color-text-muted`.
-9. **Notifications** (v3.28, FR-22 — sits **between Scrollback and Session**) — helper line "Notify when a long command finishes", one `Segmented Control` ("On" / "Off", default On), then a second helper line: "Only for commands that ran 10 seconds or more in a terminal you are not looking at." Both lines `--text-xs` / `--color-text-muted`.
+9. **Notifications** (v3.28, FR-22 — sits **between Scrollback and Session**) — helper line "Notify when a long command finishes or a program needs you" (v3.37), one `Segmented Control` ("On" / "Off", default On), then a second helper line: "Only for commands that ran 10 seconds or more in a terminal you are not looking at." Both lines `--text-xs` / `--color-text-muted`.
 7. **Session** (v3.8, FR-19 — numbered 7 to keep the existing group numbers stable; it sits **between Sidebar position and Data** in the visual order) — one `Segmented Control` ("On" / "Off") labelled "Restore previous session on launch", default **On**. The control's `aria-labelledby` points at that label. Under it, one `--text-xs` / `--color-text-muted` helper line: "Reopens your tabs and panes where you left off. Shells start fresh — running programs and scrollback are not kept." No new component: a two-option Segmented Control is the design system's existing answer for a small exclusive choice, and a separate Switch would be a second vocabulary for the same job. Turning it **Off** does not delete the saved layout and takes effect on the next launch; the helper line does not change with state.
 10. **Remote access** (v3.30, FR-24 — sits **between Session and Data**) — helper line, one `Segmented Control` ("Off" / "On"; "On" reads "Starting…" meanwhile). While on: `Button` (secondary, sm) "Connect a phone", replaced by the QR code while one is shown (`--space-16` × 3 wide, `--color-qr-code` on `--color-qr-background` in **both** themes, because scanners need dark on light), with one line of instruction and "Cancel". Refused attempts: one line in `--color-warning`. Paired phones: a list with name, "Connected now" or the date added, and `Button` (ghost, sm) "Remove", visible also while off. Errors: `--color-danger`, `role="alert"`, saying what to do.
    - **Show from anywhere (v3.35, FR-26)**, right after Keybindings: a `.hint` saying what it does and where the desktop wants it, then the command in `--font-family-mono` `--text-xs` `--color-text` and a `Button` (secondary, sm) "Copy command", which reads "Copied" for 2 seconds. Not a Keybinding Row: the app cannot record or own this key.

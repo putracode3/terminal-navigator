@@ -5,6 +5,7 @@
 	import SidebarFolder from "$lib/components/SidebarFolder.svelte";
 	import ProjectFormModal from "./ProjectFormModal.svelte";
 	import { appStore } from "$lib/stores/app.svelte";
+	import { programStatus } from "$lib/stores/program-status.svelte";
 	import { settingsStore } from "$lib/stores/settings.svelte";
 	import {
 		SIDEBAR_WIDTH_DEFAULT,
@@ -128,6 +129,8 @@
 		addToFolder = folder;
 		formOpen = true;
 	}
+
+	const statusOf = (tabs: TabState[]) => programStatus.of(tabs.flatMap(sessionIdsOf));
 
 	/** FR-27: asks first if a program is still running in that session. */
 	function requestCloseSession(tabId: string) {
@@ -424,6 +427,7 @@
 		highlight={appStore.search}
 		branch={appStore.projectBranches[project.id]}
 		dirty={appStore.dirtyProjectIds.has(project.id)}
+		{statusOf}
 		onOpen={() => onOpenProject(project)}
 		onForceNewTab={() => onForceNewTab(project)}
 		onSwitchSession={(tabId) => terminalStore.setActiveTab(tabId)}
@@ -476,6 +480,7 @@
 						onDragEnd={() => appStore.stopDraggingSidebarEntry()}
 						onRename={(name) => handleRenameFolder(entry.id, name)}
 						onAddProject={() => openAddToFolder(entry)}
+						status={statusOf(entry.members.flatMap(sessionsFor))}
 						{memberRow}
 					/>
 				{/if}

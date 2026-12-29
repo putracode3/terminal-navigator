@@ -9,6 +9,7 @@ import { render, fireEvent } from "@testing-library/svelte";
 type FakeTerm = {
 	loadAddon: ReturnType<typeof vi.fn>;
 	open: ReturnType<typeof vi.fn>;
+	parser: object;
 	onData: ReturnType<typeof vi.fn>;
 	onKey: ReturnType<typeof vi.fn>;
 	dispose: ReturnType<typeof vi.fn>;
@@ -31,6 +32,7 @@ vi.mock("@xterm/xterm", () => ({
 		const inst: FakeTerm = {
 			loadAddon: vi.fn(),
 			open: vi.fn(),
+			parser: { registerOscHandler: vi.fn(), registerEscHandler: vi.fn() },
 			onData: vi.fn(),
 			onKey: vi.fn(),
 			dispose: vi.fn(),

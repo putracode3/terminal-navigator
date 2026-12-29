@@ -11,6 +11,7 @@ vi.mock("@xterm/xterm", () => ({
 		return {
 			loadAddon: vi.fn(),
 			open: openMock,
+			parser: { registerOscHandler: vi.fn(), registerEscHandler: vi.fn() },
 			onData: vi.fn(),
 			onKey: vi.fn(),
 			dispose: vi.fn(),

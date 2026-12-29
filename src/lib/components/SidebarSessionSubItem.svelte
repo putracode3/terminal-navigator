@@ -2,11 +2,14 @@
 	// components.md — "Sidebar Session Sub-item": one row per open session,
 	// rendered only beneath a `Sidebar Project List Item` that has 2+
 	// sessions open. Never rendered alone.
+	import ProgramStatusMark from "./ProgramStatusMark.svelte";
+	import type { StatusRecord } from "$lib/program-status";
 	import { aggregateStatus, type TabState } from "$lib/stores/terminal.svelte";
 
 	let {
 		session,
 		active = false,
+		status: programStatus,
 		onSelect,
 		onClose,
 		onDragStart,
@@ -15,6 +18,8 @@
 		session: TabState;
 		/** This is the currently active tab. */
 		active?: boolean;
+		/** FR-28. */
+		status?: StatusRecord;
 		onSelect: () => void;
 		onClose: () => void;
 		onDragStart: () => void;
@@ -57,6 +62,7 @@
 	<span class="branch" aria-hidden="true"></span>
 	<span class="status-dot status-{status}" aria-hidden="true"></span>
 	<span class="label">{label}</span>
+	{#if programStatus}<ProgramStatusMark status={programStatus} />{/if}
 	<button
 		class="close"
 		aria-label={`Close ${label}`}

@@ -214,7 +214,7 @@ describe("SettingsModal — Notifications group (FR-22, components.md v3.28)", (
 		render(SettingsModal, { open: true, onClose: vi.fn() });
 
 		expect(screen.getByRole("heading", { name: "Notifications" })).toBeInTheDocument();
-		const group = screen.getByRole("radiogroup", { name: "Notify when a long command finishes" });
+		const group = screen.getByRole("radiogroup", { name: "Notify when a long command finishes or a program needs you" });
 		expect(within(group).getByRole("radio", { name: "On" })).toHaveAttribute("aria-checked", "true");
 		await fireEvent.click(within(group).getByRole("radio", { name: "Off" }));
 

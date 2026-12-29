@@ -400,7 +400,19 @@ Aplikasi desktop (Rust + Tauri) yang berfungsi sebagai **project launcher + term
   - [x] The app can always be closed: trying again two seconds or more after the question counts as yes
 - **Out of scope:** background jobs (`command &`), because shell plugins keep helpers running there and the question would come every time; a setting to turn it off; ending the desktop session
 
+#### FR-28: See Which Terminal Needs You
+- **Description:** The sidebar shows which terminal's program is working, has finished or is waiting for the user, and a notification says so when the user is elsewhere. Made for coding agents such as Claude Code, which need no setting for it. Design and reasons: ADR-0021.
+- **Acceptance Criteria:**
+  - [x] A program waiting for the user is marked "needs you" on its row, also on a collapsed folder; "done" and "failed" likewise until the user looks at that terminal
+  - [x] While it works, a dot is shown, with a percentage if the program gives one
+  - [x] One notification when a program out of sight needs the user, finishes or fails; the Notifications setting turns it off
+  - [x] The notification never shows the program's own message, which may contain a command
+  - [x] The status goes when the program ends or is killed
+- **Out of scope:** programs that do not support the protocol
+
 ### 4.3 Future Backlog
+- Program status (FR-28) on the phone's page
+- Notifications that programs send themselves (OSC 9 and 777), for those without OSC 7501
 - ~~Search/filter across project list~~ — shipped (Title Bar search, v1.29)
 - ~~Configurable scrollback length~~ — shipped as FR-21
 - ~~Desktop notification when a long-running command finishes in an unfocused pane~~ — shipped as FR-22
@@ -534,8 +546,8 @@ User wants a properly installed package from the start (not just running from so
 Older entries: [`docs/archive/changelog.md`](archive/changelog.md). Keep about the five newest here.
 | Version | Date | Change |
 |---|---|---|
+| 1.45 | 2026-12-29 | Added FR-28 (see which terminal needs you); two ideas in the backlog. |
 | 1.44 | 2026-12-29 | Added FR-27 (ask before closing a terminal with a running program); Q4 resolved. |
 | 1.43 | 2026-12-29 | Added FR-26 (show from anywhere, one running copy), from the backlog, which is now empty. |
 | 1.42 | 2026-12-29 | Added and shipped FR-25 (git status in the project list), from the backlog. |
 | 1.41 | 2026-12-29 | Liquid glass style for the phone's page shipped. |
-| 1.40 | 2026-12-29 | **FR-24** complete with "fit to phone". Queued: liquid glass style for the phone's page. |

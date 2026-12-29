@@ -14,6 +14,7 @@
 	import { openUrl } from "@tauri-apps/plugin-opener";
 	import { resizeTerminal, attachTerminal } from "$lib/api";
 	import { queueWrite, sendInput, trackTypedInput } from "$lib/terminal-input";
+	import { programStatus } from "$lib/stores/program-status.svelte";
 	import { terminalStore } from "$lib/stores/terminal.svelte";
 	import { getThemePreset, withWindowTransparency, paneBackground } from "$lib/theme-presets";
 	// design.md §9 rule 11: App Default is theme-aware, so every preset lookup
@@ -231,6 +232,9 @@
 				if (wasTyped()) sendInput(sessionId, data, terminalStore.syncPeers(sessionId));
 				else queueWrite(sessionId, data);
 			});
+
+			// Not through onData, but in the same queue, so answers keep their order.
+			programStatus.track(newTerm, sessionId, (data) => queueWrite(sessionId, data));
 
 			// Both listeners must exist before the backend is told to release the
 			// output it has been holding for this session (`attachTerminal`):

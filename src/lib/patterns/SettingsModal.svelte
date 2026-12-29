@@ -383,7 +383,7 @@
 		<section>
 			<h3>Notifications</h3>
 			<!-- FR-22 / components.md v3.28. -->
-			<p class="hint">Notify when a long command finishes</p>
+			<p class="hint">Notify when a long command finishes or a program needs you</p>
 			<SegmentedControl
 				options={onOffOptions}
 				value={settingsStore.notifyCommandFinished ? "on" : "off"}
@@ -391,9 +391,12 @@
 					settingsError = "";
 					settingsStore.setNotifyCommandFinished(value === "on").catch((e) => (settingsError = errorMessage(e)));
 				}}
-				ariaLabel="Notify when a long command finishes"
+				ariaLabel="Notify when a long command finishes or a program needs you"
 			/>
-			<p class="hint">Only for commands that ran 10 seconds or more in a terminal you are not looking at.</p>
+			<p class="hint">
+				Only for a terminal you are not looking at, and for commands that ran 10 seconds or more. Programs such as Claude Code say
+				themselves when they need you.
+			</p>
 		</section>
 
 		<section>

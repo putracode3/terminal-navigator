@@ -5,6 +5,7 @@
 	// are not, and they read these sets. Mounted once, by the page shell.
 	import { untrack } from "svelte";
 	import { appStore } from "$lib/stores/app.svelte";
+	import { programStatus } from "$lib/stores/program-status.svelte";
 	import { terminalStore } from "$lib/stores/terminal.svelte";
 	import { pathExists } from "$lib/api";
 	import { findDirtyProjects } from "$lib/git-dirty";
@@ -67,11 +68,15 @@
 		const tab = terminalStore.activeTab;
 		if (!tab || tab.id === shownTabId) return;
 		shownTabId = tab.id;
-		untrack(() => refreshGitSoon(tab.focusedPaneId));
+		untrack(() => {
+			refreshGitSoon(tab.focusedPaneId);
+			programStatus.markSeen();
+		});
 	});
 
 	/** Something else, such as an editor, may have changed files meanwhile. */
 	function onWindowFocus() {
+		programStatus.markSeen();
 		updateBranches();
 		appStore.refreshDirty();
 	}

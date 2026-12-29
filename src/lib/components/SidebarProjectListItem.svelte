@@ -4,8 +4,10 @@
 	import type { SidebarDragKind } from "$lib/stores/app.svelte";
 	import { computeSidebarDropBand, type SidebarDropBand } from "$lib/sidebar-drop-zones";
 	import Menu, { type MenuItemDef } from "./Menu.svelte";
+	import ProgramStatusMark from "./ProgramStatusMark.svelte";
 	import SidebarSessionSubItem from "./SidebarSessionSubItem.svelte";
 	import { splitMatches } from "$lib/project-filter";
+	import { statusText, wantsAttention, type StatusRecord } from "$lib/program-status";
 
 	// components.md — "Sidebar Project List Item": the sole entry point for
 	// opening/switching/closing/dragging a project's terminal session(s)
@@ -33,6 +35,7 @@
 		nested = false,
 		branch,
 		dirty = false,
+		statusOf = () => undefined,
 	}: {
 		project: ProjectDto;
 		/** This project's open sessions, in creation order. */
@@ -76,6 +79,8 @@
 		branch?: string;
 		/** v3.34: known to have uncommitted changes. Unknown is not dirty. */
 		dirty?: boolean;
+		/** FR-28: the most urgent program status in these sessions. */
+		statusOf?: (sessions: TabState[]) => StatusRecord | undefined;
 	} = $props();
 
 	let menuOpen = $state(false);
@@ -99,6 +104,8 @@
 		sessions.length === 0 ? "empty" : sessions.length === 1 ? "single" : "grouped",
 	);
 	const singleSession = $derived(mode === "single" ? sessions[0] : undefined);
+	/** With several sessions, each sub-item shows its own. */
+	const status = $derived(singleSession && statusOf([singleSession]));
 	const isActive = $derived(!!singleSession && singleSession.id === activeTabId);
 	/** v3.5: project-scope — anything running here. Drives the row's
 	 *  translucent primary tint so "active" rows stay visible when the sidebar
@@ -228,7 +235,7 @@
 	role={mode === "grouped" ? undefined : "button"}
 	tabindex={mode === "grouped" ? -1 : 0}
 	draggable={draggable}
-	aria-label={[project.name, project.path, branch && `branch ${branch}`, branch && dirty && "uncommitted changes"]
+	aria-label={[project.name, project.path, branch && `branch ${branch}`, branch && dirty && "uncommitted changes", status && status.state !== "idle" && (statusText(status) || status.state)]
 		.filter(Boolean)
 		.join(", ")}
 	onclick={handleClick}
@@ -249,7 +256,8 @@
 		</div>
 		{#if showInvalidMessage}<div class="invalid-message">This path no longer exists on disk.</div>{/if}
 	</div>
-	{#if branch}
+	{#if status}<ProgramStatusMark {status} />{/if}
+	{#if branch && !wantsAttention(status)}
 		<div class="git" title={dirty ? `${branch} (uncommitted changes)` : branch}>
 			<span class="git-branch">{branch}</span>{#if dirty}<span class="git-dirty">*</span>{/if}
 		</div>
@@ -295,6 +303,7 @@
 			<SidebarSessionSubItem
 				{session}
 				active={session.id === activeTabId}
+				status={statusOf([session])}
 				onSelect={() => onSwitchSession(session.id)}
 				onClose={() => onCloseSession(session.id)}
 				onDragStart={() => onSessionDragStart(session.id)}

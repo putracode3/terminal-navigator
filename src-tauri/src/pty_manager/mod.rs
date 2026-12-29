@@ -603,7 +603,9 @@ impl PtyManager {
             .filter_map(|(_, session)| {
                 let shell = session.child.process_id()? as i32;
                 match foreground_group(session.master.as_ref()) {
-                    Some(group) if group != shell => command_watch::process_name(group),
+                    // Without /proc the name is unknown, but it does run.
+                    Some(group) if group != shell => command_watch::process_name(group)
+                        .or_else(|| (!cfg!(target_os = "linux")).then(|| "A program".to_string())),
                     _ => command_watch::stopped_job(shell),
                 }
             })

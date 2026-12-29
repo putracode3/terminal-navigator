@@ -25,6 +25,7 @@ const termInstance = {
 	_core: { coreService: { onUserInput: (cb: () => void) => (userInputCallback = cb) } },
 	loadAddon: vi.fn(),
 	open: openMock,
+	parser: { registerOscHandler: vi.fn(), registerEscHandler: vi.fn() },
 	onData: vi.fn((cb: (data: string) => void) => {
 		onDataCallback = cb;
 	}),

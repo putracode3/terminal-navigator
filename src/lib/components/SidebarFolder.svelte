@@ -3,6 +3,8 @@
 	import type { FolderDto, ProjectDto, MoveDestinationDto } from "$lib/api";
 	import type { SidebarDragKind } from "$lib/stores/app.svelte";
 	import { computeSidebarDropBand, type SidebarDropBand } from "$lib/sidebar-drop-zones";
+	import ProgramStatusMark from "./ProgramStatusMark.svelte";
+	import { wantsAttention, type StatusRecord } from "$lib/program-status";
 	import Menu, { type MenuItemDef } from "./Menu.svelte";
 
 	// components.md — "Sidebar Folder" (FR-11, v1.8): a flat, drag-and-drop
@@ -22,6 +24,7 @@
 		onDragEnd,
 		onRename,
 		onAddProject,
+		status,
 		memberRow,
 	}: {
 		folder: FolderDto;
@@ -64,6 +67,9 @@
 		 *  creates the project — the form does, appending it here and
 		 *  force-expanding the folder. */
 		onAddProject: () => void;
+		/** FR-28: the most urgent program status among the members, shown while
+		 *  they are folded away. */
+		status?: StatusRecord;
 		/** Renders exactly one member row. Kept as a snippet rather than a
 		 *  fixed set of forwarded props so this component never needs to
 		 *  know or duplicate `Sidebar Project List Item`'s own (already
@@ -287,6 +293,7 @@
 				{folder.name}
 			</button>
 		{/if}
+		{#if !expanded && status && wantsAttention(status)}<ProgramStatusMark {status} />{/if}
 		<span
 			class="count"
 			aria-label={`${folder.members.length} ${folder.members.length === 1 ? "project" : "projects"}`}
