@@ -232,6 +232,9 @@ export interface SettingsDto {
 	/** FR-19 — "Restore previous session on launch". Defaults to on
 	 *  server-side for settings files written before this field existed. */
 	restoreSession: boolean;
+	/** FR-21 — lines of scrollback each terminal keeps. settings_store
+	 *  replaces any value Settings does not offer with the default. */
+	scrollbackLines: number;
 }
 
 /** FR-19 (ADR-0015) — the workspace layout, as sent to / read from

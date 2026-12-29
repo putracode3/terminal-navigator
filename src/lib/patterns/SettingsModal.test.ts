@@ -43,6 +43,7 @@ beforeEach(() => {
 	settingsStore.sidebarPosition = "left";
 	settingsStore.themeMode = "dark";
 	settingsStore.restoreSession = true;
+	settingsStore.scrollbackLines = 5000;
 	appStore.entries = [];
 });
 
@@ -178,6 +179,29 @@ describe("SettingsModal — Session group (FR-19, components.md v3.8)", () => {
 
 		await waitFor(() => expect(saveSettingsMock).toHaveBeenCalledWith(expect.objectContaining({ restoreSession: false })));
 		expect(settingsStore.restoreSession).toBe(false);
+	});
+});
+
+describe("SettingsModal — Scrollback group (FR-21, components.md v3.27)", () => {
+	it("offers three lengths with the stored one selected", () => {
+		render(SettingsModal, { open: true, onClose: vi.fn() });
+
+		expect(screen.getByRole("heading", { name: "Scrollback" })).toBeInTheDocument();
+		const options = within(screen.getByRole("radiogroup", { name: "Scrollback lines per terminal" })).getAllByRole("radio");
+		expect(options.map((o) => [o.textContent?.trim(), o.getAttribute("aria-checked")])).toEqual([
+			["1,000", "false"],
+			["5,000", "true"],
+			["20,000", "false"],
+		]);
+	});
+
+	it("choosing a length autosaves it as a number", async () => {
+		render(SettingsModal, { open: true, onClose: vi.fn() });
+
+		await fireEvent.click(screen.getByRole("radio", { name: "20,000" }));
+
+		await waitFor(() => expect(saveSettingsMock).toHaveBeenCalledWith(expect.objectContaining({ scrollbackLines: 20000 })));
+		expect(settingsStore.scrollbackLines).toBe(20000);
 	});
 });
 

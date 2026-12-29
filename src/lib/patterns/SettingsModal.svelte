@@ -13,7 +13,7 @@
 	import { THEME_PRESETS, getThemePreset } from "$lib/theme-presets";
 	import { themeStore } from "$lib/stores/theme.svelte";
 	import { KEYBINDING_ACTIONS, actionLabel, type ActionId } from "$lib/keybindings";
-	import { settingsStore } from "$lib/stores/settings.svelte";
+	import { settingsStore, SCROLLBACK_CHOICES } from "$lib/stores/settings.svelte";
 	import { appStore } from "$lib/stores/app.svelte";
 	import { exportConfig, importConfig, errorMessage } from "$lib/api";
 
@@ -142,6 +142,11 @@
 		{ value: "on", label: "On" },
 		{ value: "off", label: "Off" },
 	];
+
+	const scrollbackOptions = SCROLLBACK_CHOICES.map((lines) => ({
+		value: String(lines),
+		label: lines.toLocaleString("en-US"),
+	}));
 
 	const sidebarPositionOptions = [
 		{ value: "left", label: "Left" },
@@ -326,6 +331,24 @@
 				}}
 				ariaLabel="Sidebar position"
 			/>
+		</section>
+
+		<section>
+			<h3>Scrollback</h3>
+			<!-- FR-21 / components.md v3.27. -->
+			<p class="hint">Lines of past output each terminal keeps</p>
+			<SegmentedControl
+				options={scrollbackOptions}
+				value={String(settingsStore.scrollbackLines)}
+				onChange={(value) => {
+					settingsError = "";
+					settingsStore.setScrollbackLines(Number(value)).catch((e) => (settingsError = errorMessage(e)));
+				}}
+				ariaLabel="Scrollback lines per terminal"
+			/>
+			<p class="hint">
+				Applies to open terminals right away. A shorter length discards their oldest lines; a longer one uses more memory.
+			</p>
 		</section>
 
 		<section>

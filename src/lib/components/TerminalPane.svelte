@@ -139,6 +139,7 @@
 				// Match highlighting (FR-20) uses registerDecoration, which xterm
 				// still gates as proposed API; without this it throws.
 				allowProposedApi: true,
+				scrollback: settingsStore.scrollbackLines,
 				// FR-13/design.md §4.5: a named preset's full Theme (background,
 				// foreground, cursor, cursorAccent, all 16 ANSI colors) —
 				// replaces the old partial CSS-var-derived object that left the
@@ -442,6 +443,13 @@
 	 *  brings back, not just whichever one last had keyboard focus. */
 	$effect(() => {
 		if (active && term) term.refresh(0, term.rows - 1);
+	});
+
+	// FR-21: xterm resizes its buffer in place, trimming the oldest lines when
+	// the new length is shorter.
+	$effect(() => {
+		const lines = settingsStore.scrollbackLines;
+		if (term) term.options.scrollback = lines;
 	});
 
 	// FR-13: applies the newly-selected preset to this (already-open) pane

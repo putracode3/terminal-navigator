@@ -1,6 +1,6 @@
 # System Architecture — Terminal Navigator
 
-> Version 1.37 · 2026-12-28 · Status: approved
+> Version 1.38 · 2026-12-29 · Status: approved
 > Package: architecture.md (this file) · adr/ (decision records)
 > Downstream: db-schema-designer → §5 (optional/light-touch — see note) · backend-implementer → all · design-implementer → §5.7 + §7 (frontend structure)
 > Source PRD: docs/prd-terminal-navigator.md (v1.29)
@@ -89,6 +89,7 @@ graph TB
 - **Responsibility:** Load/save the app's non-sensitive preferences (theme preset id, keybinding map, sidebar position, sidebar width) to a plaintext `settings.json`, independent of whether `project_store` is unlocked.
 - **Owns entities:** `Settings` (theme_preset: String, keybindings: HashMap<String, String>, sidebar_position: enum, sidebar_width: u32 — FR-18, v1.26).
 - **FR-19, v1.27 (2026-12-15):** gains `restore_session: bool` (default `true`, `#[serde(default)]` so every pre-existing `settings.json` loads and means "on") — the Settings toggle "Restore previous session on launch". The layout itself is *not* here; it lives in `session_store` (§5.6b, ADR-0015).
+- **FR-21, v1.38:** gains `scrollback_lines: u32`, one of `SCROLLBACK_CHOICES` (1,000 / 5,000 / 20,000). Any other value becomes the default 5,000 on **read and write**, which bounds memory per pane and keeps one option selected in Settings. `settings.svelte.ts` mirrors the list. Its setter saves first and changes the in-memory value after, unlike the other setters, because open terminals trim at once and a rollback could not bring the lines back.
 - **FR-18, v1.26 (2026-12-15):** `sidebar_width` is an **integer px** value sitting beside `sidebar_position` — the same kind of chrome preference, so no new store, file, or IPC concept (ADR-0009). It is clamped into 180–480 on **read and write** (`clamp_sidebar_width`), so a hand-edited or corrupt file degrades to a usable width instead of an off-screen sidebar, and `save_settings` cannot persist an out-of-range value either; the clamp constants are duplicated in `tokens.css`/`settings.svelte.ts` on purpose (rem for the design system, px for the drag) and must stay in lockstep. The 50%-of-window cap is *not* here: it is a frontend display rule, and writing it back would turn a temporary window size into the user's stored preference (PRD FR-18 edge case). `#[serde(default = "default_sidebar_width")]` is load-bearing — `load` treats an unparseable file as `Corrupted` rather than falling back to defaults, so every `settings.json` written before this field existed must still parse.
 - **Depends on:** none — no `crypto` dependency, by design (NFR-8).
 - **Notes:** Not gated by unlock; commands built on this module must remain callable before `unlock`. Validates keybinding conflicts generically (no two actions share one combo) without needing to know what any action does. See ADR-0009.
@@ -249,8 +250,8 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 
 | Version | Date | Change |
 |---|---|---|
+| 1.38 | 2026-12-29 | Feature (FR-21): `settings_store` gains `scrollback_lines` (§5.6), applied live by `terminal_view`. No new module, IPC command or ADR. |
 | 1.37 | 2026-12-28 | Feature (FR-20): find in terminal, frontend-only. New dependency `@xterm/addon-search` 0.16.0 (MIT, same publisher and release line as the other xterm addons); registry extended to 23 actions (§5.6) with `terminal.find`. No new module, IPC command or ADR. |
 | 1.36 | 2026-12-22 | Security audit v1.15 (L11): `session_store` limits total panes (256) and file size (1 MiB, regular files only) and writes `session.json` 0600; `get_session` is `async`. |
 | 1.35 | 2026-12-22 | Security audit v1.13 (M4): `git_status::is_dirty` pins git to the repository its pre-flight checked and refuses more configs (ADR-0016 amendment). Older changelog rows moved to `docs/archive/changelog.md`. |
 | 1.34 | 2026-12-22 | Performance: §5.3 `pty_manager` batches output events (ADR-0007 addendum). `path_exists` is now `async`, so an unresponsive network mount cannot stall the UI. |
-| 1.33 | 2026-12-22 | Bugfix (debugger session): §5.3 `pty_manager` input goes through a per-session queue and writer thread; `close` ends the shell outside the `sessions` lock and `close_terminal` is `async`. ADR-0007 addendum. Also corrected the §6 rendering row, which still named the disabled WebGL addon. |

@@ -57,7 +57,7 @@ const termInstance = {
 			return { dispose: vi.fn() };
 		}),
 	},
-	options: {} as { theme?: unknown; fontSize?: number },
+	options: {} as { theme?: unknown; fontSize?: number; scrollback?: number },
 };
 
 vi.mock("@xterm/xterm", () => ({
@@ -144,6 +144,7 @@ beforeEach(() => {
 	__resetTerminalRegistryForTests();
 	settingsStore.themePreset = "app-default";
 	settingsStore.themeMode = "dark";
+	settingsStore.scrollbackLines = 5000;
 	settingsStore.keybindings = { ...DEFAULT_KEYBINDINGS };
 	termInstance.options = {};
 	(Terminal as unknown as ReturnType<typeof vi.fn>).mockClear();
@@ -1065,5 +1066,22 @@ describe("TerminalPane — FR-20: find in terminal (terminal.find)", () => {
 		await fireEvent.click(screen.getByRole("menuitem", { name: "Find…" }));
 		await vi.advanceTimersByTimeAsync(0);
 		expect(document.activeElement).toBe(findField());
+	});
+});
+
+describe("TerminalPane — FR-21: scrollback length", () => {
+	const props = { sessionId: "s1", focused: true, onFocus: () => {}, onExit: () => {} };
+
+	it("creates the terminal with the chosen length", () => {
+		settingsStore.scrollbackLines = 20000;
+		render(TerminalPane, props);
+		expect(Terminal).toHaveBeenCalledWith(expect.objectContaining({ scrollback: 20000 }));
+	});
+
+	it("applies a change to a terminal that is already open", async () => {
+		render(TerminalPane, props);
+		settingsStore.scrollbackLines = 1000;
+		await vi.advanceTimersByTimeAsync(0);
+		expect(termInstance.options.scrollback).toBe(1000);
 	});
 });

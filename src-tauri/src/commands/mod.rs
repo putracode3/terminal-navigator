@@ -195,6 +195,9 @@ pub struct SettingsDto {
     /// round-tripping a missing key as `false`.
     #[serde(default = "crate::settings_store::default_restore_session")]
     pub restore_session: bool,
+    /// FR-21 — see `settings_store::Settings::scrollback_lines`.
+    #[serde(default = "crate::settings_store::default_scrollback_lines")]
+    pub scrollback_lines: u32,
 }
 
 impl From<Settings> for SettingsDto {
@@ -209,6 +212,7 @@ impl From<Settings> for SettingsDto {
             theme_mode: s.theme_mode,
             folder_expanded: s.folder_expanded,
             restore_session: s.restore_session,
+            scrollback_lines: s.scrollback_lines,
         }
     }
 }
@@ -225,6 +229,7 @@ impl From<SettingsDto> for Settings {
             theme_mode: dto.theme_mode,
             folder_expanded: dto.folder_expanded,
             restore_session: dto.restore_session,
+            scrollback_lines: dto.scrollback_lines,
         }
     }
 }

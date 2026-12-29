@@ -54,6 +54,23 @@ pub fn default_sidebar_width() -> u32 {
     SIDEBAR_WIDTH_DEFAULT
 }
 
+/// FR-21: the scrollback lengths Settings offers, in lines. The top value
+/// bounds memory: xterm.js keeps 12 bytes per cell, so a full 200-column pane
+/// at 20,000 lines holds about 48 MB (NFR-7).
+pub const SCROLLBACK_CHOICES: [u32; 3] = [1_000, SCROLLBACK_DEFAULT, 20_000];
+pub const SCROLLBACK_DEFAULT: u32 = 5_000;
+
+/// Anything Settings doesn't offer becomes the default. Called on load *and*
+/// on save, like `clamp_sidebar_width`.
+fn normalize_scrollback(lines: u32) -> u32 {
+    if SCROLLBACK_CHOICES.contains(&lines) { lines } else { SCROLLBACK_DEFAULT }
+}
+
+/// `#[serde(default = ...)]` target for `scrollback_lines`.
+pub fn default_scrollback_lines() -> u32 {
+    SCROLLBACK_DEFAULT
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     pub theme_preset: String,
@@ -108,6 +125,10 @@ pub struct Settings {
     /// turning the feature off for every existing install.
     #[serde(default = "default_restore_session")]
     pub restore_session: bool,
+    /// FR-21: lines of scrollback each terminal keeps, one of
+    /// `SCROLLBACK_CHOICES`.
+    #[serde(default = "default_scrollback_lines")]
+    pub scrollback_lines: u32,
 }
 
 pub fn default_restore_session() -> bool {
@@ -133,6 +154,7 @@ impl Default for Settings {
             // to record — absence already means expanded.
             folder_expanded: HashMap::new(),
             restore_session: true,
+            scrollback_lines: SCROLLBACK_DEFAULT,
         }
     }
 }
@@ -200,6 +222,7 @@ pub fn load(path: &Path) -> Result<Settings, SettingsStoreError> {
     // app still starts — no error surfaced, same tolerance `folder_expanded`
     // and the keybinding map already get.
     settings.sidebar_width = clamp_sidebar_width(settings.sidebar_width);
+    settings.scrollback_lines = normalize_scrollback(settings.scrollback_lines);
     backfill_missing_keybindings(&mut settings);
     Ok(settings)
 }
@@ -238,6 +261,7 @@ pub fn save(path: &Path, settings: &Settings) -> Result<(), SettingsStoreError> 
     // layer also clamps before returning, so the frontend sees what was saved.
     let mut settings = settings.clone();
     settings.sidebar_width = clamp_sidebar_width(settings.sidebar_width);
+    settings.scrollback_lines = normalize_scrollback(settings.scrollback_lines);
     validate(&settings)?;
     let json = serde_json::to_string_pretty(&settings).map_err(|_| SettingsStoreError::Corrupted)?;
     write_atomic(path, json.as_bytes())?;
@@ -668,6 +692,38 @@ mod tests {
 
         let loaded = load(&path).unwrap();
         assert!(loaded.restore_session, "a pre-FR-19 file must mean 'on', not serde's bool default of false");
+    }
+
+    /// FR-21: a file written before the field existed gets the default length.
+    #[test]
+    fn load_defaults_scrollback_for_a_file_written_before_it_existed() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut value = serde_json::to_value(Settings::default()).unwrap();
+        value.as_object_mut().unwrap().remove("scrollback_lines");
+        std::fs::write(&path, value.to_string()).unwrap();
+
+        assert_eq!(load(&path).unwrap().scrollback_lines, 5_000);
+    }
+
+    /// FR-21: every length Settings offers round-trips; anything else (a
+    /// hand-edited file, a caller) becomes the default, so no pane can be made
+    /// to hold an unbounded buffer and Settings always has one option selected.
+    #[test]
+    fn scrollback_accepts_only_the_offered_lengths_on_save_and_load() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        for (given, stored) in [(1_000, 1_000), (5_000, 5_000), (20_000, 20_000), (0, 5_000), (u32::MAX, 5_000)] {
+            save(&path, &Settings { scrollback_lines: given, ..Settings::default() }).unwrap();
+            let on_disk: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            assert_eq!(on_disk["scrollback_lines"], stored, "saved for {given}");
+
+            let mut edited = on_disk;
+            edited["scrollback_lines"] = given.into();
+            std::fs::write(&path, edited.to_string()).unwrap();
+            assert_eq!(load(&path).unwrap().scrollback_lines, stored, "loaded for {given}");
+        }
     }
 
     #[test]

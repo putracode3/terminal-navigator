@@ -965,9 +965,18 @@ mod tests {
         manager.write(session_id, "printf 'seq-%s\\n' one two three\n").unwrap();
         std::thread::sleep(Duration::from_millis(800));
         manager.attach(session_id);
-        std::thread::sleep(Duration::from_millis(800));
+        // Wait for the output itself, not a fixed time: on a busy machine the
+        // shell may need seconds to start. Then linger to catch a duplicate.
+        let mut all = String::new();
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        while !all.contains("seq-three") && std::time::Instant::now() < deadline {
+            if let Ok(chunk) = rx.recv_timeout(Duration::from_millis(100)) {
+                all.push_str(&chunk);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        all.push_str(&drain(&rx));
 
-        let all = drain(&rx);
         let (one, two, three) = (all.find("seq-one"), all.find("seq-two"), all.find("seq-three"));
         assert!(one.is_some() && two.is_some() && three.is_some(), "all three lines delivered: {all:?}");
         assert!(one < two && two < three, "in order: {all:?}");

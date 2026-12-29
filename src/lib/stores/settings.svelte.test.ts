@@ -32,6 +32,7 @@ function dto(overrides: Partial<SettingsDto> = {}): SettingsDto {
 		themeMode: "dark",
 		folderExpanded: {},
 		restoreSession: true,
+		scrollbackLines: 5000,
 		...overrides,
 	};
 }
@@ -51,6 +52,7 @@ beforeEach(() => {
 	settingsStore.themeMode = "dark";
 	settingsStore.folderExpanded = {};
 	settingsStore.restoreSession = true;
+	settingsStore.scrollbackLines = 5000;
 	settingsStore.loaded = false;
 });
 
@@ -333,5 +335,43 @@ describe("settingsStore.restoreSession — FR-19", () => {
 		saveSettingsMock.mockRejectedValue(new Error("disk full"));
 		await expect(settingsStore.setRestoreSession(false)).rejects.toThrow("disk full");
 		expect(settingsStore.restoreSession).toBe(true);
+	});
+});
+
+describe("settingsStore.scrollbackLines — FR-21", () => {
+	it("load() applies the stored value, and treats a payload that lacks the field as the default", async () => {
+		getSettingsMock.mockResolvedValue(dto({ scrollbackLines: 20000 }));
+		await settingsStore.load();
+		expect(settingsStore.scrollbackLines).toBe(20000);
+
+		const withoutField: Partial<SettingsDto> = dto();
+		delete withoutField.scrollbackLines;
+		getSettingsMock.mockResolvedValue(withoutField);
+		await settingsStore.load();
+		expect(settingsStore.scrollbackLines).toBe(5000);
+	});
+
+	it("setScrollbackLines() saves the new value alongside every other setting", async () => {
+		await settingsStore.setScrollbackLines(1000);
+		expect(settingsStore.scrollbackLines).toBe(1000);
+		expect(saveSettingsMock).toHaveBeenCalledWith(
+			expect.objectContaining({ scrollbackLines: 1000, themePreset: "app-default" }),
+		);
+	});
+
+	// Trimming cannot be undone, so an open terminal must not see a value that
+	// turns out not to be saved.
+	it("changes the value only once the save has succeeded", async () => {
+		let finishSave: (() => void) | undefined;
+		saveSettingsMock.mockReturnValue(new Promise<void>((resolve) => (finishSave = resolve)));
+		const pending = settingsStore.setScrollbackLines(1000);
+		expect(settingsStore.scrollbackLines).toBe(5000);
+		finishSave!();
+		await pending;
+		expect(settingsStore.scrollbackLines).toBe(1000);
+
+		saveSettingsMock.mockRejectedValue(new Error("disk full"));
+		await expect(settingsStore.setScrollbackLines(20000)).rejects.toThrow("disk full");
+		expect(settingsStore.scrollbackLines).toBe(1000);
 	});
 });

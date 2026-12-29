@@ -1,6 +1,6 @@
 # Design System — Terminal Navigator
 
-> Version 3.26 · 2026-12-28 · Status: approved
+> Version 3.27 · 2026-12-29 · Status: approved
 > Files: design.md (this file, rules & rationale) · tokens.css / tokens.json (values) · components.md (component specs)
 > Source docs: docs/prd-terminal-navigator.md (v1.28) · docs/backend/architecture.md (v1.27)
 
@@ -555,8 +555,8 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 | Version | Date | Change |
 |---|---|---|
 | 3.23 | 2026-12-20 | REMOVE per direct product request: the pane header's **"Restored" chip** (v3.8, FR-19) is gone, along with its runtime `restored` flag. Session restore itself is unchanged; a restored pane's header looks like any other. PRD FR-19 criterion amended in the same change-set. |
+| 3.27 | 2026-12-29 | EVOLVE for PRD FR-21: Settings Panel gains a **Scrollback** group (Segmented Control, three lengths). No new component or token. |
 | 3.26 | 2026-12-28 | EVOLVE for PRD FR-20: new **Find Bar** component (components.md) and §4.5b, match highlight and selection colours for terminal presets. Fixes selected text being invisible on light presets. No new app-chrome tokens. |
 | 3.25 | 2026-12-22 | EVOLVE per direct product request: keyboard shortcuts `sidebar.toggleActive` (Alt+Shift+A) and `sidebar.clearSearch` (Ctrl+Shift+F, query only — filters and focus stay). The Active-terminals tooltip shows its live binding. Behavioral only, no new tokens. |
 | 3.24 | 2026-12-20 | EVOLVE per direct product request: each row of a grouped list gets a **branch** — a short horizontal tick (`--space-2`, 1px `--color-border-strong`) from the guide line to the row, so the group reads as a list. Decorative, no new tokens. |
 | 3.23 | 2026-12-20 | EVOLVE per direct product request: **tree guide line** — a 1px `--color-border-strong` vertical line down the left edge of a grouped project's session list and of a folder's member list, marking each as one group. Decorative, no new tokens. |
-| 3.22 | 2026-12-20 | EVOLVE per direct product request: the **Active filter gets its own toggle button** in the Title Bar tools group (components.md, *Active-terminals toggle*), because it is the most-used filter. The funnel menu keeps Invalid path and Git changes; its filled glyph, dot, "(N on)" tooltip and *Clear filters* now cover only those two. Pressed look = primary wash + bottom bar, icon in `--color-text` (green-600 ≈3:1 on dark). No new tokens. |

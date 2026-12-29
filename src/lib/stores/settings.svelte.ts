@@ -13,6 +13,11 @@ export const SIDEBAR_WIDTH_DEFAULT = 260;
 export const SIDEBAR_WIDTH_MIN = 180;
 export const SIDEBAR_WIDTH_MAX = 480;
 
+/** FR-21: the lengths Settings offers, and the default. Mirrors
+ *  settings_store's SCROLLBACK_CHOICES / SCROLLBACK_DEFAULT. */
+export const SCROLLBACK_CHOICES = [1000, 5000, 20000];
+export const SCROLLBACK_DEFAULT = 5000;
+
 /** Rounds and clamps any width into the documented range. The optional
  *  `max` lets a caller apply the 50%-of-app-width cap on top of the token
  *  bound without ever going below the hard floor (components.md, Sidebar
@@ -57,6 +62,8 @@ class SettingsStore {
 	// FR-19 — defaults to on, matching the backend: a pre-FR-19 install gets
 	// session restore without having to find the toggle.
 	restoreSession = $state(true);
+	// FR-21 — read by every open TerminalPane.
+	scrollbackLines = $state(SCROLLBACK_DEFAULT);
 	loaded = $state(false);
 
 	async load(): Promise<void> {
@@ -76,6 +83,7 @@ class SettingsStore {
 		this.themeMode = settings.themeMode;
 		this.folderExpanded = settings.folderExpanded;
 		this.restoreSession = settings.restoreSession ?? true;
+		this.scrollbackLines = settings.scrollbackLines ?? SCROLLBACK_DEFAULT;
 	}
 
 	private toDto(): SettingsDto {
@@ -89,6 +97,7 @@ class SettingsStore {
 			themeMode: this.themeMode,
 			folderExpanded: this.folderExpanded,
 			restoreSession: this.restoreSession,
+			scrollbackLines: this.scrollbackLines,
 		};
 	}
 
@@ -201,6 +210,14 @@ class SettingsStore {
 			this.restoreSession = previous;
 			throw e;
 		}
+	}
+
+	/** FR-21. Unlike the other setters, not optimistic: open terminals apply the
+	 *  value at once, and lines trimmed by a shorter length can't be restored
+	 *  by rolling back after a failed save. */
+	async setScrollbackLines(lines: number): Promise<void> {
+		await saveSettings({ ...this.toDto(), scrollbackLines: lines });
+		this.scrollbackLines = lines;
 	}
 
 	async setKeybinding(actionId: string, combo: string): Promise<void> {
