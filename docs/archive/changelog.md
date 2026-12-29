@@ -6,6 +6,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.45 | 2026-12-29 | Added FR-28 (see which terminal needs you); two ideas in the backlog. |
 | 1.44 | 2026-12-29 | Added FR-27 (ask before closing a terminal with a running program); Q4 resolved. |
 | 1.43 | 2026-12-29 | Added FR-26 (show from anywhere, one running copy), from the backlog, which is now empty. |
 | 1.42 | 2026-12-29 | Added and shipped FR-25 (git status in the project list), from the backlog. |
@@ -59,6 +60,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.46 | 2026-12-29 | Feature (FR-27): new module `close_guard` (§5.6f), commands `running_commands` and `answer_close`, event `close-blocked`. SvelteKit's version name is now the app version instead of the build time. |
 | 1.45 | 2026-12-29 | Feature (FR-26, ADR-0020): new module `single_instance` (§5.6e), command line argument `--toggle`. No new dependency or IPC command. |
 | 1.44 | 2026-12-29 | Feature (FR-25): git status in the project list, frontend-only. New module `project_git` (§5.7); ADR-0016 amended: `git` also runs for projects with an open terminal. No new IPC command. |
 | 1.43 | 2026-12-29 | Feature (FR-24, ADR-0019 step 3): "fit to phone". Message `fit`, event `remote-fit`, `RemoteHost::fit`. A drop guard per connection gives the size back. |
@@ -110,6 +112,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 3.36 | 2026-12-29 | Close confirmation, and focus stays in a dialog when its backdrop is pressed (components.md → Modal / Dialog). No new token. |
 | 3.35 | 2026-12-29 | Settings: "Show from anywhere" (components.md → Settings Panel). No new token. |
 | 3.34 | 2026-12-29 | Git branch and `*` for uncommitted changes on the project rows (components.md → Sidebar Project List Item). No new token. |
 | 3.33 | 2026-12-29 | Liquid glass for the phone's page (§4.8, components.md → Remote access). New tokens `--liquid-*`. |
@@ -171,6 +174,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.62 | 2026-12-29 | FR-28: 30 Vitest tests; new charter §5.1h. |
 | 1.61 | 2026-12-29 | FR-27: 4 Rust and 11 Vitest tests; new charter §5.1g. |
 | 1.60 | 2026-12-29 | FR-26: 3 Rust tests (written together with the code) and 2 Vitest tests (failed first); new charter §5.1f. |
 | 1.59 | 2026-12-29 | FR-25: 12 Vitest tests; those of `ProjectStatus` and `project-git` failed first, the other 4 were written together with the code. |

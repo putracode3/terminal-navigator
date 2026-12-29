@@ -36,8 +36,16 @@
 		closeGuard.start().catch((err) => console.error("close question unavailable:", errorMessage(err)));
 	});
 
+	let terminalArea = $state<TerminalArea>();
+
 	onMount(() => {
-		remoteStore.start(handleOpenProject).catch((err) => console.error("remote access unavailable:", errorMessage(err)));
+		remoteStore
+			.start({
+				openProject: handleOpenProject,
+				splitPane: (session) => terminalArea?.splitForPhone(session),
+				closePane: (session) => terminalArea?.closeForPhone(session),
+			})
+			.catch((err) => console.error("remote access unavailable:", errorMessage(err)));
 	});
 
 	// ADR-0014: replaces the old unlock-on-submit flow. Resolves directly
@@ -105,7 +113,7 @@
 				{#if !appStore.sidebarHidden}
 					<Sidebar onOpenProject={handleOpenProject} onForceNewTab={forceOpenNewTab} />
 				{/if}
-				<TerminalArea />
+				<TerminalArea bind:this={terminalArea} />
 			</div>
 		{/if}
 	</div>

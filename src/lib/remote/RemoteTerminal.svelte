@@ -12,19 +12,23 @@
 	import RemoteStatus from "./RemoteStatus.svelte";
 	import type { ProgramState } from "$lib/program-status";
 
-	let { connection, session, label, status, framed, active, short = false, onTap, onEnlarge }: {
+	let { connection, session, label, status, framed, alone, active, short = false, onTap, onSplit, onEnlarge, onClose }: {
 		connection: RemoteConnection;
 		session: string;
 		label: string;
 		status: ProgramState | undefined;
-		/** One of several on screen: with a frame and its name. */
+		/** With a frame, its name and its buttons. */
 		framed: boolean;
+		/** The only one on screen. */
+		alone: boolean;
 		/** Gets what is typed. */
 		active: boolean;
 		/** The keyboard leaves only a few lines. */
 		short?: boolean;
 		onTap: () => void;
+		onSplit: () => void;
 		onEnlarge: () => void;
+		onClose: () => void;
 	} = $props();
 
 	const MIN_FONT = 5;
@@ -240,7 +244,23 @@
 				<span class="label">{label}</span>
 				<RemoteStatus {status} />
 			</button>
-			<button type="button" class="enlarge" aria-label="Show only {label}" onclick={onEnlarge}>⤢</button>
+			{#if connection.typing}
+				<!-- Keeps the focus, and with it the phone's keyboard, where it is. -->
+				<button
+					type="button"
+					class="tool"
+					aria-label="New pane beside {label}"
+					disabled={!!connection.adding && !connection.adding.failed}
+					onmousedown={(e) => e.preventDefault()}
+					onclick={onSplit}>+</button
+				>
+			{/if}
+			{#if !alone}
+				<button type="button" class="tool" aria-label="Show only {label}" onclick={onEnlarge}>⤢</button>
+			{/if}
+			{#if connection.typing}
+				<button type="button" class="tool" aria-label="Close {label}" onmousedown={(e) => e.preventDefault()} onclick={onClose}>✕</button>
+			{/if}
 		</div>
 	{/if}
 	<div class="box">
@@ -255,6 +275,11 @@
 						: "The computer did not answer in time."}
 				</p>
 				<Button variant="ghost" onclick={() => connection.retry(session)}>Try again</Button>
+			</div>
+		{:else if connection.adding?.failed && connection.adding.session === session}
+			<div class="liquid notice" role="status">
+				<p>The new pane did not open. Check your computer.</p>
+				<Button variant="ghost" onclick={onSplit}>Try again</Button>
 			</div>
 		{/if}
 	</div>
@@ -305,7 +330,7 @@
 		min-width: 0;
 	}
 
-	.caption .enlarge {
+	.caption .tool {
 		position: relative;
 		z-index: 1;
 		flex: none;
@@ -315,10 +340,14 @@
 	}
 
 	/* 44px to touch, reaching a little into the terminal. */
-	.enlarge::after {
+	.tool::after {
 		content: "";
 		position: absolute;
 		inset: 0 0 calc(var(--space-3) * -1);
+	}
+
+	.caption .tool:disabled {
+		opacity: 0.5;
 	}
 
 	.caption button:active {

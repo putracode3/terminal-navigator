@@ -341,7 +341,7 @@ describe("opening a project (FR-29)", () => {
 		workspace(["p", "q"], ["q"]);
 		expect(connection.onOpened).not.toHaveBeenCalled();
 		workspace(["p", "q"], ["q", "p"]);
-		expect(connection.onOpened).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "tab-p" }));
+		expect(connection.onOpened).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "tab-p" }), null);
 		expect(connection.opening).toBeNull();
 	});
 
@@ -352,6 +352,59 @@ describe("opening a project (FR-29)", () => {
 		connection.openProject("p");
 		await vi.advanceTimersByTimeAsync(OPENING_MS);
 		expect(connection.opening).toEqual({ project: "p", failed: true });
+	});
+});
+
+describe("adding and closing a pane (FR-29)", () => {
+	const workspace = (...sessions: string[]) =>
+		socket().says({
+			type: "workspace",
+			projects: [],
+			tabs: [{ id: "t", name: "T", root: { direction: "row", sizes: sessions.map(() => 1), children: sessions.map((session) => ({ session, folder: "f" })) } }],
+		});
+
+	it("needs typing, and says which pane is the new one", async () => {
+		await connection.start(null);
+		socket().opens();
+		workspace("a", "b");
+		connection.splitPane("a");
+		connection.closePane("a");
+		expect(socket().sent).toEqual([]);
+
+		connection.onOpened = vi.fn();
+		connection.setTyping(true);
+		connection.splitPane("a");
+		connection.splitPane("a");
+		expect(socket().sent.slice(1)).toEqual([{ type: "split", session: "a" }]);
+		workspace("a", "b");
+		expect(connection.onOpened).not.toHaveBeenCalled();
+		workspace("a", "new", "b");
+		expect(connection.onOpened).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "t" }), "new");
+		expect(connection.adding).toBeNull();
+	});
+
+	it("gives up after a while, and can be asked again", async () => {
+		await connection.start(null);
+		socket().opens();
+		workspace("a");
+		connection.setTyping(true);
+		connection.splitPane("a");
+		await vi.advanceTimersByTimeAsync(OPENING_MS);
+		expect(connection.adding).toMatchObject({ session: "a", failed: true });
+		connection.splitPane("a");
+		expect(connection.adding).toMatchObject({ failed: false });
+	});
+
+	it("does not report as news that a pane closed from here is closed", async () => {
+		await connection.start(null);
+		socket().opens();
+		connection.view("a", screen());
+		connection.setTyping(true);
+		connection.closePane("a");
+		expect(socket().sent.at(-1)).toEqual({ type: "close", session: "a" });
+		socket().says({ type: "closed", session: "a" });
+		expect(connection.notices).toEqual({});
+		expect(connection.closedHere("a")).toBe(true);
 	});
 });
 

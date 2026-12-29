@@ -55,8 +55,22 @@ export class RemoteConnection {
 
 	/** The project being opened from this phone, and whether that failed. */
 	opening = $state<{ project: string; failed: boolean } | null>(null);
-	onOpened: ((tab: RemoteTab) => void) | undefined;
 	private openingTimer: ReturnType<typeof setTimeout> | undefined;
+
+	/** The pane a new one is being opened beside, the terminals there were
+	 *  before, and whether that failed. */
+	adding = $state.raw<{ session: string; before: string[]; failed: boolean } | null>(null);
+	private addingTimer: ReturnType<typeof setTimeout> | undefined;
+
+	/** What this phone asked for is there: a tab, or a new pane in one. */
+	onOpened: ((tab: RemoteTab, session: string | null) => void) | undefined;
+
+	/** Terminals this phone has closed. */
+	private closing: string[] = [];
+
+	closedHere(session: string): boolean {
+		return this.closing.includes(session);
+	}
 
 	/** The computer has the last word: it refuses input while this is off, and
 	 *  switches it off after 10 minutes without any (ADR-0019, rule 7). */
@@ -169,6 +183,7 @@ export class RemoteConnection {
 		this.tabs = [];
 		this.projects = [];
 		this.opening = null;
+		this.adding = null;
 	}
 
 	private retryLater(): void {
@@ -230,8 +245,9 @@ export class RemoteConnection {
 			if (opened) {
 				clearTimeout(this.openingTimer);
 				this.opening = null;
-				this.onOpened?.(opened);
+				this.onOpened?.(opened, null);
 			}
+			this.findAdded();
 			return;
 		}
 		if (message.type === "typing") {
@@ -257,7 +273,8 @@ export class RemoteConnection {
 				screen.resize(message.rows, message.cols);
 				break;
 			default:
-				this.notices[session] = message.type;
+				// Its place on the screen goes with the next list of tabs.
+				if (!this.closedHere(session)) this.notices[session] = message.type;
 		}
 	}
 
@@ -313,6 +330,35 @@ export class RemoteConnection {
 		this.send({ type: "start", project });
 	}
 
+	/** Opens a shell beside this terminal on the computer; as `openProject`. */
+	splitPane(session: string): void {
+		if (!this.typing || (this.adding && !this.adding.failed)) return;
+		clearTimeout(this.addingTimer);
+		const before = this.tabs.flatMap((tab) => panesOf(tab.root)).map((pane) => pane.session);
+		const adding = { session, before, failed: false };
+		this.adding = adding;
+		this.addingTimer = setTimeout(() => (this.adding = { ...adding, failed: true }), OPENING_MS);
+		this.send({ type: "split", session });
+	}
+
+	private findAdded(): void {
+		const adding = this.adding;
+		if (!adding) return;
+		const tab = this.tabs.find(({ root }) => panesOf(root).some((pane) => pane.session === adding.session));
+		const added = tab && panesOf(tab.root).find((pane) => !adding.before.includes(pane.session));
+		if (tab && !added) return;
+		clearTimeout(this.addingTimer);
+		this.adding = null;
+		if (tab && added) this.onOpened?.(tab, added.session);
+	}
+
+	/** Ends this terminal on the computer, with what runs in it. */
+	closePane(session: string): void {
+		if (!this.typing) return;
+		this.closing.push(session);
+		this.send({ type: "close", session });
+	}
+
 	input(session: string, data: string): void {
 		if (!this.typing) return;
 		for (let start = 0; start < data.length; ) {
@@ -327,6 +373,7 @@ export class RemoteConnection {
 	stop(): void {
 		clearTimeout(this.timer);
 		clearTimeout(this.openingTimer);
+		clearTimeout(this.addingTimer);
 		const socket = this.socket;
 		this.socket = null;
 		socket?.close();

@@ -19,9 +19,14 @@ class RemoteStore {
 		if (question === this.latest) this.status = status;
 	}
 
-	/** Call once at startup. `openProject` does what a click on a project in the
-	 *  sidebar does. */
-	async start(openProject: (project: ProjectDto) => void): Promise<void> {
+	/** Call once at startup, with what a phone may do here (FR-29). The backend
+	 *  has checked that it may. */
+	async start(phone: {
+		/** As a click on the project in the sidebar. */
+		openProject: (project: ProjectDto) => void;
+		splitPane: (session: string) => unknown;
+		closePane: (session: string) => unknown;
+	}): Promise<void> {
 		const report = (err: unknown) => console.error("remote access:", errorMessage(err));
 		await listen("remote-changed", () => this.refresh().catch(report));
 		await listen<{ sessionId: string; size: [number, number] | null }>("remote-fit", ({ payload: { sessionId, size } }) =>
@@ -35,11 +40,12 @@ class RemoteStore {
 				report(err);
 			}
 		});
-		// FR-29. The backend has checked that the phone may.
 		await listen<string>("remote-open-project", ({ payload }) => {
 			const project = appStore.allProjects.find((p) => p.id === payload);
-			if (project) openProject(project);
+			if (project) phone.openProject(project);
 		});
+		await listen<string>("remote-split-pane", ({ payload }) => phone.splitPane(payload));
+		await listen<string>("remote-close-pane", ({ payload }) => phone.closePane(payload));
 		await this.refresh();
 	}
 }

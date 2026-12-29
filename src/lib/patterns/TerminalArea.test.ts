@@ -847,3 +847,36 @@ describe("TerminalArea — synchronized input (FR-23)", () => {
 		expect(container.querySelectorAll(".pane.synced")).toHaveLength(0);
 	});
 });
+
+describe("TerminalArea — a phone adds and closes panes (FR-29)", () => {
+	const root = () => terminalStore.tabs[0].root as { direction?: string; children: { sessionId: string }[] };
+
+	it("divides the longer side of the pane, also in a tab that is not shown", async () => {
+		const { component, container } = render(TerminalArea);
+		const area = container.querySelector(".terminal-area")!;
+		Object.defineProperty(area, "clientWidth", { value: 1200 });
+		Object.defineProperty(area, "clientHeight", { value: 800 });
+		const tab = terminalStore.openTab("proj-a", "a", "/a");
+		const other = terminalStore.openTab("proj-b", "b", "/b");
+		await component.splitForPhone(tab.focusedPaneId);
+		expect(root().direction).toBe("row");
+		// 600 wide and 800 high now.
+		await component.splitForPhone(tab.focusedPaneId);
+		expect(root().children[0]).toMatchObject({ direction: "column" });
+		expect(splitPaneApiMock).toHaveBeenLastCalledWith(expect.any(String), "/a");
+		expect(terminalStore.activeTabId).toBe(other.id);
+	});
+
+	it("closes without asking on the computer, and ignores unknown terminals", async () => {
+		const { component } = render(TerminalArea);
+		const tab = terminalStore.openTab("proj-a", "a", "/a");
+		runningCommandsMock.mockResolvedValue(["vim"]);
+		await component.splitForPhone("gone");
+		await component.closeForPhone("gone");
+		expect(terminalStore.tabs).toHaveLength(1);
+		await component.closeForPhone(tab.focusedPaneId);
+		expect(terminalStore.tabs).toHaveLength(0);
+		expect(closeTerminalMock).toHaveBeenCalledExactlyOnceWith(tab.focusedPaneId);
+		expect(closeGuard.question).toBeNull();
+	});
+});

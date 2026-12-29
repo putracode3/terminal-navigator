@@ -3,6 +3,7 @@
 	// above them and the row of keys below.
 	import { flushSync, untrack } from "svelte";
 	import Button from "$lib/components/Button.svelte";
+	import RemoteClose from "./RemoteClose.svelte";
 	import RemoteTerminal from "./RemoteTerminal.svelte";
 	import TypingKeys from "./TypingKeys.svelte";
 	import type { RemoteConnection } from "./connection.svelte";
@@ -34,6 +35,11 @@
 	const short = $derived(compose && height > 0 && height < SHORT);
 	let draft = $state("");
 	const full = $derived(!several || enlarged || short);
+	/** Alone on screen a pane has a caption only for the buttons in it, which
+	 *  work while typing is on. */
+	const captions = $derived(!short && (!full || connection.typing));
+	/** The pane the user is asked about. */
+	let toClose = $state<string | null>(null);
 	const placed = $derived(place(tab.root, upright));
 	/** Something the user cannot see now waits for them. */
 	const waiting = $derived(
@@ -52,7 +58,7 @@
 	$effect(() => {
 		if (panes.some((p) => p.session === active)) return;
 		untrack(() => {
-			if (connection.typing) connection.setTyping(false);
+			if (connection.typing && !connection.closedHere(active)) connection.setTyping(false);
 			chosen = null;
 			enlarged = false;
 		});
@@ -77,6 +83,12 @@
 		keys?.focus();
 	}
 
+	function split(session: string) {
+		connection.splitPane(session);
+		// The new pane is typed into, and only a tap can open the keyboard.
+		keys?.focus();
+	}
+
 	function toggleTyping() {
 		connection.setTyping(!connection.typing);
 		if (!connection.typing) return;
@@ -92,7 +104,7 @@
 </script>
 
 <div class="workspace" class:typing={connection.typing} class:compose class:short bind:clientHeight={height}>
-	<div class="area" class:full>
+	<div class="area" class:full={full && !captions}>
 		{#each placed as { pane, left, top, width, height } (pane.session)}
 			{@const only = full && pane.session === active}
 			<div
@@ -110,11 +122,14 @@
 					session={pane.session}
 					label={paneLabel(tab, pane.session)}
 					status={connection.statusOf(pane)}
-					framed={!full}
+					framed={captions}
+					alone={full}
 					active={pane.session === active}
 					{short}
 					onTap={() => tap(pane.session)}
+					onSplit={() => split(pane.session)}
 					onEnlarge={() => enlarge(pane.session)}
+					onClose={() => (toClose = pane.session)}
 				/>
 			</div>
 		{/each}
@@ -151,6 +166,15 @@
 			target={paneLabel(tab, active)}
 			send={(data) => terminals[active]?.send(data)}
 			modes={() => terminals[active]!.modes()}
+		/>
+	{/if}
+	{#if toClose && connection.typing && panes.some((p) => p.session === toClose)}
+		<RemoteClose
+			label={paneLabel(tab, toClose)}
+			onAnswer={(yes) => {
+				if (yes && toClose) connection.closePane(toClose);
+				toClose = null;
+			}}
 		/>
 	{/if}
 </div>

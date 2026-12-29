@@ -7,7 +7,7 @@
 	import RemoteList from "./RemoteList.svelte";
 	import RemoteWorkspace from "./RemoteWorkspace.svelte";
 	import { RemoteConnection } from "./connection.svelte";
-	import type { RemoteTab } from "./layout";
+	import { panesOf, type RemoteTab } from "./layout";
 
 	const connection = new RemoteConnection();
 	/** The tab on screen, the pane chosen in it, and whether it is alone. */
@@ -23,11 +23,21 @@
 		shown = { tab: next.id, session, enlarged: shown?.tab === next.id && shown.enlarged };
 		if (upright) menuOpen = false;
 	}
-	connection.onOpened = (opened) => open(opened, null);
+	connection.onOpened = (opened, session) => {
+		open(opened, session);
+		// A new pane is shown beside the others.
+		if (session && shown) shown.enlarged = false;
+	};
+
+	/** The pane typed into, of a tab that may be gone by now. */
+	let last: string | undefined;
+	$effect(() => {
+		if (tab && shown) last = shown.session ?? panesOf(tab.root)[0].session;
+	});
 
 	$effect(() => {
 		if (!shown || tab) return;
-		gone = connection.phase !== "unpaired";
+		gone = connection.phase !== "unpaired" && !(last && connection.closedHere(last));
 		shown = null;
 		menuOpen = false;
 		if (connection.typing) connection.setTyping(false);

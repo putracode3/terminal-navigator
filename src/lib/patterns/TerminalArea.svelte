@@ -43,6 +43,23 @@
 		}
 	}
 
+	let area: HTMLDivElement;
+
+	/** FR-29. Divides the longer side; a hidden tab has no size of its own, but
+	 *  gets this area's. */
+	export async function splitForPhone(sessionId: string) {
+		const pane = terminalStore.paneShare(sessionId);
+		if (!pane) return;
+		const wide = pane.width * area.clientWidth >= pane.height * area.clientHeight;
+		await handleSplitPane(pane.tabId, sessionId, wide ? "row" : "column");
+	}
+
+	/** FR-29. The phone has asked already; nobody may be at the computer. */
+	export async function closeForPhone(sessionId: string) {
+		const pane = terminalStore.paneShare(sessionId);
+		if (pane) await closePane(pane.tabId, sessionId);
+	}
+
 	function handleResizeSplit(tabId: string, splitId: string, sizes: number[]) {
 		terminalStore.resizeSplit(tabId, splitId, sizes);
 	}
@@ -226,7 +243,7 @@
 	});
 </script>
 
-<div class="terminal-area">
+<div class="terminal-area" bind:this={area}>
 	<!-- Every open tab renders here permanently, not just the active one:
 	     each tab's TerminalPane owns a live xterm.js Terminal + PTY output
 	     subscription, created once on mount (see TerminalPane.svelte). Only

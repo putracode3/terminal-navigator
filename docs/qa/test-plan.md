@@ -1,5 +1,5 @@
 # Test Plan — Terminal Navigator
-> Version 1.66 · 2026-12-29 · Mode context: program status (FR-28); ask before closing (FR-27); show from anywhere (FR-26); git status in the project list (FR-25); remote access (FR-24); synchronized input (FR-23); command-finished notifications (FR-22); scrollback length (FR-21); find in terminal (FR-20); session file hardening (audit L11); git pre-flight bypasses (audit M4); pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
+> Version 1.67 · 2026-12-29 · Mode context: program status (FR-28); ask before closing (FR-27); show from anywhere (FR-26); git status in the project list (FR-25); remote access (FR-24); synchronized input (FR-23); command-finished notifications (FR-22); scrollback length (FR-21); find in terminal (FR-20); session file hardening (audit L11); git pre-flight bypasses (audit M4); pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
 > Runner: `cargo test` (Rust, src-tauri) · Vitest (frontend, src) · CI: none yet (personal project, manual builds — see docs/ops/runbook.md §2 for the pre-flight gate that stands in for CI today)
 > Oracles: docs/prd-terminal-navigator.md (FR acceptance criteria) · docs/backend/architecture.md §9 (documented risks) · current behavior where neither specifies
 
@@ -334,7 +334,9 @@ Second round the same day, page sizes taken from the author's phone (876×313, w
 
 Reloading after an update: cutting the connection in the real app reconnects without a reload while the page is the same, and reloads once, not repeatedly, when `x-page` differs.
 
-**Not checked, needs a real phone:** turning it, the real keyboard's height and its Enter key in the field, Back closing the drawer, scrolling several panes with a finger.
+Adding and closing panes, checked in the real app with an emulated phone and real taps: first split to the right, second downwards; a split in a tab hidden on the computer; typing into each new pane; closing one with `sleep` running (the process is gone, no question on the computer, typing goes on); closing a tab's last pane leads to the list. Found this way: after choosing a tab in the drawer nothing had the focus, so what was typed after "+" was lost (test added).
+
+**Not checked, needs a real phone:** that "+" opens or keeps the keyboard; turning it, the real keyboard's height and its Enter key in the field, Back closing the drawer, scrolling several panes with a finger.
 
 ### 5.1h Program status charter (FR-28)
 Run Claude Code in one project and look at another. While it works: a dot. When it has answered: "done", which goes on opening that terminal. When it asks for permission: "needs you". Kill it: the mark goes within 2 seconds.
@@ -383,8 +385,8 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 
 | Version | Date | Change |
 |---|---|---|
+| 1.67 | 2026-12-29 | Panes added and closed from the phone: 9 Vitest and 1 Rust test, §5.1i. |
 | 1.66 | 2026-12-29 | Reload after an update: 1 Vitest and 1 Rust test, §5.1i. |
 | 1.65 | 2026-12-29 | FR-29: 7 more Vitest tests; second round of §5.1i. |
 | 1.64 | 2026-12-29 | FR-29: 16 Vitest and 4 Rust tests; new charter §5.1i. |
 | 1.63 | 2026-12-29 | FR-28 on the phone: 2 Vitest tests, 1 Rust test extended. |
-| 1.62 | 2026-12-29 | FR-28: 30 Vitest tests; new charter §5.1h. |

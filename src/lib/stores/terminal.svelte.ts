@@ -436,6 +436,15 @@ class TerminalStore {
 		return tab && findLeaf(tab.root, sessionId)?.cwd;
 	}
 
+	/** The tab a terminal is in, and the shares of that tab's width and height
+	 *  its pane has. */
+	paneShare(sessionId: string): { tabId: string; width: number; height: number } | undefined {
+		for (const tab of this.tabs) {
+			const path = findPathToLeaf(tab.root, sessionId);
+			if (path) return { tabId: tab.id, width: extentAlong(path, "row")[1], height: extentAlong(path, "column")[1] };
+		}
+	}
+
 	/** Splits `targetSessionId`'s pane along `direction`; returns the new
 	 *  pane's session id — the caller is responsible for spawning its PTY
 	 *  (components.md: each resulting pane owns an independent PTY session). */

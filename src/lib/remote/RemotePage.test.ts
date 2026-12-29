@@ -178,4 +178,57 @@ describe("the terminals (FR-29)", () => {
 		says([docs]);
 		await screen.findByText(/was closed on the computer/);
 	});
+
+	it("adds a pane from a pane's caption while Type is on, and shows it in the split", async () => {
+		await connected();
+		await fireEvent.click(button(/^2\. api/));
+		expect(screen.queryByRole("button", { name: /^New pane/ })).toBeNull();
+		await fireEvent.click(button("Type"));
+		await fireEvent.click(button("Show only 2. api"));
+		(document.activeElement as HTMLElement).blur();
+		await fireEvent.click(button("New pane beside 2. api"));
+		expect(sent("split")).toEqual([{ type: "split", session: "api" }]);
+		expect(button("New pane beside 2. api")).toBeDisabled();
+		// So that the phone's keyboard is there for the new pane.
+		expect(document.activeElement?.tagName).toBe("TEXTAREA");
+		says([{ ...shop, root: { direction: "row", sizes: [1, 1, 1], children: [pane("web"), pane("api"), pane("new")] } }, docs]);
+		await waitFor(() => expect(button(/^3\. new/)).toHaveAttribute("aria-current", "true"));
+		expect(document.querySelectorAll(".place.hidden")).toHaveLength(0);
+		expect(sent("lock")).toHaveLength(0);
+	});
+
+	it("offers both for a pane that is alone too", async () => {
+		await connected();
+		await fireEvent.click(button(/^docs/));
+		await fireEvent.click(button("Type"));
+		expect(button("New pane beside docs")).toBeEnabled();
+		expect(button("Close docs")).toBeEnabled();
+		expect(screen.queryByRole("button", { name: /^Show only/ })).toBeNull();
+	});
+
+	it("closes a pane only after asking, and goes on typing in the others", async () => {
+		await connected();
+		await fireEvent.click(button(/^2\. api/));
+		await fireEvent.click(button("Type"));
+		await fireEvent.click(button("Close 2. api"));
+		await fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Keep open" }));
+		expect(sent("close")).toEqual([]);
+		await fireEvent.click(button("Close 2. api"));
+		await fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Close pane" }));
+		expect(sent("close")).toEqual([{ type: "close", session: "api" }]);
+		says([{ ...shop, root: pane("web") }, docs]);
+		await waitFor(() => expect(button("Close web")).toBeInTheDocument());
+		expect(sent("lock")).toHaveLength(0);
+	});
+
+	it("goes back to the list without a surprise after closing the last pane", async () => {
+		await connected();
+		await fireEvent.click(button(/^docs/));
+		await fireEvent.click(button("Type"));
+		await fireEvent.click(button("Close docs"));
+		await fireEvent.click(button("Close pane"));
+		says([shop]);
+		await screen.findByText("Not open");
+		expect(screen.queryByText(/was closed on the computer/)).toBeNull();
+	});
 });

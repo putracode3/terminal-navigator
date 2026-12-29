@@ -890,6 +890,15 @@ impl RemoteHost for AppRemoteHost {
         let _ = self.0.emit("remote-open-project", project.to_string());
     }
 
+    // The arrangement of the panes is the frontend's too.
+    fn split_pane(&self, session: Uuid) {
+        let _ = self.0.emit("remote-split-pane", session.to_string());
+    }
+
+    fn close_pane(&self, session: Uuid) {
+        let _ = self.0.emit("remote-close-pane", session.to_string());
+    }
+
     fn fit(&self, session: Uuid, size: Option<(u16, u16)>) {
         // The pane decides its terminal's size, so it has to know.
         let _ = self.0.emit("remote-fit", PhoneSize { session_id: session.to_string(), size });

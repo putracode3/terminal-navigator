@@ -332,6 +332,10 @@ enum FromPhone {
     Fit { session: Uuid, size: Option<(u16, u16)> },
     /// Opens a terminal for a project that has none.
     Start { project: Uuid },
+    /// Opens a terminal beside one of those on screen.
+    Split { session: Uuid },
+    /// Closes one of the terminals on screen.
+    Close { session: Uuid },
 }
 
 #[derive(Serialize)]
@@ -517,6 +521,19 @@ async fn talk(shared: &Shared, mut socket: WebSocket) -> Result<(), ()> {
                             typing = Typing(Some(Instant::now()));
                             shared.host.open_project(project);
                         }
+                        Ok(FromPhone::Split { session }) if typing.allowed() => {
+                            typing = Typing(Some(Instant::now()));
+                            // The phone shows all panes of a tab, up to this many.
+                            if viewing.len() < MAX_VIEWED && viewing.iter().any(|v| v.session == session) {
+                                shared.host.split_pane(session);
+                            }
+                        }
+                        Ok(FromPhone::Close { session }) if typing.allowed() => {
+                            typing = Typing(Some(Instant::now()));
+                            if viewing.iter().any(|v| v.session == session) {
+                                shared.host.close_pane(session);
+                            }
+                        }
                         Ok(FromPhone::Fit { session, size: None }) => {
                             if fitted.as_ref().is_some_and(|f| f.1 == session) {
                                 fitted = None;
@@ -533,7 +550,13 @@ async fn talk(shared: &Shared, mut socket: WebSocket) -> Result<(), ()> {
                         }
                         // More than any tab has panes.
                         Ok(FromPhone::View { .. }) => return Err(()),
-                        Ok(FromPhone::Input { .. } | FromPhone::Fit { .. } | FromPhone::Start { .. }) => {
+                        Ok(
+                            FromPhone::Input { .. }
+                            | FromPhone::Fit { .. }
+                            | FromPhone::Start { .. }
+                            | FromPhone::Split { .. }
+                            | FromPhone::Close { .. },
+                        ) => {
                             typing = Typing::default();
                             fitted = None;
                             tell(&mut socket, ToPhone::Typing { on: false }).await?;
