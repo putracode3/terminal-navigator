@@ -7,6 +7,7 @@ mod git_status;
 mod notifier;
 mod project_store;
 mod pty_manager;
+mod remote_access;
 mod session_store;
 mod settings_store;
 mod webkit_env;
@@ -18,6 +19,7 @@ use tauri::Manager;
 use commands::AppState;
 use notifier::Notifier;
 use pty_manager::PtyManager;
+use remote_access::RemoteAccess;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -69,6 +71,11 @@ pub fn run() {
                 session_latest: Mutex::new(None),
             });
             app.manage(Notifier::default());
+            app.manage(RemoteAccess::new(
+                Box::new(commands::AppRemoteHost(app.handle().clone())),
+                data_dir.join("remote.json"),
+                tauri::async_runtime::handle().inner().clone(),
+            ));
             commands::watch_commands(app.handle().clone());
 
             // tauri.conf.json's `"maximized": true` alone is unreliable on Linux:
@@ -134,6 +141,14 @@ pub fn run() {
             commands::get_session,
             commands::save_session,
             commands::show_notification,
+            commands::remote_status,
+            commands::remote_start,
+            commands::remote_stop,
+            commands::remote_offer_pairing,
+            commands::remote_cancel_pairing,
+            commands::remote_answer_pairing,
+            commands::remote_remove_device,
+            commands::remote_deliver_snapshot,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -4,12 +4,14 @@
 	import Sidebar from "$lib/patterns/Sidebar.svelte";
 	import TerminalArea from "$lib/patterns/TerminalArea.svelte";
 	import TitleBar from "$lib/patterns/TitleBar.svelte";
+	import RemotePairPrompt from "$lib/patterns/RemotePairPrompt.svelte";
 	import ProjectStatus from "$lib/patterns/ProjectStatus.svelte";
 	import WindowResizeHandles from "$lib/components/WindowResizeHandles.svelte";
 	import { appStore } from "$lib/stores/app.svelte";
 	import { terminalStore } from "$lib/stores/terminal.svelte";
 	import { settingsStore } from "$lib/stores/settings.svelte";
 	import { launchWorkspace } from "$lib/launch";
+	import { remoteStore } from "$lib/stores/remote.svelte";
 	import { startCommandNotifications } from "$lib/command-notify";
 	import { initStore, openTerminal, errorMessage, isAppError, type ProjectDto } from "$lib/api";
 
@@ -26,6 +28,10 @@
 
 	onMount(() => {
 		startCommandNotifications().catch((err) => console.error("command notifications unavailable:", errorMessage(err)));
+	});
+
+	onMount(() => {
+		remoteStore.start().catch((err) => console.error("remote access unavailable:", errorMessage(err)));
 	});
 
 	// ADR-0014: replaces the old unlock-on-submit flow. Resolves directly
@@ -99,6 +105,7 @@
 	</div>
 </div>
 
+<RemotePairPrompt />
 <WindowResizeHandles />
 
 <style>

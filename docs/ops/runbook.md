@@ -153,6 +153,11 @@ There's no "site down" here — the closest equivalents:
 7. **Text from one pane shows up inside another pane, shifted by about a pane width** → the stale-GPU-tile class (ADR-0017). Check that the fix is active: `tr '\0' '\n' < /proc/$(pgrep -n WebKitWebProces)/environ | grep WEBKIT_SKIA` should print `WEBKIT_SKIA_ENABLE_CPU_RENDERING=1`. If it does and the artifact still happens, the CPU-rasterization hypothesis is wrong: try launching with `WEBKIT_DISABLE_DMABUF_RENDERER=1`, then ADR-0017's option C. To compare against WebKit's GPU path (for example after a WebKitGTK upgrade), launch with `TERMINAL_NAVIGATOR_GPU_RASTER=1`.
 8. **Something else looks broken** → superpowers:systematic-debugging / the `debugger` skill, not this runbook.
 
+### Remote access (FR-24)
+- **First use:** Tailscale running here and on the phone, HTTPS certificates enabled for the tailnet, and once `sudo tailscale set --operator=$USER`.
+- **Lost phone:** Settings, Remote access, Remove. If the app does not start, delete `remote.json` in the app data directory: no phone is paired then.
+- **What is published:** `tailscale serve status` lists port 8443 only while remote access is on. `tailscale funnel` must never be pointed at it.
+
 ## 7. Routine operations
 
 - **Dependency updates:** no fixed cadence yet (personal project, casual pace per the PRD). When you do update (`cargo update`, `npm update`), re-run the full pre-flight gate before trusting the result.

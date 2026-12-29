@@ -1,6 +1,6 @@
 # System Architecture — Terminal Navigator
 
-> Version 1.40 · 2026-12-29 · Status: approved
+> Version 1.41 · 2026-12-29 · Status: approved
 > Package: architecture.md (this file) · adr/ (decision records)
 > Downstream: db-schema-designer → §5 (optional/light-touch — see note) · backend-implementer → all · design-implementer → §5.7 + §7 (frontend structure)
 > Source PRD: docs/prd-terminal-navigator.md (v1.29)
@@ -149,7 +149,15 @@ graph TB
 - **Responsibility:** Show a desktop notification about one pane over D-Bus and report a click on it (`notification-activated`, payload: session id). Owns the ids of open notifications, runtime-only. Text is stripped of control characters, bounded and markup-escaped here.
 - **Depends on:** no other module. **API:** `show_notification` (`async`: it waits on D-Bus). Click rules: ADR-0018.
 
+### 5.6d remote_access (Rust) — added FR-24, v1.41
+- **Responsibility:** Show the app's terminals on a paired phone (ADR-0019, which holds the security rules). Parts: `server` (HTTP and WebSocket on `127.0.0.1`), `pairing` (one-time code, confirmation on the desktop), `devices` (paired phones), `tailscale` (the `tailscale serve` child process), `secret`.
+- **Owns entities:** paired devices, in `remote.json` in `app_data_dir()`, mode 0600, token hashes only. Machine-local, never part of FR-07 export. Everything else is runtime-only.
+- **Depends on:** `pty_manager` (`watch`: a second receiver of a session's output). Everything it needs from the app, including the frontend's files, comes through the `RemoteHost` trait, implemented in the command layer.
+- **API:** commands `remote_status`, `remote_start`, `remote_stop`, `remote_offer_pairing`, `remote_cancel_pairing`, `remote_answer_pairing`, `remote_remove_device`, `remote_deliver_snapshot`; events `remote-changed` (read the status again) and `remote-snapshot` (the frontend answers with a pane's screen). The phone's protocol is the `FromPhone` / `ToPhone` enums in `server.rs`.
+- **Rule:** setup commands and notes must never enter `RemoteTab` / `RemotePane`.
+
 ### 5.7 Frontend modules (Svelte, webview)
+- **remote** *(new, FR-24)* — `src/lib/remote/` and the `/remote` route: the page the phone opens. It runs in the phone's browser, so it must not call Tauri. On the desktop side, `remote-snapshot.ts` serialises a pane and `stores/remote.svelte.ts` mirrors the backend's status.
 - **terminal_input** *(new, FR-23)* — `terminal-input.ts`: the per-session write queue, and copying typed input to the panes `terminalStore.syncPeers` names, re-encoded for each pane's terminal modes. `TabState.syncInput` holds the switch and is deliberately left out of `snapshot()`. Telling typed input from the terminal's own replies needs xterm's internal `coreService.onUserInput`; if an upgrade moves it, nothing is copied and `terminal-input.test.ts`, which runs on the real core, fails.
 - **command_notify** *(new, FR-22)* — `command-notify.ts`: decides whether a finished command deserves a notification (setting on, pane not in view), words it, and goes to the pane when it is clicked.
 - **project_list_ui** — renders the project list; add/edit/delete forms; the native folder-browse dialog trigger (calls Tauri's dialog API). *Extended, FR-01 v1.14:* `+page.svelte`'s startup `onMount` (after the initial `initStore()`/`finishLoading` load) now auto-opens a terminal tab on the seeded "Home" entry when no tab is open yet — no new Tauri command. *Amended, security audit L7 (2026-09-24):* that logic now lives in `src/lib/launch.ts` (`autoOpenHomeOnLaunch`) and no longer goes through `openTerminal`/`spawn_for_project` — it opens a **plain shell** via the `openPlainTerminal` wrapper (IPC `split_pane` → `pty_manager::spawn`, no `command_runner`), because the entry is matched by name and its `setup_commands` may come from an imported file; launch must never auto-run them. A deliberate sidebar open still uses `openTerminal` and runs them. The lookup itself (`appStore.homeProject`, a new getter on the frontend `AppStore` module) is a plain name match over `allProjects`, same "not protected, not specially tracked" rule the seed itself follows (FR-01) — resolves to `null` (silent no-op, not an error) once the entry is deleted or renamed. *Fixed (debugger session, 2026-08-13):* that no-op also fired — wrongly, from the user's perspective — for any install whose data file already existed before v1.13's Home-seed shipped, since seeding never retroactively applies to an existing store (§5.1 above). `+page.svelte`'s `autoOpenHomeOnLaunch` now falls back to a new `openHomeDirTerminal`, which opens a terminal at the platform home directory directly: two new thin commands, `home_dir` (returns `AppState.home_dir` as a string — the same value the v1.13 seed already resolves at startup, just exposed read-only) and `open_home_terminal` (mirrors `open_terminal`'s event-wiring but calls `pty_manager::spawn` directly instead of `spawn_for_project`, since there's no stored `Project` here — no setup commands run). Nothing is written to the sidebar or the data file; `terminalStore.openTab(null, "Home", path)` uses the tab store's existing `projectId: string | null` support (already typed for exactly this, previously unused). *Extended v1.26 (FR-18 + design v3.7, PRD v1.27):* the sidebar also owns its own width — the resize handle's drag preview and keyboard steps live here (`Sidebar.svelte`), the clamp and the persisted value in `settings.svelte.ts`, and the 50%-of-window cap as a *display* rule computed from `window.innerWidth` on `resize` (never written back, see §5.6). The Title Bar's project-search field gains a clear control that resets both the query and the active-only filter, and folder headers/project rows gain the shared `Menu` (anchored ⋮ plus right-click context) with "Add project here" → the existing Add Project form with that folder fixed, calling the same `add_project` IPC with a destination (§5.1). All of it is existing-module work: no new module, no new command, and the only cross-module touch is the frontend store calling the settings IPC it already had.
@@ -169,6 +177,8 @@ graph LR
     IPC --> settings_store
     IPC --> session_store
     IPC --> notifier
+    IPC --> remote_access
+    remote_access --> pty_manager
     IPC -.->|live cwd, project ids| pty_manager
     project_store -.->|migration only, ADR-0014| crypto
     pty_manager --> command_runner
@@ -197,6 +207,7 @@ graph LR
 |---|---|---|---|
 | AuthN | N/A, ADR-0014 — no login/unlock step; the app opens directly | — | 0014 (supersedes 0005) |
 | AuthZ | N/A — single user, no roles | — | — |
+| Remote access (FR-24) | Off at every launch; loopback only, published by `tailscale serve`; each phone paired with a one-time code and confirmed on the desktop; Host and Origin checked on every request | FR-24, NFR-3 | 0019 |
 | Key derivation | N/A, ADR-0014 — `crypto`'s Argon2id path survives only to decrypt a pre-existing legacy file during the one-time migration | — | 0014 (supersedes 0005) |
 | Encryption at rest | Removed, ADR-0014 — the author decided the daily password friction wasn't worth the confidentiality guarantee for a single-user local tool; data is now a plain file protected only by OS filesystem permissions | — | 0014 (supersedes 0004/0005) |
 | Background jobs | None needed | — | — |
@@ -265,8 +276,8 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 
 | Version | Date | Change |
 |---|---|---|
+| 1.41 | 2026-12-29 | Feature (FR-24, ADR-0019 steps 1 and 2): new module `remote_access` (§5.6d), `pty_manager::watch`, frontend `remote`. The app can now listen on a network port, on loopback only. New direct dependencies: `axum`, `tokio`, `sha2`, `base64`, `qrcode`, `libc`, `@xterm/addon-serialize`. |
 | 1.40 | 2026-12-29 | Feature (FR-23): synchronized input, frontend-only. New module `terminal_input` (§5.7); registry extended to 24 actions (`terminal.syncInput`). No new IPC command or ADR. |
 | 1.39 | 2026-12-29 | Feature (FR-22, ADR-0018): new module `notifier` (§5.6c), `pty_manager::finished_commands`, frontend `command_notify`, command `show_notification`, setting `notify_command_finished`. `zbus` becomes a direct dependency (already in the tree). |
 | 1.38 | 2026-12-29 | Feature (FR-21): `settings_store` gains `scrollback_lines` (§5.6), applied live by `terminal_view`. No new module, IPC command or ADR. |
 | 1.37 | 2026-12-28 | Feature (FR-20): find in terminal, frontend-only. New dependency `@xterm/addon-search` 0.16.0 (MIT, same publisher and release line as the other xterm addons); registry extended to 23 actions (§5.6) with `terminal.find`. No new module, IPC command or ADR. |
-| 1.36 | 2026-12-22 | Security audit v1.15 (L11): `session_store` limits total panes (256) and file size (1 MiB, regular files only) and writes `session.json` 0600; `get_session` is `async`. |

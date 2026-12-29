@@ -1,0 +1,163 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { RemoteConnection, type Screen } from "./connection.svelte";
+
+class FakeSocket {
+	static OPEN = 1;
+	static all: FakeSocket[] = [];
+	readyState = 0;
+	sent: unknown[] = [];
+	onopen?: () => void;
+	onclose?: () => void;
+	onmessage?: (event: { data: string }) => void;
+	constructor(readonly url: string) {
+		FakeSocket.all.push(this);
+	}
+	send(text: string) {
+		this.sent.push(JSON.parse(text));
+	}
+	close() {
+		this.onclose?.();
+	}
+	opens() {
+		this.readyState = 1;
+		this.onopen?.();
+	}
+	says(message: object) {
+		this.onmessage?.({ data: JSON.stringify(message) });
+	}
+}
+
+const answers: Record<string, number> = {};
+const fetchMock = vi.fn(async (path: string, _init?: RequestInit) => {
+	if (!answers[path]) throw new TypeError("network");
+	return { status: answers[path], ok: answers[path] < 300 };
+});
+const screen = () => ({ reset: vi.fn(), write: vi.fn(), resize: vi.fn() }) satisfies Screen;
+const socket = () => FakeSocket.all.at(-1)!;
+
+let connection: RemoteConnection;
+
+beforeEach(() => {
+	vi.useFakeTimers();
+	vi.stubGlobal("WebSocket", FakeSocket);
+	vi.stubGlobal("fetch", fetchMock);
+	fetchMock.mockClear();
+	FakeSocket.all = [];
+	answers["/api/me"] = 204;
+	answers["/api/pair"] = 204;
+	connection = new RemoteConnection();
+});
+
+afterEach(() => {
+	connection.stop();
+	vi.useRealTimers();
+	vi.unstubAllGlobals();
+});
+
+describe("connecting", () => {
+	it("hands in the scanned code and connects once allowed", async () => {
+		const started = connection.start("secret");
+		expect(connection.phase).toBe("asking");
+		await started;
+		expect(JSON.parse(fetchMock.mock.calls[0][1]!.body as string)).toEqual({ secret: "secret" });
+		socket().opens();
+		expect(connection.phase).toBe("connected");
+	});
+
+	it("says so when it is not allowed", async () => {
+		answers["/api/pair"] = 403;
+		answers["/api/me"] = 401;
+		await connection.start("secret");
+		expect(connection.phase).toBe("refused");
+		expect(FakeSocket.all).toHaveLength(0);
+	});
+
+	it("lets an already allowed phone in when it scans an old code", async () => {
+		answers["/api/pair"] = 403;
+		await connection.start("old");
+		expect(FakeSocket.all).toHaveLength(1);
+	});
+
+	it("stays connected when it scans a code again", async () => {
+		await connection.start(null);
+		socket().opens();
+		await connection.start("another");
+		expect(connection.phase).toBe("connected");
+		expect(FakeSocket.all).toHaveLength(1);
+	});
+
+	it("does not let an earlier retry interrupt the question", async () => {
+		answers["/api/me"] = 0;
+		await connection.start(null);
+		fetchMock.mockImplementationOnce(() => new Promise(() => {}));
+		answers["/api/me"] = 401;
+		void connection.start("secret");
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(connection.phase).toBe("asking");
+	});
+
+	it("tells an unknown phone to scan, and does not keep trying", async () => {
+		answers["/api/me"] = 401;
+		await connection.start(null);
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(connection.phase).toBe("unpaired");
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
+
+	it("comes back to the same terminal after losing the connection", async () => {
+		await connection.start(null);
+		socket().opens();
+		connection.view("a", screen());
+		answers["/api/me"] = 0;
+		socket().close();
+		expect(connection.phase).toBe("unreachable");
+		await vi.advanceTimersByTimeAsync(3000);
+		expect(FakeSocket.all).toHaveLength(1);
+		answers["/api/me"] = 204;
+		await vi.advanceTimersByTimeAsync(10_000);
+		socket().opens();
+		expect(FakeSocket.all).toHaveLength(2);
+		expect(socket().sent).toEqual([{ type: "open", session: "a" }]);
+	});
+
+	it("notices on reconnecting that it was removed", async () => {
+		await connection.start(null);
+		socket().opens();
+		answers["/api/me"] = 401;
+		socket().close();
+		connection.view("a", screen());
+		socket().says({ type: "workspace", tabs: [{ name: "Home", panes: [] }] });
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(connection.phase).toBe("unpaired");
+		// Nothing of the computer may stay on a phone that was removed.
+		expect(connection.tabs).toEqual([]);
+		expect(connection.session).toBeNull();
+	});
+});
+
+describe("looking at a terminal", () => {
+	it("passes on what belongs to it and ignores the one before", async () => {
+		await connection.start(null);
+		socket().opens();
+		connection.view("a", screen());
+		connection.leave();
+		const b = screen();
+		connection.view("b", b);
+		socket().says({ type: "snapshot", session: "a", rows: 1, cols: 1, data: "old" });
+		socket().says({ type: "snapshot", session: "b", rows: 24, cols: 80, data: "screen" });
+		socket().says({ type: "output", session: "b", data: "more" });
+		socket().says({ type: "resized", session: "b", rows: 30, cols: 90 });
+		expect(b.reset.mock.calls).toEqual([[24, 80, "screen"]]);
+		expect(b.write.mock.calls).toEqual([["more"]]);
+		expect(b.resize.mock.calls).toEqual([[30, 90]]);
+		expect(socket().sent.map((m) => (m as { type: string }).type)).toEqual(["open", "close", "open"]);
+	});
+
+	it("says when the terminal was closed", async () => {
+		await connection.start(null);
+		socket().opens();
+		connection.view("a", screen());
+		socket().says({ type: "closed", session: "a" });
+		expect(connection.notice).toBe("closed");
+	});
+});

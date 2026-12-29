@@ -1,6 +1,6 @@
 # ADR-0019: Remote access from a phone: a web page served over Tailscale, with per-device pairing
 
-- **Status:** proposed. **No code may be written for this until the author accepts it** (it would give remote control of a shell).
+- **Status:** accepted by the author 2026-12-29 (Tailscale, web page first, typing included). Steps 1 and 2 of Delivery are built; step 3 is not.
 - **Date:** 2026-12-29
 - **Drivers:** FR-24 (draft), NFR-3 (no transmission of project data), NFR-6 (well-documented libraries), NFR-7, CON-1, CON-4
 
@@ -30,7 +30,7 @@ What exists and matters:
 - **E: A web page** the app serves itself, installable on the home screen. Reuses xterm.js and the design tokens. One thing to build and update; the page always matches the app's version.
 - **F: An APK** (Tauri Android). Needs the NDK (several GB), signing, and installing each update by hand. Gains: notifications while closed, and certificate pinning if B were chosen.
 
-## Proposed decision
+## Decision
 
 **A and E first. F later, only if notifications on the phone turn out to be worth it;** it could wrap the same page.
 
@@ -43,14 +43,17 @@ Security rules, all required for the first version:
 5. WebSocket requests with a foreign `Origin` or an unexpected `Host` are refused, so that a web page opened on the phone or the computer cannot reach the terminal.
 6. Pairing attempts are limited, and refused attempts are shown on the desktop.
 7. **View only until unlocked.** A phone starts out reading. Typing is switched on per connection with a button, and ends after 10 minutes without input.
-8. The phone gets pane contents, tab names and project names. Setup commands and notes, which can hold secrets, are not sent.
+8. The phone gets pane contents, tab names, project names and the name of each pane's folder. Setup commands and notes, which can hold secrets, are not sent.
 9. A `security-auditor` pass is part of the feature, not a follow-up.
 
 How it works:
 
 - New module `remote_access` (HTTP and WebSocket server, pairing, device list). It depends on `pty_manager`; nothing depends on it.
-- `pty_manager` delivers output to several receivers. A slow phone is disconnected rather than allowed to slow the desktop.
+- `pty_manager` delivers output to several receivers. A phone that lags too far behind is dropped and then gets a new snapshot; it never slows the desktop.
 - On connecting, the phone gets a snapshot of the pane taken from the desktop's xterm.js (`@xterm/addon-serialize`), then live output.
+- Output batches are numbered per session, and the desktop counts them as they arrive. A snapshot says which batch it ends with, so the phone continues with exactly the next one: nothing missing, nothing twice.
+- `tailscale serve` runs in the foreground as a child process that Linux ends together with the app, so nothing stays published after the app is gone, not even after a crash. HTTPS port 8443, to leave the user's own 443 alone.
+- Switched off again at every launch.
 - **Size:** the phone shows the desktop's grid, with zoom and pan. "Fit to phone" resizes the pane while the phone is connected and restores it afterwards.
 - A row of keys the phone keyboard lacks: Esc, Tab, Ctrl, arrows.
 
@@ -58,8 +61,8 @@ How it works:
 
 | Step | Result | Can stop here? |
 |---|---|---|
-| 1 | Output to several receivers, snapshots. No network code | yes |
-| 2 | Server, pairing, view only | yes: watching a build from the phone |
+| 1 (done) | Output to several receivers, snapshots. No network code | yes |
+| 2 (done) | Server, pairing, view only | yes: watching a build from the phone |
 | 3 | Typing, key row, fit to phone; security audit | yes: the complete feature |
 | 4 | Optional APK with notifications (builds on FR-22) | — |
 
@@ -69,8 +72,4 @@ How it works:
 - Without Tailscale the feature is unavailable. If that proves wrong for the author, option B can be added behind the same pairing, with an APK for certificate pinning.
 - The computer must be awake with the app open.
 
-## Questions for the author
-
-1. Tailscale (home and away), or local Wi-Fi only with an APK?
-2. A web page on the home screen first, or is an APK a must?
-3. Is typing from the phone needed, or is watching enough?
+- `tailscale serve` needs the user's permission once: `sudo tailscale set --operator=$USER`.

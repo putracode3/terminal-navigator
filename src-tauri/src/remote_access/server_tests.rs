@@ -1,0 +1,343 @@
+//! Against a real server on a loopback port, with a stand-in for the desktop.
+
+use std::sync::Mutex;
+
+use futures_util::{SinkExt, StreamExt};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::{Error as WsError, Message as WsMessage};
+use tokio_tungstenite::WebSocketStream;
+
+use super::super::{RemoteHost, RemotePane, Shared};
+use super::*;
+use crate::pty_manager::Viewer;
+
+const AUTHORITY: &str = "laptop.tail1.ts.net:8443";
+const ORIGIN: &str = "https://laptop.tail1.ts.net:8443";
+const PAGE: &str = "<html><script>boot()</script></html>";
+
+#[derive(Default)]
+struct Desktop {
+    viewers: Mutex<Vec<Viewer>>,
+    requests: Mutex<Vec<Uuid>>,
+    ended: Mutex<bool>,
+}
+
+struct Host(Arc<Desktop>, Uuid);
+
+impl RemoteHost for Host {
+    fn workspace(&self) -> Vec<RemoteTab> {
+        vec![RemoteTab {
+            name: "Home".into(),
+            panes: vec![RemotePane { session: self.1.to_string(), folder: "mty".into() }],
+        }]
+    }
+    fn watch(&self, session: Uuid, viewer: Viewer) -> bool {
+        if session != self.1 || *self.0.ended.lock().unwrap() {
+            return false;
+        }
+        self.0.viewers.lock().unwrap().push(viewer);
+        true
+    }
+    fn request_snapshot(&self, request: Uuid, _session: Uuid) {
+        self.0.requests.lock().unwrap().push(request);
+    }
+    fn changed(&self) {}
+    fn asset(&self, path: &str) -> Option<Asset> {
+        (path == "/index.html").then(|| Asset { bytes: PAGE.into(), mime: "text/html".into() })
+    }
+}
+
+impl Desktop {
+    fn emit(&self, event: ViewerEvent) {
+        self.viewers.lock().unwrap().retain_mut(|v| v(event.clone()));
+    }
+
+    async fn answer_snapshot(&self, shared: &Shared, data: &str, seq: u64) {
+        let request = eventually(|| self.requests.lock().unwrap().pop()).await;
+        let waiting = shared.snapshots.lock().unwrap().remove(&request).unwrap();
+        assert!(waiting.send(Snapshot { data: data.into(), rows: 24, cols: 80, seq }).is_ok());
+    }
+}
+
+async fn eventually<T>(mut check: impl FnMut() -> Option<T>) -> T {
+    for _ in 0..1000 {
+        if let Some(value) = check() {
+            return value;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    panic!("did not happen in time");
+}
+
+struct Fixture {
+    shared: Arc<Shared>,
+    desktop: Arc<Desktop>,
+    session: Uuid,
+    port: u16,
+    stop: Option<watch::Sender<bool>>,
+    _dir: tempfile::TempDir,
+}
+
+type Phone = WebSocketStream<TcpStream>;
+
+impl Fixture {
+    async fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let (desktop, session) = (Arc::new(Desktop::default()), Uuid::new_v4());
+        let host = Box::new(Host(Arc::clone(&desktop), session));
+        let shared = Arc::new(Shared::new(host, dir.path().join("remote.json")));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (stop, stopped) = watch::channel(false);
+        let run = Run { shared: Arc::clone(&shared), authority: AUTHORITY.into(), stop: stopped };
+        tokio::spawn(serve(listener, run));
+        Self { shared, desktop, session, port, stop: Some(stop), _dir: dir }
+    }
+
+    async fn request(&self, head: &str, body: &str) -> String {
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).await.unwrap();
+        let request =
+            format!("{head}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).await.unwrap();
+        response
+    }
+
+    async fn get(&self, path: &str) -> String {
+        self.request(&format!("GET {path} HTTP/1.1\r\nHost: {AUTHORITY}"), "").await
+    }
+
+    async fn pair(&self, secret: &str) -> String {
+        let head = format!("POST /api/pair HTTP/1.1\r\nHost: {AUTHORITY}\r\nOrigin: {ORIGIN}\r\nUser-Agent: Mozilla (Linux; Android 15) Chrome/140 Safari");
+        self.request(&head, &format!(r#"{{"secret":"{secret}"}}"#)).await
+    }
+
+    fn offer(&self) -> String {
+        self.shared.pairing.lock().unwrap().offer(Instant::now())
+    }
+
+    fn paired(&self) -> String {
+        self.shared.devices.lock().unwrap().add("Phone".into()).unwrap()
+    }
+
+    async fn connect_as(&self, token: &str, origin: &str) -> Result<Phone, WsError> {
+        let mut request = format!("ws://{AUTHORITY}/api/ws").into_client_request().unwrap();
+        request.headers_mut().insert("origin", origin.parse().unwrap());
+        request.headers_mut().insert("cookie", format!("a=b; {COOKIE}={token}").parse().unwrap());
+        let stream = TcpStream::connect(("127.0.0.1", self.port)).await.unwrap();
+        tokio_tungstenite::client_async(request, stream).await.map(|(phone, _)| phone)
+    }
+
+    async fn phone(&self) -> Phone {
+        self.connect_as(&self.paired(), ORIGIN).await.unwrap()
+    }
+
+    /// A phone already looking at the terminal, whose screen says `data`.
+    async fn viewing(&self, data: &str, seq: u64) -> Phone {
+        let mut phone = self.phone().await;
+        assert_eq!(next(&mut phone).await["type"], "workspace");
+        open(&mut phone, self.session).await;
+        self.desktop.answer_snapshot(&self.shared, data, seq).await;
+        assert_eq!(next(&mut phone).await["data"], data);
+        phone
+    }
+}
+
+async fn recv(phone: &mut Phone) -> Option<Result<WsMessage, WsError>> {
+    tokio::time::timeout(Duration::from_secs(5), phone.next()).await.expect("no message in time")
+}
+
+async fn next(phone: &mut Phone) -> serde_json::Value {
+    match recv(phone).await {
+        Some(Ok(WsMessage::Text(text))) => serde_json::from_str(&text).unwrap(),
+        other => panic!("expected a message, got {other:?}"),
+    }
+}
+
+async fn assert_disconnected(phone: &mut Phone) {
+    match recv(phone).await {
+        None | Some(Err(_)) | Some(Ok(WsMessage::Close(_))) => {}
+        other => panic!("still connected: {other:?}"),
+    }
+}
+
+async fn open(phone: &mut Phone, session: Uuid) {
+    say(phone, &format!(r#"{{"type":"open","session":"{session}"}}"#)).await;
+}
+
+async fn say(phone: &mut Phone, text: &str) {
+    phone.send(WsMessage::text(text)).await.unwrap();
+}
+
+fn output(seq: u64, text: &str) -> ViewerEvent {
+    ViewerEvent::Output { seq, text: text.into() }
+}
+
+#[tokio::test]
+async fn refuses_a_foreign_host_and_anything_from_the_internet() {
+    let f = Fixture::new().await;
+    assert!(f.get("/remote").await.starts_with("HTTP/1.1 200"));
+    for head in [
+        "GET /remote HTTP/1.1\r\nHost: evil.example".to_string(),
+        format!("GET /remote HTTP/1.1\r\nHost: 127.0.0.1:{}", f.port),
+        format!("GET /remote HTTP/1.1\r\nHost: {AUTHORITY}\r\nTailscale-Funnel-Request: ?1"),
+    ] {
+        assert!(f.request(&head, "").await.starts_with("HTTP/1.1 403"), "{head}");
+    }
+}
+
+#[tokio::test]
+async fn refuses_a_foreign_or_missing_origin() {
+    let f = Fixture::new().await;
+    let secret = f.offer();
+    for origin in ["", "\r\nOrigin: https://evil.example", "\r\nOrigin: null"] {
+        let head = format!("POST /api/pair HTTP/1.1\r\nHost: {AUTHORITY}{origin}");
+        assert!(f.request(&head, &format!(r#"{{"secret":"{secret}"}}"#)).await.starts_with("HTTP/1.1 403"));
+    }
+    assert!(f.shared.pairing.lock().unwrap().waiting().is_none());
+    assert!(f.connect_as(&f.paired(), "https://evil.example").await.is_err());
+}
+
+#[tokio::test]
+async fn an_unpaired_phone_gets_the_page_but_nothing_else() {
+    let f = Fixture::new().await;
+    assert!(f.get("/api/me").await.starts_with("HTTP/1.1 401"));
+    assert!(f.connect_as("wrong", ORIGIN).await.is_err());
+    assert!(f.get("/_app/../remote.json").await.starts_with("HTTP/1.1 404"));
+}
+
+#[tokio::test]
+async fn the_page_may_run_only_its_own_scripts() {
+    let f = Fixture::new().await;
+    let page = f.get("/remote").await;
+    let digest = STANDARD.encode(Sha256::digest("boot()"));
+    assert!(page.contains(&format!("script-src 'self' 'sha256-{digest}';")), "{page}");
+    assert!(page.contains("cache-control: no-store"));
+}
+
+#[tokio::test]
+async fn pairing_waits_for_the_desktop_and_then_lets_the_phone_in() {
+    let f = Fixture::new().await;
+    let secret = f.offer();
+    let desktop = async {
+        let id = eventually(|| {
+            let pairing = f.shared.pairing.lock().unwrap();
+            pairing.waiting().map(|(id, name)| {
+                assert_eq!(name, "Android, Chrome");
+                id
+            })
+        })
+        .await;
+        assert!(f.shared.devices.lock().unwrap().list().is_empty(), "not before the answer");
+        assert!(f.shared.pairing.lock().unwrap().answer(id, true));
+    };
+    let (response, ()) = tokio::join!(f.pair(&secret), desktop);
+    assert!(response.starts_with("HTTP/1.1 204"), "{response}");
+    for attribute in ["Secure", "HttpOnly", "SameSite=Strict", "Path=/"] {
+        assert!(response.contains(attribute), "{attribute}");
+    }
+    let token = response.split(&format!("{COOKIE}=")).nth(1).unwrap().split(';').next().unwrap();
+    assert!(f.connect_as(token, ORIGIN).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_declined_or_wrongly_guessed_pairing_gives_nothing() {
+    let f = Fixture::new().await;
+    let secret = f.offer();
+    assert!(f.pair("guess").await.starts_with("HTTP/1.1 403"));
+    let decline = async {
+        let id = eventually(|| f.shared.pairing.lock().unwrap().waiting().map(|(id, _)| id)).await;
+        f.shared.pairing.lock().unwrap().answer(id, false);
+    };
+    let (response, ()) = tokio::join!(f.pair(&secret), decline);
+    assert!(response.starts_with("HTTP/1.1 403"));
+    assert!(!response.contains(COOKIE));
+    assert!(f.shared.devices.lock().unwrap().list().is_empty());
+}
+
+#[tokio::test]
+async fn a_phone_that_hangs_up_stops_asking() {
+    let f = Fixture::new().await;
+    let secret = f.offer();
+    let _ = tokio::time::timeout(Duration::from_millis(300), f.pair(&secret)).await;
+    eventually(|| f.shared.pairing.lock().unwrap().waiting().is_none().then_some(())).await;
+}
+
+#[tokio::test]
+async fn output_continues_exactly_where_the_snapshot_ends() {
+    let f = Fixture::new().await;
+    let mut phone = f.phone().await;
+    let workspace = next(&mut phone).await;
+    assert_eq!(workspace["tabs"][0]["panes"][0]["folder"], "mty");
+    open(&mut phone, f.session).await;
+    eventually(|| (!f.desktop.requests.lock().unwrap().is_empty()).then_some(())).await;
+    // Arrives while the desktop is still making the snapshot, which has it.
+    f.desktop.emit(output(7, "seven"));
+    f.desktop.emit(output(8, "eight"));
+    f.desktop.answer_snapshot(&f.shared, "screen after seven", 7).await;
+
+    let snapshot = next(&mut phone).await;
+    assert_eq!((&snapshot["type"], &snapshot["cols"]), (&"snapshot".into(), &80.into()));
+    assert_eq!(next(&mut phone).await["data"], "eight");
+    f.desktop.emit(ViewerEvent::Resized { rows: 30, cols: 100 });
+    assert_eq!(next(&mut phone).await["cols"], 100);
+}
+
+#[tokio::test]
+async fn a_phone_that_fell_behind_gets_a_new_snapshot() {
+    let f = Fixture::new().await;
+    let mut phone = f.viewing("old", 0).await;
+    // More than fits, in one go, so the connection cannot drain it in between.
+    for seq in 1..=(MAX_LAG as u64 + 10) {
+        f.desktop.emit(output(seq, "x"));
+    }
+    f.desktop.answer_snapshot(&f.shared, "new", 500).await;
+    loop {
+        let message = next(&mut phone).await;
+        if message["type"] == "snapshot" {
+            assert_eq!(message["data"], "new");
+            break;
+        }
+    }
+}
+
+#[tokio::test]
+async fn says_when_a_terminal_has_ended_or_never_existed() {
+    let f = Fixture::new().await;
+    let mut phone = f.viewing("screen", 0).await;
+    *f.desktop.ended.lock().unwrap() = true;
+    f.desktop.viewers.lock().unwrap().clear();
+    assert_eq!(next(&mut phone).await["type"], "closed");
+    open(&mut phone, Uuid::new_v4()).await;
+    assert_eq!(next(&mut phone).await["type"], "closed");
+}
+
+#[tokio::test]
+async fn removing_a_device_or_switching_off_disconnects_at_once() {
+    let mut f = Fixture::new().await;
+    let mut removed = f.viewing("screen", 0).await;
+    let mut other = f.phone().await;
+    next(&mut other).await;
+    let id = f.shared.devices.lock().unwrap().list()[0].id;
+    f.shared.devices.lock().unwrap().remove(id).unwrap();
+    f.shared.removed.send(id).unwrap();
+    assert_disconnected(&mut removed).await;
+    eventually(|| (f.shared.connected.lock().unwrap().len() == 1).then_some(())).await;
+
+    drop(f.stop.take());
+    assert_disconnected(&mut other).await;
+    eventually(|| f.shared.connected.lock().unwrap().is_empty().then_some(())).await;
+    assert!(TcpStream::connect(("127.0.0.1", f.port)).await.is_err(), "no socket while off");
+}
+
+/// Typing is a later step; until then nothing a phone sends may reach a shell.
+#[tokio::test]
+async fn an_unknown_message_ends_the_connection() {
+    let f = Fixture::new().await;
+    let mut phone = f.viewing("screen", 0).await;
+    say(&mut phone, r#"{"type":"input","data":"rm"}"#).await;
+    assert_disconnected(&mut phone).await;
+}

@@ -142,6 +142,9 @@
   --window-transparency: 0;  /* 0 = fully opaque; app default */
   --window-scrim-alpha: calc(1 - 0.36 * var(--window-transparency)); /* 1.00 → 0.64 */
 
+  /* QR code (FR-24): the same in both themes, scanners need dark on light. */
+  --color-qr-background: #FFFFFF;
+  --color-qr-code: var(--ink-950);
   --color-background-scrim: rgba(13, 15, 20, var(--window-scrim-alpha)); /* --ink-950 */
   --color-surface-scrim: rgba(21, 24, 31, var(--window-scrim-alpha));    /* --ink-900 */
 

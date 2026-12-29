@@ -183,6 +183,7 @@
 				term: newTerm,
 				fitAddon: newFitAddon,
 				wrapperEl,
+				batches: 0,
 				unlistenOutput: () => {},
 				unlistenExit: () => {},
 				// Calls through `reportResize` field, not a closure over this
@@ -230,7 +231,10 @@
 			// order. Only here — the first mount of a session; a remount reuses
 			// the handle, and the gate is per session and already open.
 			const outputReady = listen<string>(`pty://output/${sessionId}`, (event) => {
-				getTerminalHandle(sessionId)?.term.write(event.payload);
+				const h = getTerminalHandle(sessionId);
+				if (!h) return;
+				h.batches += 1;
+				h.term.write(event.payload);
 			}).then((fn) => {
 				const h = getTerminalHandle(sessionId);
 				if (h) h.unlistenOutput = fn;

@@ -295,3 +295,66 @@ export function saveSettings(settings: SettingsDto): Promise<SettingsDto> {
 export function showNotification(sessionId: string, title: string, body: string): Promise<void> {
 	return invoke("show_notification", { sessionId, title, body });
 }
+
+// FR-24: remote access from a phone (ADR-0019).
+
+export interface RemoteDeviceDto {
+	id: string;
+	name: string;
+	pairedAt: string;
+	connected: boolean;
+}
+
+export interface RemoteStatusDto {
+	enabled: boolean;
+	/** Why it switched itself off. */
+	problem: string | null;
+	devices: RemoteDeviceDto[];
+	/** A phone waiting for the user to allow it. */
+	request: { id: string; name: string } | null;
+	/** Refused pairing attempts since the last QR code was shown. */
+	refused: number;
+}
+
+/** `path` is SVG path data in a square of `size` units. */
+export interface PairingOfferDto {
+	url: string;
+	size: number;
+	path: string;
+	seconds: number;
+}
+
+export function remoteStatus(): Promise<RemoteStatusDto> {
+	return invoke("remote_status");
+}
+
+export function remoteStart(): Promise<void> {
+	return invoke("remote_start");
+}
+
+export function remoteStop(): Promise<void> {
+	return invoke("remote_stop");
+}
+
+export function remoteOfferPairing(): Promise<PairingOfferDto> {
+	return invoke("remote_offer_pairing");
+}
+
+export function remoteCancelPairing(): Promise<void> {
+	return invoke("remote_cancel_pairing");
+}
+
+export function remoteAnswerPairing(id: string, accept: boolean): Promise<void> {
+	return invoke("remote_answer_pairing", { id, accept });
+}
+
+export function remoteRemoveDevice(id: string): Promise<void> {
+	return invoke("remote_remove_device", { id });
+}
+
+export function remoteDeliverSnapshot(
+	requestId: string,
+	snapshot: { data: string; rows: number; cols: number; seq: number },
+): Promise<void> {
+	return invoke("remote_deliver_snapshot", { requestId, ...snapshot });
+}

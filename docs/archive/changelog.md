@@ -6,6 +6,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.33 | 2026-12-28 | Added **FR-20 (Find in Terminal)** from competitor research; the author delegated the choice of feature. §4.3 backlog refreshed: project search marked shipped, three candidates added from the same research. Header version corrected (it had stayed at 1.27). |
 | 1.32 | 2026-12-22 | FR-13 (no new FR): two more rebindable shortcuts per direct product request — toggle the Active-terminals filter (Alt+Shift+A) and clear the project search text (Ctrl+Shift+F; filters and focus unchanged). Design v3.25, architecture v1.32. |
 | 1.31 | 2026-12-20 | FR-19: removed the "Restored" pane-header chip acceptance criterion per direct product request (design v3.23). Layout restore behaviour is unchanged. |
 | 1.30 | 2026-12-20 | Title Bar search (sits with FR-11 sidebar behaviour; no new FR): choosing a result with Enter or click now moves keyboard focus into the active terminal pane; search matching documented as case-insensitive (design v3.21). Tests: `focus-active-terminal.test.ts` (3), `TitleBar.test.ts` (+2). |
@@ -47,6 +48,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.36 | 2026-12-22 | Security audit v1.15 (L11): `session_store` limits total panes (256) and file size (1 MiB, regular files only) and writes `session.json` 0600; `get_session` is `async`. |
 | 1.35 | 2026-12-22 | Security audit v1.13 (M4): `git_status::is_dirty` pins git to the repository its pre-flight checked and refuses more configs (ADR-0016 amendment). Older changelog rows moved to `docs/archive/changelog.md`. |
 | 1.34 | 2026-12-22 | Performance: §5.3 `pty_manager` batches output events (ADR-0007 addendum). `path_exists` is now `async`, so an unresponsive network mount cannot stall the UI. |
 | 1.33 | 2026-12-22 | Bugfix (debugger session): §5.3 `pty_manager` input goes through a per-session queue and writer thread; `close` ends the shell outside the `sessions` lock and `close_terminal` is `async`. ADR-0007 addendum. Also corrected the §6 rendering row, which still named the disabled WebGL addon. |
@@ -88,6 +90,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 3.25 | 2026-12-22 | EVOLVE per direct product request: keyboard shortcuts `sidebar.toggleActive` (Alt+Shift+A) and `sidebar.clearSearch` (Ctrl+Shift+F, query only — filters and focus stay). The Active-terminals tooltip shows its live binding. Behavioral only, no new tokens. |
 | 3.24 | 2026-12-20 | EVOLVE per direct product request: each row of a grouped list gets a **branch** — a short horizontal tick (`--space-2`, 1px `--color-border-strong`) from the guide line to the row, so the group reads as a list. Decorative, no new tokens. |
 | 3.23 | 2026-12-20 | EVOLVE per direct product request: **tree guide line** — a 1px `--color-border-strong` vertical line down the left edge of a grouped project's session list and of a folder's member list, marking each as one group. Decorative, no new tokens. |
 | 3.22 | 2026-12-20 | EVOLVE per direct product request: the **Active filter gets its own toggle button** in the Title Bar tools group (components.md, *Active-terminals toggle*), because it is the most-used filter. The funnel menu keeps Invalid path and Git changes; its filled glyph, dot, "(N on)" tooltip and *Clear filters* now cover only those two. Pressed look = primary wash + bottom bar, icon in `--color-text` (green-600 ≈3:1 on dark). No new tokens. |
@@ -138,6 +141,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.49 | 2026-12-22 | Security audit L11: 4 new `session_store` tests (total pane limit, oversized file, FIFO, owner-only permissions), all failed first. |
 | 1.48 | 2026-12-22 | Security audit M4: 5 new `git_status` tests, each with a repository that tries to run a marker-writing program (hidden filter section, decoy `.git`, embedded bare repository, pointer files read differently, partial-clone fetch). All five failed first: the program ran. |
 | 1.47 | 2026-12-22 | Output batching: 4 new `pty_manager` tests; three failed with batching disabled, the fourth guards against added echo delay. Verified in the real app against the previous build (numbers in the ADR-0007 addendum). |
 | 1.46 | 2026-12-22 | Bugfix: pty input could freeze every pane. 2 new `pty_manager` tests; the blocking one failed first against the old code, the ordering one passed before and after (it guards the queue). |

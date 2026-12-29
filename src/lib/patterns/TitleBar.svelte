@@ -15,6 +15,7 @@
 	import { appStore } from "$lib/stores/app.svelte";
 	import { tooltip } from "$lib/tooltip";
 	import { settingsStore } from "$lib/stores/settings.svelte";
+	import { remoteStore } from "$lib/stores/remote.svelte";
 	import { terminalStore } from "$lib/stores/terminal.svelte";
 	import { filterProjects, splitMatches } from "$lib/project-filter";
 	import type { ProjectDto } from "$lib/api";
@@ -288,6 +289,17 @@
 				     still "+ Add project" at every width. -->
 				<span class="add-text">+ <span class="add-label">Add project</span></span>
 			</Button>
+			{#if remoteStore.status.enabled}
+				<!-- FR-24: never on without this being visible. -->
+				<Button
+					variant="ghost"
+					tooltip="Remote access is on. Click for settings."
+					ariaLabel={`Remote access is on, ${remoteStore.connectedCount} connected`}
+					onclick={() => (settingsOpen = true)}
+				>
+					<span class="remote-on">Remote on · {remoteStore.connectedCount}</span>
+				</Button>
+			{/if}
 		</div>
 
 		<div class="zone zone-center" role="group" aria-label="Sidebar tools">
@@ -518,6 +530,11 @@
 <SettingsModal open={settingsOpen} onClose={() => (settingsOpen = false)} />
 
 <style>
+	.remote-on {
+		color: var(--color-warning);
+		white-space: nowrap;
+	}
+
 	.titlebar {
 		position: relative;
 		/* Above WindowResizeHandles' top edge/corner handles (z-index: 1,

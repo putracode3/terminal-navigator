@@ -14,7 +14,8 @@ use crate::config_sync;
 use crate::error::AppError;
 use crate::notifier::Notifier;
 use crate::project_store::{Folder, MoveDestination, Project, ProjectInput, ProjectStore, SidebarEntry};
-use crate::pty_manager::PtyManager;
+use crate::pty_manager::{PtyManager, Viewer};
+use crate::remote_access::{Asset, PairingOffer, RemoteAccess, RemoteHost, RemotePane, RemoteTab, Snapshot, Status};
 use crate::session_store::{self, SessionLayout};
 use crate::settings_store::{self, Settings, SidebarPosition, ThemeMode};
 
@@ -756,10 +757,139 @@ pub fn show_notification(
         .map_err(|e| AppError { kind: "io", message: format!("Could not show a notification: {e}") })
 }
 
+/// FR-24: what the phone sees, taken from the layout the frontend last sent.
+fn remote_workspace(layout: &SessionLayout) -> Vec<RemoteTab> {
+    let pane = |(session, cwd): (&str, &str)| RemotePane {
+        session: session.to_string(),
+        folder: std::path::Path::new(cwd).file_name().map_or(cwd.into(), |n| n.to_string_lossy().into_owned()),
+    };
+    layout
+        .tabs
+        .iter()
+        .map(|tab| RemoteTab { name: tab.project_name.clone(), panes: tab.root.sessions().into_iter().map(pane).collect() })
+        .collect()
+}
+
+/// Connects `remote_access` to the rest of the app (ADR-0019).
+pub struct AppRemoteHost(pub AppHandle);
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SnapshotRequest {
+    request_id: String,
+    session_id: String,
+}
+
+impl RemoteHost for AppRemoteHost {
+    fn workspace(&self) -> Vec<RemoteTab> {
+        let state = self.0.state::<AppState>();
+        let latest = state.session_latest.lock().unwrap();
+        latest.as_ref().map(remote_workspace).unwrap_or_default()
+    }
+
+    fn watch(&self, session: Uuid, viewer: Viewer) -> bool {
+        self.0.state::<AppState>().pty_manager.watch(session, viewer)
+    }
+
+    fn request_snapshot(&self, request: Uuid, session: Uuid) {
+        let payload = SnapshotRequest { request_id: request.to_string(), session_id: session.to_string() };
+        let _ = self.0.emit("remote-snapshot", payload);
+    }
+
+    fn changed(&self) {
+        let _ = self.0.emit("remote-changed", ());
+    }
+
+    fn asset(&self, path: &str) -> Option<Asset> {
+        self.0.asset_resolver().get(path.to_string()).map(|a| Asset { bytes: a.bytes, mime: a.mime_type })
+    }
+}
+
+fn remote_error(message: String) -> AppError {
+    AppError { kind: "remote", message }
+}
+
+// FR-24. All `async`: they wait for Tailscale, the disk or a lock that a
+// starting server holds, none of which may happen on the main thread.
+
+#[tauri::command(async)]
+pub fn remote_status(remote: State<RemoteAccess>) -> Status {
+    remote.status()
+}
+
+#[tauri::command(async)]
+pub fn remote_start(remote: State<RemoteAccess>) -> Result<(), AppError> {
+    remote.start().map_err(remote_error)
+}
+
+#[tauri::command(async)]
+pub fn remote_stop(remote: State<RemoteAccess>) {
+    remote.stop();
+}
+
+#[tauri::command(async)]
+pub fn remote_offer_pairing(remote: State<RemoteAccess>) -> Result<PairingOffer, AppError> {
+    remote.offer_pairing().map_err(remote_error)
+}
+
+#[tauri::command(async)]
+pub fn remote_cancel_pairing(remote: State<RemoteAccess>) {
+    remote.cancel_pairing();
+}
+
+#[tauri::command(async)]
+pub fn remote_answer_pairing(id: String, accept: bool, remote: State<RemoteAccess>) -> Result<(), AppError> {
+    if remote.answer_pairing(parse_uuid(&id)?, accept) || !accept {
+        return Ok(());
+    }
+    Err(remote_error("The phone is no longer waiting. Show a new QR code and try again.".to_string()))
+}
+
+#[tauri::command(async)]
+pub fn remote_remove_device(id: String, remote: State<RemoteAccess>) -> Result<(), AppError> {
+    remote.remove_device(parse_uuid(&id)?).map_err(|e| {
+        remote_error(format!("Disconnected, but the change could not be saved, so the device returns after a restart: {e}"))
+    })
+}
+
+/// The desktop's answer to a "remote-snapshot" event.
+#[tauri::command(async)]
+pub fn remote_deliver_snapshot(
+    request_id: String,
+    data: String,
+    rows: u16,
+    cols: u16,
+    seq: u64,
+    remote: State<RemoteAccess>,
+) -> Result<(), AppError> {
+    remote.deliver_snapshot(parse_uuid(&request_id)?, Snapshot { data, rows, cols, seq });
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    /// ADR-0019, rule 8: names and folder names only.
+    #[test]
+    fn the_phone_gets_tab_names_and_folder_names_and_nothing_else() {
+        let layout: SessionLayout = serde_json::from_value(serde_json::json!({
+            "version": 1, "activeTabId": null,
+            "tabs": [{ "id": "t", "projectId": "p", "projectName": "Shop", "focusedLeaf": 0, "root": {
+                "type": "split", "direction": "row", "sizes": [0.5, 0.5], "children": [
+                    { "type": "leaf", "cwd": "/home/me/shop", "sessionId": "one" },
+                    { "type": "leaf", "cwd": "/", "sessionId": "two" },
+                    { "type": "leaf", "cwd": "/no/session/id" },
+                ]}}]
+        }))
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(remote_workspace(&layout)).unwrap(),
+            serde_json::json!([{ "name": "Shop", "panes": [
+                { "session": "one", "folder": "shop" }, { "session": "two", "folder": "/" }] }])
+        );
+    }
 
     #[test]
     fn path_exists_true_for_a_real_directory() {

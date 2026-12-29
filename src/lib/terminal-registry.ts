@@ -44,6 +44,9 @@ export interface TerminalHandle {
 	 *  preserves it (and everything xterm rendered into it) even after being
 	 *  detached from the document by a Svelte unmount in between. */
 	wrapperEl: HTMLDivElement;
+	/** Output batches written to `term` so far. The backend numbers the same
+	 *  batches, which lets a phone continue from a snapshot (ADR-0019). */
+	batches: number;
 	unlistenOutput: () => void;
 	unlistenExit: () => void;
 	resizeObserver: ResizeObserver;

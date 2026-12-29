@@ -105,6 +105,20 @@ struct OutputGate {
     inner: Mutex<GateInner>,
 }
 
+/// What a second receiver of a session's output gets (FR-24, ADR-0019).
+#[derive(Debug, Clone, PartialEq)]
+pub enum ViewerEvent {
+    /// `seq` counts the batches passed on since the session started, from 1.
+    /// The desktop counts the same batches as they arrive, so a snapshot of
+    /// its screen "after batch n" continues exactly with batch n + 1.
+    Output { seq: u64, text: String },
+    Resized { rows: u16, cols: u16 },
+}
+
+/// Runs under the gate lock, with the same constraints as `on_output`.
+/// Returning `false` ends the subscription.
+pub type Viewer = Box<dyn FnMut(ViewerEvent) -> bool + Send>;
+
 struct GateInner {
     sink: Box<dyn FnMut(&str) + Send>,
     on_exit: Option<Box<dyn FnOnce() + Send>>,
@@ -117,6 +131,9 @@ struct GateInner {
     created: Instant,
     max_held_bytes: usize,
     attach_timeout: Duration,
+    /// Batches passed to the sink so far.
+    emitted: u64,
+    viewers: Vec<Viewer>,
 }
 
 impl OutputGate {
@@ -145,6 +162,8 @@ impl OutputGate {
                 created: Instant::now(),
                 max_held_bytes,
                 attach_timeout,
+                emitted: 0,
+                viewers: Vec::new(),
             }),
         }
     }
@@ -154,7 +173,7 @@ impl OutputGate {
         let mut g = self.lock();
         g.release_if_timed_out();
         if g.attached {
-            (g.sink)(chunk);
+            g.emit(chunk);
             return;
         }
         g.held_bytes += chunk.len();
@@ -173,6 +192,7 @@ impl OutputGate {
         let mut g = self.lock();
         g.release_if_timed_out();
         g.exited = true;
+        g.viewers.clear();
         if g.attached {
             g.run_exit();
         }
@@ -183,15 +203,37 @@ impl OutputGate {
     fn attach(&self) {
         self.lock().open();
     }
+
+    /// Adds a viewer for everything emitted from now on. `false` once the
+    /// shell has ended. The desktop alone decides when the gate opens.
+    fn watch(&self, viewer: Viewer) -> bool {
+        let mut g = self.lock();
+        if g.exited {
+            return false;
+        }
+        g.viewers.push(viewer);
+        true
+    }
+
+    fn resized(&self, rows: u16, cols: u16) {
+        self.lock().viewers.retain_mut(|viewer| viewer(ViewerEvent::Resized { rows, cols }));
+    }
 }
 
 impl GateInner {
+    fn emit(&mut self, chunk: &str) {
+        (self.sink)(chunk);
+        self.emitted += 1;
+        let seq = self.emitted;
+        self.viewers.retain_mut(|viewer| viewer(ViewerEvent::Output { seq, text: chunk.to_string() }));
+    }
+
     fn open(&mut self) {
         if self.attached {
             return;
         }
         while let Some(chunk) = self.held.pop_front() {
-            (self.sink)(&chunk);
+            self.emit(&chunk);
         }
         self.held_bytes = 0;
         self.attached = true;
@@ -484,7 +526,16 @@ impl PtyManager {
         session
             .master
             .resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
-            .map_err(|_| PtyError::ResizeFailed)
+            .map_err(|_| PtyError::ResizeFailed)?;
+        session.gate.resized(rows, cols);
+        Ok(())
+    }
+
+    /// Adds a second receiver of the session's output (FR-24, ADR-0019).
+    /// `false` if there is no such session or its shell has ended.
+    pub fn watch(&self, session_id: Uuid, viewer: Viewer) -> bool {
+        let sessions = self.sessions.lock().unwrap();
+        sessions.get(&session_id).is_some_and(|session| session.gate.watch(viewer))
     }
 
     /// The frontend has registered its output and exit listeners for
@@ -1212,6 +1263,76 @@ mod tests {
         gate.push("c");
 
         assert_eq!(*out.lock().unwrap(), vec!["a", "b", "c"]);
+    }
+
+    fn watcher(events: &Recorded<ViewerEvent>) -> Viewer {
+        let events = Arc::clone(events);
+        Box::new(move |event| {
+            events.lock().unwrap().push(event);
+            true
+        })
+    }
+
+    fn output(seq: u64, text: &str) -> ViewerEvent {
+        ViewerEvent::Output { seq, text: text.to_string() }
+    }
+
+    #[test]
+    fn a_viewer_gets_output_numbered_from_the_sessions_first_batch() {
+        let (gate, desktop, _) = collecting_gate(1024, Duration::from_secs(60));
+        gate.push("one");
+        gate.attach();
+        gate.push("two");
+        let seen: Recorded<ViewerEvent> = Recorded::default();
+        assert!(gate.watch(watcher(&seen)));
+        gate.push("three");
+
+        assert_eq!(*seen.lock().unwrap(), vec![output(3, "three")]);
+        assert_eq!(*desktop.lock().unwrap(), vec!["one", "two", "three"]);
+    }
+
+    #[test]
+    fn a_viewer_is_told_about_a_new_grid_size() {
+        let (gate, _, _) = collecting_gate(1024, Duration::from_secs(60));
+        let seen: Recorded<ViewerEvent> = Recorded::default();
+        gate.watch(watcher(&seen));
+        gate.resized(30, 100);
+        assert_eq!(*seen.lock().unwrap(), vec![ViewerEvent::Resized { rows: 30, cols: 100 }]);
+    }
+
+    #[test]
+    fn a_viewer_that_cannot_keep_up_is_dropped_and_the_desktop_is_not() {
+        let (gate, desktop, _) = collecting_gate(1024, Duration::from_secs(60));
+        gate.attach();
+        let calls = Arc::new(Mutex::new(0));
+        let counted = Arc::clone(&calls);
+        gate.watch(Box::new(move |_| {
+            *counted.lock().unwrap() += 1;
+            false
+        }));
+        gate.push("a");
+        gate.push("b");
+        assert_eq!(*calls.lock().unwrap(), 1);
+        assert_eq!(*desktop.lock().unwrap(), vec!["a", "b"]);
+    }
+
+    #[test]
+    fn viewers_are_released_when_the_shell_ends_and_none_can_join_afterwards() {
+        let (gate, _, _) = collecting_gate(1024, Duration::from_secs(60));
+        let alive = Arc::new(());
+        let held = Arc::clone(&alive);
+        gate.watch(Box::new(move |_| {
+            let _ = &held;
+            true
+        }));
+        gate.finish();
+        assert_eq!(Arc::strong_count(&alive), 1);
+        assert!(!gate.watch(Box::new(|_| true)));
+    }
+
+    #[test]
+    fn watching_an_unknown_session_is_refused() {
+        assert!(!PtyManager::new().watch(Uuid::new_v4(), Box::new(|_| true)));
     }
 
     #[test]

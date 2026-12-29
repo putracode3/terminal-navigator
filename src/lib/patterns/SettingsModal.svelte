@@ -15,6 +15,7 @@
 	import { KEYBINDING_ACTIONS, actionLabel, type ActionId } from "$lib/keybindings";
 	import { settingsStore, SCROLLBACK_CHOICES } from "$lib/stores/settings.svelte";
 	import { appStore } from "$lib/stores/app.svelte";
+	import RemoteAccessSettings from "./RemoteAccessSettings.svelte";
 	import { exportConfig, importConfig, errorMessage } from "$lib/api";
 
 	let { open, onClose }: { open: boolean; onClose: () => void } = $props();
@@ -386,6 +387,8 @@
 				Reopens your tabs and panes where you left off. Shells start fresh — running programs and scrollback are not kept.
 			</p>
 		</section>
+
+		<RemoteAccessSettings />
 
 		<section>
 			<h3>Data</h3>
