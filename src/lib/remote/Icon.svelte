@@ -7,6 +7,8 @@
 		plus: "M5 12h14M12 5v14",
 		enlarge: "M15 3h6v6M21 3l-7 7M3 21l7-7M9 21H3v-6",
 		shrink: "M14 10l7-7M20 10h-6V4M3 21l7-7M4 14h6v6",
+		// Its outline as a path: a rectangle with corners of 2.
+		rows: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM21 9H3M21 15H3",
 		left: "M12 19l-7-7 7-7M19 12H5",
 		down: "M12 5v14M19 12l-7 7-7-7",
 		up: "M5 12l7-7 7 7M12 19V5",

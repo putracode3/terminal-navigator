@@ -1,6 +1,6 @@
 # Design System — Terminal Navigator
 
-> Version 3.45 · 2026-12-29 · Status: approved
+> Version 3.46 · 2026-12-29 · Status: approved
 > Files: design.md (this file, rules & rationale) · tokens.css / tokens.json (values) · components.md (component specs)
 > Source docs: docs/prd-terminal-navigator.md (v1.28) · docs/backend/architecture.md (v1.27)
 
@@ -580,6 +580,7 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 | Version | Date | Change |
 |---|---|---|
 | 3.23 | 2026-12-20 | REMOVE per direct product request: the pane header's **"Restored" chip** (v3.8, FR-19) is gone, along with its runtime `restored` flag. Session restore itself is unchanged; a restored pane's header looks like any other. PRD FR-19 criterion amended in the same change-set. |
+| 3.46 | 2026-12-29 | The phone held upright: a toggle between all panes on one screen and the column that scrolls (components.md → Remote access). No new token. |
 | 3.45 | 2026-12-29 | The phone: the icons in a pane's caption are 16px, not 24px (components.md → Remote access → Icons). No new token. |
 | 3.44 | 2026-12-29 | The phone: closing a session, SVG icons from Lucide (components.md → Remote access). No new token. |
 | 3.43 | 2026-12-29 | The phone held upright: panes in a column that scrolls, 60% of the screen each (components.md → Remote access). No new token. |

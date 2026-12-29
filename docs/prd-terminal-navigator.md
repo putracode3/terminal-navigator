@@ -417,6 +417,7 @@ Aplikasi desktop (Rust + Tauri) yang berfungsi sebagai **project launcher + term
 - **Description:** The phone's page (FR-24) shows a tab's panes together, reaches every terminal from a drawer instead of going back to the list, and lists the projects that have no terminal open. Asked for by the author; the three choices below are the author's.
 - **Acceptance Criteria:**
   - [x] Held upright, the panes of a tab are stacked in a column that scrolls by their captions, each 60% of the screen high, or all of it while Type is on (v1.52); on its side, they are arranged as on the desktop. Tapping or typing keeps them all on screen; "⤢" on a pane shows only that one, until "⤢" in the bar
+  - [x] Held upright, a button in the bar switches between that column and all panes sharing one screen; the phone remembers the choice (v1.54)
   - [x] ☰ opens a drawer with all terminals over the page; on its side it stays beside the terminals. A dot on ☰ says that a terminal out of sight needs the user
   - [x] On its side with the keyboard open, about five lines of the terminal stay visible above one row with a field that shows what is written, the extra keys and Send. Enter or Send sends it; Tab and arrows send what is written first
   - [x] Projects without a terminal are listed. One tap opens a terminal on the computer, setup commands included, but only while Type is on; the computer enforces this
@@ -565,6 +566,7 @@ User wants a properly installed package from the start (not just running from so
 Older entries: [`docs/archive/changelog.md`](archive/changelog.md). Keep about the five newest here.
 | Version | Date | Change |
 |---|---|---|
+| 1.54 | 2026-12-29 | FR-29: choice between scrolling panes and all on one screen, asked for by the author. |
 | 1.53 | 2026-12-29 | FR-29: closing a session from the phone; SVG icons there. |
 | 1.52 | 2026-12-29 | FR-29: panes scroll on a phone held upright. Queued: closing a session from the phone, larger SVG icons there. |
 | 1.51 | 2026-12-29 | FR-13: Settings in categories. |

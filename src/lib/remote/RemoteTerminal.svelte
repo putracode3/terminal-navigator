@@ -72,6 +72,9 @@
 
 	/** Where showEnd() left the box; elsewhere, the user has moved it. */
 	let end = 0;
+	/** Noted when it moves: Chrome may move it back to an older place when its
+	 *  height changes, which must not count as the user's doing. */
+	let atEnd = true;
 
 	/** Moves the box down to the newest output, but not past it. */
 	function showEnd() {
@@ -80,6 +83,7 @@
 		const height = screen.offsetHeight / term.rows;
 		scroller.scrollTop = Math.max(0, (lastUsedRow(term.buffer.active, term.rows) + 1) * height - room().height);
 		end = scroller.scrollTop;
+		atEnd = true;
 	}
 
 	$effect(() => {
@@ -185,13 +189,15 @@
 		);
 		const tapped = () => onTap();
 		scroller.addEventListener("click", tapped);
+		const scrolled = () => (atEnd = Math.abs(scroller.scrollTop - end) < 2);
+		scroller.addEventListener("scroll", scrolled);
 		let frame: number | undefined;
 		const following = t.onWriteParsed(() => {
 			if (performance.now() - typedAt < FOLLOW_MS) return showCursor();
 			// Once per frame, however fast the output comes.
 			frame ??= requestAnimationFrame(() => {
 				frame = undefined;
-				if (Math.abs(scroller.scrollTop - end) < 2) showEnd();
+				if (atEnd) showEnd();
 			});
 		});
 		// The keyboard takes away the lower half of the screen.
@@ -203,7 +209,7 @@
 				width = scroller.clientWidth;
 				if (!connection.fitted(session)) fit();
 				showEnd();
-			}
+			} else if (atEnd) showEnd();
 			if (!connection.typing || !active) return;
 			showCursor();
 			// Once, after the keyboard has finished sliding or the phone turning.
@@ -229,6 +235,7 @@
 		return () => {
 			stopTouch();
 			scroller.removeEventListener("click", tapped);
+			scroller.removeEventListener("scroll", scrolled);
 			following.dispose();
 			if (frame !== undefined) cancelAnimationFrame(frame);
 			resized.disconnect();

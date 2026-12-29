@@ -19,6 +19,9 @@ vi.mock("@xterm/xterm", () => ({
 	},
 }));
 
+/** Node's own localStorage is in the way of jsdom's. */
+const stored = new Map<string, string>();
+
 let paired = 401;
 const fetchMock = vi.fn(async (path: string, _init?: RequestInit) => ({ status: path === "/api/me" ? paired : 401, ok: false, headers: new Headers() }));
 
@@ -49,6 +52,11 @@ beforeEach(() => {
 	paired = 401;
 	vi.stubGlobal("fetch", fetchMock);
 	vi.stubGlobal("WebSocket", FakeSocket);
+	stored.clear();
+	vi.stubGlobal("localStorage", {
+		getItem: (key: string) => stored.get(key) ?? null,
+		setItem: (key: string, value: string) => void stored.set(key, value),
+	});
 	vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 	orientation.type = "portrait-primary";
 	Object.defineProperty(window.screen, "orientation", { value: orientation, configurable: true });
@@ -165,6 +173,61 @@ describe("the terminals (FR-29)", () => {
 			await fireEvent.click(button(/^Terminals/));
 			await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^2\. api/ }));
 			await waitFor(() => expect(area().scrollTop).toBe(300));
+		});
+
+		it("puts all panes on the screen on request, also while typing, and scrolls again after", async () => {
+			await opened(/^2\. api/);
+			const toggle = () => button("Fit all panes on the screen");
+			expect(toggle()).toHaveAttribute("aria-pressed", "false");
+			await fireEvent.click(toggle());
+			expect(toggle()).toHaveAttribute("aria-pressed", "true");
+			expect(area()).not.toHaveClass("scrolls");
+			const places = () => ["1. web", "2. api", "3. db"].map((s) => [place(s).style.top, place(s).style.height].map(parseFloat));
+			const thirds = [0, 1, 2].map((i) => [expect.closeTo((i * 100) / 3, 2), expect.closeTo(100 / 3, 2)]);
+			expect(places()).toEqual(thirds);
+			// The one that waits can be seen now.
+			expect(button("Terminals")).toBeInTheDocument();
+			await fireEvent.click(button("Type"));
+			expect(places()).toEqual(thirds);
+			await fireEvent.click(button("Type"));
+			area().scrollTop = 0;
+			await fireEvent.click(toggle());
+			expect(places()).toEqual([[0, 60], [60, 60], [120, 60]]);
+			await waitFor(() => expect(area().scrollTop).toBe(300));
+		});
+
+		it("remembers that choice on this phone", async () => {
+			stored.set("remote.compactPanes", "1");
+			await opened(/^1\. web/);
+			expect(area()).not.toHaveClass("scrolls");
+			await fireEvent.click(button("Fit all panes on the screen"));
+			expect(stored.get("remote.compactPanes")).toBe("0");
+		});
+
+		it("works where the browser stores nothing", async () => {
+			const refuse = () => {
+				throw new Error("denied");
+			};
+			vi.stubGlobal("localStorage", { getItem: refuse, setItem: refuse });
+			await opened(/^1\. web/);
+			await fireEvent.click(button("Fit all panes on the screen"));
+			expect(area()).not.toHaveClass("scrolls");
+		});
+
+		it("offers the choice only where it changes something", async () => {
+			await opened(/^1\. web/);
+			const toggle = () => screen.queryByRole("button", { name: "Fit all panes on the screen" });
+			await fireEvent.click(button("Show only 1. web"));
+			expect(toggle()).toBeNull();
+			await fireEvent.click(button("Show all panes"));
+			expect(toggle()).not.toBeNull();
+			turn("landscape-primary");
+			await waitFor(() => expect(toggle()).toBeNull());
+			turn("portrait-primary");
+			await waitFor(() => expect(toggle()).not.toBeNull());
+			await fireEvent.click(button(/^Terminals/));
+			await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^docs/ }));
+			expect(toggle()).toBeNull();
 		});
 
 		it("does not scroll on its side", async () => {

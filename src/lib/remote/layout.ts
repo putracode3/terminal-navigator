@@ -36,8 +36,8 @@ export function panesOf(node: RemoteLayout): RemotePane[] {
 export const STACKED = 60;
 
 /** As on the desktop, or `stacked`: one below the other, for a phone held
- *  upright, where panes side by side would be too narrow to read. They keep
- *  this `height` however many there are, so the column is scrolled. */
+ *  upright, where panes side by side would be too narrow to read. Each has
+ *  this `height`; together they may be higher than the screen. */
 export function place(root: RemoteLayout, stacked: boolean, height = STACKED): Placed[] {
 	const panes = panesOf(root);
 	if (stacked && panes.length > 1) return panes.map((pane, i) => ({ pane, left: 0, top: i * height, width: 100, height }));

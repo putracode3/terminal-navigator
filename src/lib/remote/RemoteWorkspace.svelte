@@ -10,17 +10,20 @@
 	import type { RemoteConnection } from "./connection.svelte";
 	import { STACKED, onScreen, paneLabel, panesOf, place, type RemoteTab } from "./layout";
 
-	let { connection, tab, upright, menuOpen, chosen = $bindable(), enlarged = $bindable(), onMenu }: {
+	let { connection, tab, upright, menuOpen, compact, chosen = $bindable(), enlarged = $bindable(), onMenu, onCompact }: {
 		connection: RemoteConnection;
 		tab: RemoteTab;
 		/** The phone is held upright. */
 		upright: boolean;
 		menuOpen: boolean;
+		/** Upright, all panes share the screen; otherwise they are scrolled. */
+		compact: boolean;
 		/** The pane that gets what is typed; `null` for the first. */
 		chosen: string | null;
 		/** Only that pane is shown. */
 		enlarged: boolean;
 		onMenu: () => void;
+		onCompact: (on: boolean) => void;
 	} = $props();
 
 	/** Lower than a phone on its side, higher than what its keyboard leaves. */
@@ -41,11 +44,11 @@
 	const captions = $derived(!short && (!full || connection.typing));
 	/** The pane the user is asked about. */
 	let toClose = $state<string | null>(null);
-	/** Upright, the panes are a column that is scrolled. The one typed into
-	 *  gets all the room the keyboard leaves. */
-	const share = $derived(connection.typing ? 100 : STACKED);
+	/** Upright, the panes are a column that is scrolled, unless `compact`. The
+	 *  one typed into gets all the room the keyboard leaves. */
+	const share = $derived(compact ? 100 / panes.length : connection.typing ? 100 : STACKED);
 	const placed = $derived(place(tab.root, upright, share));
-	const scrolls = $derived(upright && !full);
+	const scrolls = $derived(upright && !full && !compact);
 	let area: HTMLDivElement;
 	let areaHeight = $state(0);
 	let areaWidth = $state(0);
@@ -89,7 +92,11 @@
 		// The keyboard changes the height too. While only reading, the browser's
 		// own bar does, and that must not take the user back.
 		if (connection.typing) void areaHeight;
-		untrack(showChosen);
+		untrack(() => {
+			showChosen();
+			// Without a scroll event when the column begins at its top again.
+			noteScroll();
+		});
 	});
 
 	// What is typed must not go to another terminal because this one was
@@ -187,6 +194,8 @@
 		<div class="liquid tools">
 			{#if several && enlarged}
 				<Button ariaLabel="Show all panes" onclick={() => (enlarged = false)}><Icon name="shrink" /></Button>
+			{:else if several && upright}
+				<Button variant={compact ? "primary" : "ghost"} ariaLabel="Fit all panes on the screen" ariaPressed={compact} onclick={() => onCompact(!compact)}><Icon name="rows" /></Button>
 			{/if}
 			<Button variant={connection.typing ? "primary" : "ghost"} ariaPressed={connection.typing} onclick={toggleTyping}>Type</Button>
 				<Button variant="ghost" ariaLabel="Smaller text" onclick={() => terminals[active]?.zoom(-1)}>A−</Button>

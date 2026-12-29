@@ -19,6 +19,22 @@
 	let workspace = $state<RemoteWorkspace>();
 	let upright = $state(true);
 
+	const COMPACT = "remote.compactPanes";
+	/** Upright, all panes share the screen instead of being scrolled. Kept on
+	 *  this phone. */
+	let compact = $state(false);
+	// A browser may refuse to store anything; then it lasts until the page closes.
+	try {
+		compact = localStorage.getItem(COMPACT) === "1";
+	} catch {}
+
+	function setCompact(on: boolean) {
+		compact = on;
+		try {
+			localStorage.setItem(COMPACT, on ? "1" : "0");
+		} catch {}
+	}
+
 	function open(next: RemoteTab, session: string | null) {
 		gone = false;
 		shown = { tab: next.id, session, enlarged: shown?.tab === next.id && shown.enlarged };
@@ -108,6 +124,8 @@
 					{tab}
 					{upright}
 					{menuOpen}
+					{compact}
+					onCompact={setCompact}
 					bind:chosen={shown.session}
 					bind:enlarged={shown.enlarged}
 					onMenu={() => (menuOpen = !menuOpen)}
