@@ -24,7 +24,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{broadcast, mpsc, watch, OwnedSemaphorePermit, Semaphore};
 use uuid::Uuid;
 
-use super::{pairing, Asset, RemoteTab, Shared, Snapshot};
+use super::{pairing, Asset, RemoteWorkspace, Shared, Snapshot};
 use crate::pty_manager::ViewerEvent;
 
 /// `__Host-` makes browsers insist on Secure, Path=/ and no Domain.
@@ -45,6 +45,8 @@ const TYPING_LIMIT: Duration = Duration::from_millis(if cfg!(test) { 600 } else 
 
 /// Output batches a phone may lag behind before it gets a new snapshot.
 const MAX_LAG: usize = 128;
+/// Terminals one phone sees at once: as many as a tab can have panes.
+const MAX_VIEWED: usize = 64;
 const MAX_MESSAGE_BYTES: usize = 64 * 1024;
 const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -308,20 +310,23 @@ fn device_name(headers: &HeaderMap) -> String {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 enum FromPhone {
-    Open { session: Uuid },
-    Close,
+    /// The terminals on screen from now on.
+    View { sessions: Vec<Uuid> },
     Unlock,
     Lock,
-    /// For the terminal on screen.
-    Input { data: String },
-    /// Rows and columns for the terminal on screen; `null` gives it back.
-    Fit { size: Option<(u16, u16)> },
+    /// For one of the terminals on screen.
+    Input { session: Uuid, data: String },
+    /// Rows and columns for one of the terminals on screen; `null` gives it
+    /// back. Only one has the phone's size at a time.
+    Fit { session: Uuid, size: Option<(u16, u16)> },
+    /// Opens a terminal for a project that has none.
+    Start { project: Uuid },
 }
 
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 enum ToPhone<'a> {
-    Workspace { tabs: &'a [RemoteTab] },
+    Workspace(&'a RemoteWorkspace),
     Snapshot { session: Uuid, rows: u16, cols: u16, data: &'a str },
     Output { session: Uuid, data: &'a str },
     Resized { session: Uuid, rows: u16, cols: u16 },
@@ -389,7 +394,7 @@ async fn tell(socket: &mut WebSocket, message: ToPhone<'_>) -> Result<(), ()> {
     send(socket, Message::text(json)).await
 }
 
-/// The terminal a phone is looking at.
+/// A terminal a phone is looking at.
 struct Viewing {
     session: Uuid,
     events: mpsc::Receiver<ViewerEvent>,
@@ -397,11 +402,19 @@ struct Viewing {
     included: u64,
 }
 
-async fn next_event(viewing: &mut Option<Viewing>) -> Option<ViewerEvent> {
-    match viewing {
-        Some(viewing) => viewing.events.recv().await,
-        None => std::future::pending().await,
-    }
+/// Moves the terminal the event is from to the end, so that a busy one does
+/// not hold up the others.
+async fn next_event(viewing: &mut [Viewing]) -> Option<ViewerEvent> {
+    std::future::poll_fn(|cx| {
+        for i in 0..viewing.len() {
+            if let Poll::Ready(event) = viewing[i].events.poll_recv(cx) {
+                viewing[i..].rotate_left(1);
+                return Poll::Ready(event);
+            }
+        }
+        Poll::Pending
+    })
+    .await
 }
 
 /// Subscribes first and takes the snapshot second, so no output can fall
@@ -452,8 +465,8 @@ async fn talk(shared: &Shared, mut socket: WebSocket) -> Result<(), ()> {
     let mut typing = Typing::default();
     // Only while typing is unlocked: it changes the desktop's terminal.
     let mut fitted: Option<Fitted> = None;
-    let mut viewing: Option<Viewing> = None;
-    let mut told: Option<Vec<RemoteTab>> = None;
+    let mut viewing: Vec<Viewing> = Vec::new();
+    let mut told: Option<RemoteWorkspace> = None;
     let mut tick = tokio::time::interval(TICK);
     let mut heard = Instant::now();
     let mut pinged = Instant::now();
@@ -463,17 +476,16 @@ async fn talk(shared: &Shared, mut socket: WebSocket) -> Result<(), ()> {
                 heard = Instant::now();
                 match message.ok_or(())?.map_err(|_| ())? {
                     Message::Text(text) => match serde_json::from_str(&text) {
-                        Ok(FromPhone::Open { session }) => {
-                            if fitted.as_ref().is_some_and(|f| f.1 != session) {
+                        Ok(FromPhone::View { sessions }) if sessions.len() <= MAX_VIEWED => {
+                            if fitted.as_ref().is_some_and(|f| !sessions.contains(&f.1)) {
                                 fitted = None;
                             }
-                            // Before the new one, so only one is ever subscribed.
-                            drop(viewing.take());
-                            viewing = view(shared, &mut socket, session).await?;
-                        }
-                        Ok(FromPhone::Close) => {
-                            viewing = None;
-                            fitted = None;
+                            viewing.retain(|v| sessions.contains(&v.session));
+                            for session in sessions {
+                                if !viewing.iter().any(|v| v.session == session) {
+                                    viewing.extend(view(shared, &mut socket, session).await?);
+                                }
+                            }
                         }
                         Ok(FromPhone::Unlock) => {
                             typing = Typing(Some(Instant::now()));
@@ -484,21 +496,33 @@ async fn talk(shared: &Shared, mut socket: WebSocket) -> Result<(), ()> {
                             fitted = None;
                             tell(&mut socket, ToPhone::Typing { on: false }).await?;
                         }
-                        Ok(FromPhone::Input { data }) if typing.allowed() => {
+                        Ok(FromPhone::Input { session, data }) if typing.allowed() => {
                             typing = Typing(Some(Instant::now()));
-                            if let Some(Viewing { session, .. }) = viewing {
+                            if viewing.iter().any(|v| v.session == session) {
                                 shared.host.type_into(session, &data);
                             }
                         }
-                        Ok(FromPhone::Fit { size: None }) => fitted = None,
-                        Ok(FromPhone::Fit { size: Some((rows, cols)) }) if typing.allowed() => {
-                            if let Some(Viewing { session, .. }) = viewing {
-                                let size = (rows.clamp(*ROWS.start(), *ROWS.end()), cols.clamp(*COLS.start(), *COLS.end()));
-                                shared.host.fit(session, Some(size));
-                                fitted.get_or_insert_with(|| Fitted(shared, session));
+                        Ok(FromPhone::Start { project }) if typing.allowed() => {
+                            typing = Typing(Some(Instant::now()));
+                            shared.host.open_project(project);
+                        }
+                        Ok(FromPhone::Fit { session, size: None }) => {
+                            if fitted.as_ref().is_some_and(|f| f.1 == session) {
+                                fitted = None;
                             }
                         }
-                        Ok(FromPhone::Input { .. } | FromPhone::Fit { .. }) => {
+                        Ok(FromPhone::Fit { session, size: Some((rows, cols)) }) if typing.allowed() => {
+                            if viewing.iter().any(|v| v.session == session) {
+                                if fitted.as_ref().is_none_or(|f| f.1 != session) {
+                                    fitted = Some(Fitted(shared, session));
+                                }
+                                let size = (rows.clamp(*ROWS.start(), *ROWS.end()), cols.clamp(*COLS.start(), *COLS.end()));
+                                shared.host.fit(session, Some(size));
+                            }
+                        }
+                        // More than any tab has panes.
+                        Ok(FromPhone::View { .. }) => return Err(()),
+                        Ok(FromPhone::Input { .. } | FromPhone::Fit { .. } | FromPhone::Start { .. }) => {
                             typing = Typing::default();
                             fitted = None;
                             tell(&mut socket, ToPhone::Typing { on: false }).await?;
@@ -510,7 +534,7 @@ async fn talk(shared: &Shared, mut socket: WebSocket) -> Result<(), ()> {
                 }
             }
             event = next_event(&mut viewing) => {
-                let Some(Viewing { session, included, .. }) = viewing else { continue };
+                let Some(&Viewing { session, included, .. }) = viewing.last() else { continue };
                 match event {
                     Some(ViewerEvent::Output { seq, text }) if seq > included => {
                         tell(&mut socket, ToPhone::Output { session, data: &text }).await?;
@@ -522,9 +546,9 @@ async fn talk(shared: &Shared, mut socket: WebSocket) -> Result<(), ()> {
                     // Lagged too far behind, or the terminal ended: a fresh
                     // look tells which.
                     None => {
-                        viewing = None;
+                        viewing.pop();
                         tokio::time::sleep(RESYNC_PAUSE).await;
-                        viewing = view(shared, &mut socket, session).await?.or(viewing);
+                        viewing.extend(view(shared, &mut socket, session).await?);
                     }
                 }
             }
@@ -541,10 +565,10 @@ async fn talk(shared: &Shared, mut socket: WebSocket) -> Result<(), ()> {
                     fitted = None;
                     tell(&mut socket, ToPhone::Typing { on: false }).await?;
                 }
-                let tabs = shared.host.workspace();
-                if told.as_ref() != Some(&tabs) {
-                    tell(&mut socket, ToPhone::Workspace { tabs: &tabs }).await?;
-                    told = Some(tabs);
+                let workspace = shared.host.workspace();
+                if told.as_ref() != Some(&workspace) {
+                    tell(&mut socket, ToPhone::Workspace(&workspace)).await?;
+                    told = Some(workspace);
                 }
             }
         }

@@ -1,6 +1,6 @@
 # Design System — Terminal Navigator
 
-> Version 3.38 · 2026-12-29 · Status: approved
+> Version 3.39 · 2026-12-29 · Status: approved
 > Files: design.md (this file, rules & rationale) · tokens.css / tokens.json (values) · components.md (component specs)
 > Source docs: docs/prd-terminal-navigator.md (v1.28) · docs/backend/architecture.md (v1.27)
 
@@ -406,6 +406,8 @@ Requested by the author for `/remote`. The desktop keeps §4.6.
 4. Selected controls are solid (`--color-primary`; Ctrl waiting for its key `--color-warning`), so state never depends on the glass.
 5. Motion: pressed controls shrink to 0.92 and spring back (`--liquid-ease`), the key row rises when typing starts. `prefers-reduced-motion` removes both, `prefers-reduced-transparency` makes the glass opaque.
 6. No SVG refraction (`backdrop-filter: url()`): it would be recomputed for every line of output that streams beneath it.
+7. (v3.39) The floating rule is for one terminal alone. Several panes keep clear of the bars: text of a small pane running beneath the glass could not be scrolled clear of it. Pane captions are solid, not glass.
+8. (v3.39) Glass in the drawer is one surface; its groups have no glass of their own (rule 1).
 
 | Text on glass (top of the sheen, worst spot) | over | Ratio |
 |---|---|---|
@@ -578,8 +580,8 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 | Version | Date | Change |
 |---|---|---|
 | 3.23 | 2026-12-20 | REMOVE per direct product request: the pane header's **"Restored" chip** (v3.8, FR-19) is gone, along with its runtime `restored` flag. Session restore itself is unchanged; a restored pane's header looks like any other. PRD FR-19 criterion amended in the same change-set. |
+| 3.39 | 2026-12-29 | FR-29: split panes, drawer and closed projects on the phone (§4.8 rules 7-8, components.md → Remote access). No new token. |
 | 3.38 | 2026-12-29 | Program status in the phone's list (components.md → Program status). No new token. |
 | 3.37 | 2026-12-29 | Program status on sidebar rows and collapsed folders (components.md → Program status). No new token. |
 | 3.36 | 2026-12-29 | Close confirmation, and focus stays in a dialog when its backdrop is pressed (components.md → Modal / Dialog). No new token. |
 | 3.35 | 2026-12-29 | Settings: "Show from anywhere" (components.md → Settings Panel). No new token. |
-| 3.34 | 2026-12-29 | Git branch and `*` for uncommitted changes on the project rows (components.md → Sidebar Project List Item). No new token. |

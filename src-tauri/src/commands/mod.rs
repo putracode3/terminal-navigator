@@ -17,8 +17,10 @@ use crate::error::AppError;
 use crate::notifier::Notifier;
 use crate::project_store::{Folder, MoveDestination, Project, ProjectInput, ProjectStore, SidebarEntry};
 use crate::pty_manager::{PtyManager, Viewer};
-use crate::remote_access::{Asset, PairingOffer, RemoteAccess, RemoteHost, RemotePane, RemoteTab, Snapshot, Status};
-use crate::session_store::{self, SessionLayout};
+use crate::remote_access::{
+    Asset, PairingOffer, RemoteAccess, RemoteHost, RemoteLayout, RemotePane, RemoteProject, RemoteTab, RemoteWorkspace, Snapshot, Status,
+};
+use crate::session_store::{self, PaneLayout, SessionLayout, TabLayout};
 use crate::settings_store::{self, Settings, SidebarPosition, ThemeMode};
 
 /// Shared app state: `None` until `init_store`/`migrate_and_load` populates
@@ -799,17 +801,45 @@ pub fn set_program_states(states: HashMap<String, String>, state: State<AppState
     *state.program_states.lock().unwrap() = states;
 }
 
-/// FR-24: what the phone sees, taken from the layout the frontend last sent.
-fn remote_workspace(layout: &SessionLayout, states: &HashMap<String, String>) -> Vec<RemoteTab> {
-    let pane = |(session, cwd): (&str, &str)| RemotePane {
-        session: session.to_string(),
-        folder: std::path::Path::new(cwd).file_name().map_or(cwd.into(), |n| n.to_string_lossy().into_owned()),
-        status: states.get(session).cloned(),
+/// FR-24: the tabs the phone sees, taken from the layout the frontend last sent.
+fn remote_tabs(layout: &SessionLayout, states: &HashMap<String, String>) -> Vec<RemoteTab> {
+    /// `None` for a pane without a terminal, and for a split of only those.
+    fn arranged(node: &PaneLayout, states: &HashMap<String, String>) -> Option<RemoteLayout> {
+        match node {
+            PaneLayout::Leaf { cwd, session_id } => session_id.as_ref().map(|session| {
+                let folder = std::path::Path::new(cwd).file_name().map_or(cwd.into(), |n| n.to_string_lossy().into_owned());
+                RemoteLayout::Pane(RemotePane { session: session.clone(), folder, status: states.get(session).cloned() })
+            }),
+            PaneLayout::Split { direction, sizes, children } => {
+                let shown = children.iter().zip(sizes).filter_map(|(child, size)| Some((*size, arranged(child, states)?)));
+                let (sizes, mut children): (Vec<f64>, Vec<_>) = shown.unzip();
+                match children.len() {
+                    0 | 1 => children.pop(),
+                    _ => Some(RemoteLayout::Split { direction: *direction, sizes, children }),
+                }
+            }
+        }
+    }
+    let tab = |tab: &TabLayout| {
+        let root = arranged(&tab.root, states)?;
+        Some(RemoteTab { id: tab.id.clone(), name: tab.project_name.clone(), project: tab.project_id.clone(), root })
     };
-    layout
-        .tabs
+    layout.tabs.iter().filter_map(tab).collect()
+}
+
+/// FR-29: every project of the sidebar, in its order.
+fn remote_projects(entries: &[SidebarEntry]) -> Vec<RemoteProject> {
+    let project = |p: &Project, folder: Option<&str>| RemoteProject {
+        id: p.id.to_string(),
+        name: p.name.clone(),
+        folder: folder.map(str::to_string),
+    };
+    entries
         .iter()
-        .map(|tab| RemoteTab { name: tab.project_name.clone(), panes: tab.root.sessions().into_iter().map(pane).collect() })
+        .flat_map(|entry| match entry {
+            SidebarEntry::Project(p) => vec![project(p, None)],
+            SidebarEntry::Folder(f) => f.members.iter().map(|p| project(p, Some(&f.name))).collect(),
+        })
         .collect()
 }
 
@@ -832,11 +862,13 @@ struct PhoneSize {
 }
 
 impl RemoteHost for AppRemoteHost {
-    fn workspace(&self) -> Vec<RemoteTab> {
+    fn workspace(&self) -> RemoteWorkspace {
         let state = self.0.state::<AppState>();
+        let projects = state.store.lock().unwrap().as_ref().map(|s| remote_projects(s.entries())).unwrap_or_default();
         let latest = state.session_latest.lock().unwrap();
         let states = state.program_states.lock().unwrap();
-        latest.as_ref().map(|layout| remote_workspace(layout, &states)).unwrap_or_default()
+        let tabs = latest.as_ref().map(|layout| remote_tabs(layout, &states)).unwrap_or_default();
+        RemoteWorkspace { tabs, projects }
     }
 
     fn watch(&self, session: Uuid, viewer: Viewer) -> bool {
@@ -851,6 +883,11 @@ impl RemoteHost for AppRemoteHost {
     fn type_into(&self, session: Uuid, data: &str) {
         // The terminal may just have ended; the phone hears about that anyway.
         let _ = self.0.state::<AppState>().pty_manager.write(session, data);
+    }
+
+    fn open_project(&self, project: Uuid) {
+        // Opening a project is the frontend's; it also ignores unknown ones.
+        let _ = self.0.emit("remote-open-project", project.to_string());
     }
 
     fn fit(&self, session: Uuid, size: Option<(u16, u16)>) {
@@ -935,11 +972,11 @@ mod tests {
 
     /// ADR-0019, rule 8: names and folder names only.
     #[test]
-    fn the_phone_gets_tab_names_and_folder_names_and_nothing_else() {
+    fn the_phone_gets_names_and_the_arrangement_and_nothing_else() {
         let layout: SessionLayout = serde_json::from_value(serde_json::json!({
             "version": 1, "activeTabId": null,
             "tabs": [{ "id": "t", "projectId": "p", "projectName": "Shop", "focusedLeaf": 0, "root": {
-                "type": "split", "direction": "row", "sizes": [0.5, 0.5], "children": [
+                "type": "split", "direction": "row", "sizes": [0.25, 0.5, 0.25], "children": [
                     { "type": "leaf", "cwd": "/home/me/shop", "sessionId": "one" },
                     { "type": "leaf", "cwd": "/", "sessionId": "two" },
                     { "type": "leaf", "cwd": "/no/session/id" },
@@ -948,9 +985,20 @@ mod tests {
         .unwrap();
         let states = HashMap::from([("two".to_string(), "blocked".to_string()), ("gone".to_string(), "done".to_string())]);
         assert_eq!(
-            serde_json::to_value(remote_workspace(&layout, &states)).unwrap(),
-            serde_json::json!([{ "name": "Shop", "panes": [
-                { "session": "one", "folder": "shop" }, { "session": "two", "folder": "/", "status": "blocked" }] }])
+            serde_json::to_value(remote_tabs(&layout, &states)).unwrap(),
+            serde_json::json!([{ "id": "t", "name": "Shop", "project": "p", "root": {
+                "direction": "row", "sizes": [0.25, 0.5], "children": [
+                    { "session": "one", "folder": "shop" }, { "session": "two", "folder": "/", "status": "blocked" }] }}])
+        );
+
+        let store_dir = tempdir().unwrap();
+        let mut store = ProjectStore::load(store_dir.path().join("p"), None).unwrap();
+        let api = store
+            .add(ProjectInput { name: "API".into(), path: store_dir.path().into(), setup_commands: vec!["export KEY=1".into()], notes: "note".into() })
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(remote_projects(store.entries())).unwrap(),
+            serde_json::json!([{ "id": api.id.to_string(), "name": "API" }])
         );
     }
 

@@ -412,6 +412,17 @@ Aplikasi desktop (Rust + Tauri) yang berfungsi sebagai **project launcher + term
   - [ ] Checked on a real phone
 - **Out of scope:** programs that do not support the protocol
 
+#### FR-29: Split Panes, Sidebar and Closed Projects on the Phone
+- **Description:** The phone's page (FR-24) shows a tab's panes together, reaches every terminal from a drawer instead of going back to the list, and lists the projects that have no terminal open. Asked for by the author; the three choices below are the author's.
+- **Acceptance Criteria:**
+  - [x] Held upright, the panes of a tab are stacked; tapping one enlarges it. On its side, they are arranged as on the desktop
+  - [x] ☰ opens a drawer with all terminals over the page; on its side it stays beside the terminals. A dot on ☰ says that a terminal out of sight needs the user
+  - [x] Projects without a terminal are listed. One tap opens a terminal on the computer, setup commands included, but only while Type is on; the computer enforces this
+  - [x] What is typed goes to the pane with the bright frame only, and typing locks if that pane is closed on the computer
+  - [x] The phone gets names of projects and sidebar folders, never paths, setup commands or notes
+  - [ ] Checked on a real phone
+- **Out of scope:** splitting, closing and rearranging panes from the phone
+
 ### 4.3 Future Backlog
 - ~~Program status (FR-28) on the phone's page~~ — shipped
 - Notifications that programs send themselves (OSC 9 and 777), for those without OSC 7501
@@ -548,8 +559,8 @@ User wants a properly installed package from the start (not just running from so
 Older entries: [`docs/archive/changelog.md`](archive/changelog.md). Keep about the five newest here.
 | Version | Date | Change |
 |---|---|---|
+| 1.47 | 2026-12-29 | Added FR-29 (split panes, drawer and closed projects on the phone). |
 | 1.46 | 2026-12-29 | FR-28: status on the phone's page. |
 | 1.45 | 2026-12-29 | Added FR-28 (see which terminal needs you); two ideas in the backlog. |
 | 1.44 | 2026-12-29 | Added FR-27 (ask before closing a terminal with a running program); Q4 resolved. |
 | 1.43 | 2026-12-29 | Added FR-26 (show from anywhere, one running copy), from the backlog, which is now empty. |
-| 1.42 | 2026-12-29 | Added and shipped FR-25 (git status in the project list), from the backlog. |

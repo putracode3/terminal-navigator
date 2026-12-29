@@ -20,6 +20,7 @@ use tokio::sync::{broadcast, oneshot, watch};
 use uuid::Uuid;
 
 use crate::pty_manager::Viewer;
+use crate::session_store::SplitDirection;
 use devices::Devices;
 use pairing::Pairing;
 use tailscale::Published;
@@ -35,10 +36,38 @@ pub struct RemotePane {
     pub status: Option<String>,
 }
 
+/// A tab's panes, arranged as on the desktop.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum RemoteLayout {
+    Pane(RemotePane),
+    Split { direction: SplitDirection, sizes: Vec<f64>, children: Vec<RemoteLayout> },
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RemoteTab {
+    pub id: String,
     pub name: String,
-    pub panes: Vec<RemotePane>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    pub root: RemoteLayout,
+}
+
+/// A project of the sidebar, open or not. Its path, setup commands and notes
+/// must never be added here (ADR-0019, rule 8).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RemoteProject {
+    pub id: String,
+    pub name: String,
+    /// The sidebar folder it is in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Serialize)]
+pub struct RemoteWorkspace {
+    pub tabs: Vec<RemoteTab>,
+    pub projects: Vec<RemoteProject>,
 }
 
 /// A pane's screen and recent output, as the desktop's xterm.js has it.
@@ -56,13 +85,16 @@ pub struct Asset {
 }
 
 pub trait RemoteHost: Send + Sync + 'static {
-    fn workspace(&self) -> Vec<RemoteTab>;
+    fn workspace(&self) -> RemoteWorkspace;
     /// `false` if the terminal does not exist (any more).
     fn watch(&self, session: Uuid, viewer: Viewer) -> bool;
     /// Asks the desktop for a snapshot; it arrives through `deliver_snapshot`.
     fn request_snapshot(&self, request: Uuid, session: Uuid);
     /// Keys typed on the phone.
     fn type_into(&self, session: Uuid, data: &str);
+    /// Opens a terminal for a project that has none, as a click on it in the
+    /// sidebar does. That runs its setup commands.
+    fn open_project(&self, project: Uuid);
     /// Gives the terminal this many rows and columns instead of its pane's;
     /// `None` gives it back to the pane.
     fn fit(&self, session: Uuid, size: Option<(u16, u16)>);

@@ -27,6 +27,7 @@ vi.mock("$lib/remote-snapshot", () => ({ takeSnapshot }));
 
 import RemoteAccessSettings from "./RemoteAccessSettings.svelte";
 import RemotePairPrompt from "./RemotePairPrompt.svelte";
+import { appStore } from "$lib/stores/app.svelte";
 import { remoteStore } from "$lib/stores/remote.svelte";
 
 const OFF: RemoteStatusDto = { enabled: false, problem: null, devices: [], request: null, refused: 0 };
@@ -115,7 +116,7 @@ describe("the question about a new phone", () => {
 
 describe("remoteStore", () => {
 	it("re-reads the status when told, and answers snapshot requests", async () => {
-		await remoteStore.start();
+		await remoteStore.start(() => {});
 		const phone = { id: "d", name: "P", pairedAt: "", connected: true };
 		api.remoteStatus.mockResolvedValue({ ...ON, devices: [phone, { ...phone, id: "e", connected: false }] });
 		listeners.get("remote-changed")!({ payload: null });
@@ -126,6 +127,16 @@ describe("remoteStore", () => {
 		listeners.get("remote-snapshot")!({ payload: { requestId: "q", sessionId: "s" } });
 		await waitFor(() => expect(api.remoteDeliverSnapshot).toHaveBeenCalledWith("q", snapshot));
 		expect(takeSnapshot).toHaveBeenCalledWith("s");
+	});
+
+	it("opens the project a phone asks for, and no unknown one", async () => {
+		const open = vi.fn();
+		await remoteStore.start(open);
+		const project = { id: "p", name: "Shop", path: "/shop", setupCommands: [], notes: "" };
+		appStore.finishLoading([{ type: "project", ...project }]);
+		listeners.get("remote-open-project")!({ payload: "gone" });
+		listeners.get("remote-open-project")!({ payload: "p" });
+		expect(open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(project));
 	});
 
 	it("ignores an old answer that arrives late", async () => {

@@ -3,21 +3,54 @@
 	import { onMount } from "svelte";
 	import "./liquid.css";
 	import Button from "$lib/components/Button.svelte";
-	import RemoteTerminal from "./RemoteTerminal.svelte";
-	import { RemoteConnection, type RemotePane, type RemoteTab } from "./connection.svelte";
+	import RemoteDrawer from "./RemoteDrawer.svelte";
+	import RemoteList from "./RemoteList.svelte";
+	import RemoteWorkspace from "./RemoteWorkspace.svelte";
+	import { RemoteConnection } from "./connection.svelte";
+	import type { RemoteTab } from "./layout";
 
 	const connection = new RemoteConnection();
-	let open = $state<{ session: string; title: string } | null>(null);
+	/** The tab on screen, the pane chosen in it, and whether it is alone. */
+	let shown = $state<{ tab: string; session: string | null; enlarged: boolean } | null>(null);
+	const tab = $derived(connection.tabs.find(({ id }) => id === shown?.tab));
+	/** The tab on screen was closed on the computer. */
+	let gone = $state(false);
+	let menuOpen = $state(false);
+	let upright = $state(true);
+
+	function open(next: RemoteTab, session: string | null) {
+		gone = false;
+		shown = { tab: next.id, session, enlarged: session !== null && upright };
+		if (upright) menuOpen = false;
+	}
+	connection.onOpened = (opened) => open(opened, null);
 
 	$effect(() => {
-		if (connection.phase === "unpaired") open = null;
+		if (!shown || tab) return;
+		gone = connection.phase !== "unpaired";
+		shown = null;
+		menuOpen = false;
+		if (connection.typing) connection.setTyping(false);
 	});
 
-	/** Working needs a word here: the row has nothing else to say it with. */
-	const STATUS = { blocked: "needs you", error: "failed", done: "done", working: "working", idle: "" };
+	$effect(() => {
+		if (!shown) connection.looksAt([]);
+	});
 
-	const label = (tab: RemoteTab, pane: RemotePane, index: number) =>
-		tab.panes.length > 1 ? `${index + 1}. ${pane.folder}` : pane.folder;
+	// Not a media query: with the keyboard open the page of an upright phone is
+	// wider than it is high.
+	onMount(() => {
+		const turned = () => {
+			const now = !screen.orientation?.type.startsWith("landscape");
+			if (now === upright) return;
+			upright = now;
+			if (shown) shown.enlarged = false;
+			menuOpen = false;
+		};
+		turned();
+		screen.orientation?.addEventListener("change", turned);
+		return () => screen.orientation?.removeEventListener("change", turned);
+	});
 
 	onMount(() => {
 		const begin = () => {
@@ -48,13 +81,26 @@
 </svelte:head>
 
 <main>
-	{#if connection.phase === "unreachable" && (open || connection.tabs.length > 0)}
+	{#if connection.phase === "unreachable" && connection.tabs.length > 0}
 		<p class="liquid offline" role="status">Not connected. Trying again…</p>
 	{/if}
-	{#if open}
-		{#key open.session}
-			<RemoteTerminal {connection} session={open.session} title={open.title} onBack={() => (open = null)} />
-		{/key}
+	{#if tab && shown}
+		<div class="open">
+			<RemoteDrawer bind:open={menuOpen} docked={!upright}>
+				<RemoteList {connection} current={{ tab: tab.id, session: shown.enlarged ? shown.session : null }} onOpen={open} />
+			</RemoteDrawer>
+			{#key tab.id}
+				<RemoteWorkspace
+					{connection}
+					{tab}
+					{upright}
+					{menuOpen}
+					bind:chosen={shown.session}
+					bind:enlarged={shown.enlarged}
+					onMenu={() => (menuOpen = !menuOpen)}
+				/>
+			{/key}
+		</div>
 	{:else if connection.phase === "asking"}
 		<div class="liquid message">
 			<h1>Allow this phone on your computer</h1>
@@ -72,28 +118,11 @@
 		</div>
 	{:else if connection.phase === "checking"}
 		<div class="liquid message"><p>Connecting…</p></div>
-	{:else if connection.tabs.length > 0}
+	{:else if connection.tabs.length + connection.projects.length > 0}
 		<div class="list">
 			<h1>Terminals</h1>
-			{#each connection.tabs as tab, i (i)}
-				<section>
-					<h2>{tab.name}</h2>
-					<div class="liquid panes">
-					{#each tab.panes as pane, index (pane.session)}
-						{@const status = connection.statusOf(pane)}
-						<button
-							type="button"
-							class="pane"
-							onclick={() => (open = { session: pane.session, title: `${tab.name}: ${label(tab, pane, index)}` })}
-						>
-							<span class="name">{label(tab, pane, index)}</span>
-							{#if status && STATUS[status]}<span class="status {status}">{STATUS[status]}</span>{/if}
-							<span class="more" aria-hidden="true">›</span>
-						</button>
-					{/each}
-					</div>
-				</section>
-			{/each}
+			{#if gone}<p role="status">The terminal you were looking at was closed on the computer.</p>{/if}
+			<RemoteList {connection} onOpen={open} glass />
 		</div>
 	{:else if connection.phase === "connected"}
 		<div class="liquid message"><p>No terminals are open on your computer.</p></div>
@@ -115,6 +144,12 @@
 		color: var(--color-text);
 		font-size: var(--text-base);
 		line-height: var(--leading-base);
+	}
+
+	.open {
+		display: flex;
+		flex: 1;
+		min-height: 0;
 	}
 
 	.offline {
@@ -165,89 +200,4 @@
 		letter-spacing: var(--tracking-tight);
 	}
 
-	h2 {
-		margin: 0 var(--space-4);
-		font-size: var(--text-sm);
-		line-height: var(--leading-sm);
-	}
-
-	section {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-2);
-	}
-
-	.panes {
-		overflow: hidden;
-	}
-
-	.pane {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: var(--space-3);
-		width: 100%;
-		min-height: calc(var(--space-1) * 13);
-		padding: var(--space-3) var(--space-4);
-		border: 0;
-		background: transparent;
-		color: inherit;
-		font: inherit;
-		text-align: left;
-		overflow-wrap: anywhere;
-		transition: background-color var(--duration-base) var(--ease-out);
-	}
-
-	.pane + .pane {
-		border-top: var(--border-width-sm) solid var(--glass-edge);
-	}
-
-	.pane:active {
-		background: var(--liquid-press);
-	}
-
-	.pane:focus-visible {
-		outline: var(--border-width-md) solid var(--color-text);
-		outline-offset: calc(var(--border-width-md) * -2);
-		border-radius: var(--liquid-radius);
-	}
-
-	.name {
-		flex: 1;
-		min-width: 0;
-	}
-
-	/* On glass only --color-text is legible everywhere (design.md §4.8), so
-	   the dot has the colour. */
-	.status {
-		display: flex;
-		align-items: center;
-		gap: var(--space-2);
-		flex: none;
-		font-size: var(--text-sm);
-	}
-
-	.status::before {
-		content: "";
-		width: var(--space-2);
-		height: var(--space-2);
-		border-radius: var(--radius-full);
-		background: var(--color-primary);
-	}
-
-	.blocked {
-		font-weight: var(--weight-semibold);
-	}
-
-	.blocked::before {
-		background: var(--color-warning);
-	}
-
-	.error::before {
-		background: var(--color-danger);
-	}
-
-	.more {
-		font-size: var(--text-xl);
-	}
 </style>

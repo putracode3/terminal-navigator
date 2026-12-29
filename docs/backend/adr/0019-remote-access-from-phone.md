@@ -42,8 +42,8 @@ Security rules, all required for the first version:
 4. A paired device holds a random 256-bit token in a `Secure`, `HttpOnly`, `SameSite=Strict` cookie. The computer stores only its hash. Devices are listed in Settings and can be removed, which also disconnects them at once. One not used for 60 days has to be paired again.
 5. WebSocket requests with a foreign `Origin` or an unexpected `Host` are refused, so that a web page opened on the phone or the computer cannot reach the terminal.
 6. Pairing attempts are limited, and refused attempts are shown on the desktop.
-7. **View only until unlocked.** A phone starts out reading. Typing is switched on per connection with a button, and ends after 10 minutes without input. The computer enforces this, not the page, and accepts input only for the terminal on the phone's screen. It guards against accidents and a phone left lying open, not against someone holding the unlocked phone: remove the phone in Settings for that.
-8. The phone gets pane contents, tab names, project names and the name of each pane's folder. Setup commands and notes, which can hold secrets, are not sent.
+7. **View only until unlocked.** A phone starts out reading. Typing is switched on per connection with a button, and ends after 10 minutes without input. The computer enforces this, not the page, and accepts input only for a terminal on the phone's screen (FR-29: one of the open tab's panes). Opening a project from the phone, which runs its setup commands, needs the same unlocking (FR-29). It guards against accidents and a phone left lying open, not against someone holding the unlocked phone: remove the phone in Settings for that.
+8. The phone gets pane contents, the arrangement of panes, tab names, the names of all projects and sidebar folders (FR-29) and the name of each pane's folder. Setup commands and notes, which can hold secrets, are not sent.
 9. A `security-auditor` pass is part of the feature, not a follow-up.
 
 How it works:

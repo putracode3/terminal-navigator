@@ -6,6 +6,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.42 | 2026-12-29 | Added and shipped FR-25 (git status in the project list), from the backlog. |
 | 1.41 | 2026-12-29 | Liquid glass style for the phone's page shipped. |
 | 1.40 | 2026-12-29 | **FR-24** complete with "fit to phone". Queued: liquid glass style for the phone's page. |
 | 1.39 | 2026-12-29 | **FR-24**: typing from the phone built, after the security audit; checked on a real phone. |
@@ -56,6 +57,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.44 | 2026-12-29 | Feature (FR-25): git status in the project list, frontend-only. New module `project_git` (§5.7); ADR-0016 amended: `git` also runs for projects with an open terminal. No new IPC command. |
 | 1.43 | 2026-12-29 | Feature (FR-24, ADR-0019 step 3): "fit to phone". Message `fit`, event `remote-fit`, `RemoteHost::fit`. A drop guard per connection gives the size back. |
 | 1.42 | 2026-12-29 | Feature (FR-24, ADR-0019 step 3): typing from the phone. Messages `unlock`, `lock`, `input`, `typing`; `RemoteHost::type_into`. |
 | 1.41 | 2026-12-29 | Feature (FR-24, ADR-0019 steps 1 and 2): new module `remote_access` (§5.6d), `pty_manager::watch`, frontend `remote`. The app can now listen on a network port, on loopback only. New direct dependencies: `axum`, `tokio`, `sha2`, `base64`, `qrcode`, `libc`, `@xterm/addon-serialize`. |
@@ -105,6 +107,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 3.34 | 2026-12-29 | Git branch and `*` for uncommitted changes on the project rows (components.md → Sidebar Project List Item). No new token. |
 | 3.33 | 2026-12-29 | Liquid glass for the phone's page (§4.8, components.md → Remote access). New tokens `--liquid-*`. |
 | 3.32 | 2026-12-29 | FR-24 "fit to phone": Fit as a toggle while typing, "Sized for your phone · Restore" in the pane (components.md → Remote access). No new tokens. |
 | 3.31 | 2026-12-29 | FR-24 typing: "Type" toggle and key row on the phone's page (components.md → Remote access). No new tokens. |
@@ -164,6 +167,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.59 | 2026-12-29 | FR-25: 12 Vitest tests; those of `ProjectStatus` and `project-git` failed first, the other 4 were written together with the code. |
 | 1.58 | 2026-12-29 | Liquid glass on the phone's page: style only, no new unit tests; list, question, terminal, typing and fit photographed. Found and fixed: with the keyboard open, a shrunken terminal kept its old height and the cursor ended up at the top. |
 | 1.57 | 2026-12-29 | FR-24 "fit to phone": 3 Rust and 7 Vitest tests, all failed first. The real phone showed one defect, fixed: a tap on the bar closed the keyboard. |
 | 1.56 | 2026-12-29 | FR-24 typing: 3 Rust and 23 Vitest tests, all failed first. Tried on a real phone, which showed two defects, both fixed: quick taps selected lines, and the prompt stayed out of view after panning. |

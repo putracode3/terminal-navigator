@@ -83,14 +83,6 @@ pub enum SessionStoreError {
 }
 
 impl PaneLayout {
-    /// Runtime session id and directory of every pane, depth-first.
-    pub fn sessions(&self) -> Vec<(&str, &str)> {
-        match self {
-            PaneLayout::Leaf { cwd, session_id } => session_id.iter().map(|id| (id.as_str(), cwd.as_str())).collect(),
-            PaneLayout::Split { children, .. } => children.iter().flat_map(PaneLayout::sessions).collect(),
-        }
-    }
-
     fn leaf_count(&self) -> usize {
         match self {
             PaneLayout::Leaf { .. } => 1,

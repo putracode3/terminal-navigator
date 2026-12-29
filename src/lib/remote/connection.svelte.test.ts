@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RemoteConnection, type Screen } from "./connection.svelte";
+import { OPENING_MS, RemoteConnection, type Screen } from "./connection.svelte";
+import type { RemotePane } from "./layout";
 
 class FakeSocket {
 	static OPEN = 1;
@@ -117,7 +118,7 @@ describe("connecting", () => {
 		await vi.advanceTimersByTimeAsync(10_000);
 		socket().opens();
 		expect(FakeSocket.all).toHaveLength(2);
-		expect(socket().sent).toEqual([{ type: "open", session: "a" }]);
+		expect(socket().sent).toEqual([{ type: "view", sessions: ["a"] }]);
 	});
 
 	it("notices on reconnecting that it was removed", async () => {
@@ -126,12 +127,12 @@ describe("connecting", () => {
 		answers["/api/me"] = 401;
 		socket().close();
 		connection.view("a", screen());
-		socket().says({ type: "workspace", tabs: [{ name: "Home", panes: [] }] });
+		socket().says({ type: "workspace", projects: [], tabs: [{ id: "t", name: "Home", root: { session: "a", folder: "x" } }] });
 		await vi.advanceTimersByTimeAsync(1000);
 		expect(connection.phase).toBe("unpaired");
 		// Nothing of the computer may stay on a phone that was removed.
 		expect(connection.tabs).toEqual([]);
-		expect(connection.session).toBeNull();
+		expect(connection.projects).toEqual([]);
 	});
 });
 
@@ -139,8 +140,9 @@ describe("looking at a terminal", () => {
 	it("passes on what belongs to it and ignores the one before", async () => {
 		await connection.start(null);
 		socket().opens();
-		connection.view("a", screen());
-		connection.leave();
+		const leave = connection.view("a", screen());
+		await Promise.resolve();
+		leave();
 		const b = screen();
 		connection.view("b", b);
 		socket().says({ type: "snapshot", session: "a", rows: 1, cols: 1, data: "old" });
@@ -150,7 +152,9 @@ describe("looking at a terminal", () => {
 		expect(b.reset.mock.calls).toEqual([[24, 80, "screen"]]);
 		expect(b.write.mock.calls).toEqual([["more"]]);
 		expect(b.resize.mock.calls).toEqual([[30, 90]]);
-		expect(socket().sent.map((m) => (m as { type: string }).type)).toEqual(["open", "close", "open"]);
+		await Promise.resolve();
+		// Coming and going in one go is asked for once.
+		expect(socket().sent).toEqual([{ type: "view", sessions: ["a"] }, { type: "view", sessions: ["b"] }]);
 	});
 
 	it("says when the terminal was closed", async () => {
@@ -158,7 +162,24 @@ describe("looking at a terminal", () => {
 		socket().opens();
 		connection.view("a", screen());
 		socket().says({ type: "closed", session: "a" });
-		expect(connection.notice).toBe("closed");
+		expect(connection.notices.a).toBe("closed");
+	});
+
+	it("keeps several apart, and asks again for one of them", async () => {
+		await connection.start(null);
+		socket().opens();
+		const [a, b] = [screen(), screen()];
+		connection.view("a", a);
+		connection.view("b", b);
+		await Promise.resolve();
+		socket().says({ type: "output", session: "b", data: "x" });
+		expect(a.write).not.toHaveBeenCalled();
+		expect(b.write).toHaveBeenCalledWith("x");
+		socket().says({ type: "unavailable", session: "b" });
+		expect(connection.notices).toEqual({ b: "unavailable" });
+		connection.retry("b");
+		expect(connection.notices).toEqual({});
+		expect(socket().sent).toEqual([["a", "b"], ["a"], ["a", "b"]].map((sessions) => ({ type: "view", sessions })));
 	});
 });
 
@@ -167,18 +188,19 @@ describe("typing", () => {
 		await connection.start(null);
 		socket().opens();
 		connection.view("a", screen());
+		await Promise.resolve();
 		socket().sent = [];
 	};
 
 	it("sends nothing until it is switched on", async () => {
 		await connected();
-		connection.input("x");
+		connection.input("a", "x");
 		expect(socket().sent).toEqual([]);
 		connection.setTyping(true);
-		connection.input("x");
-		expect(socket().sent).toEqual([{ type: "unlock" }, { type: "input", data: "x" }]);
+		connection.input("a", "x");
+		expect(socket().sent).toEqual([{ type: "unlock" }, { type: "input", session: "a", data: "x" }]);
 		connection.setTyping(false);
-		connection.input("y");
+		connection.input("a", "y");
 		expect(socket().sent.slice(2)).toEqual([{ type: "lock" }]);
 	});
 
@@ -201,50 +223,50 @@ describe("typing", () => {
 		await connected();
 		connection.setTyping(true);
 		const text = "a" + "😀".repeat(9000);
-		connection.input(text);
+		connection.input("a", text);
 		const parts = (socket().sent.slice(1) as { data: string }[]).map((m) => m.data);
 		expect(parts.length).toBeGreaterThan(1);
 		expect(parts.join("")).toBe(text);
 		for (const part of parts) {
 			expect(part.isWellFormed()).toBe(true);
 			// The computer closes the connection at 64 KiB a message.
-			expect(JSON.stringify({ type: "input", data: "\x1b".repeat(part.length) }).length).toBeLessThan(65536);
+			expect(JSON.stringify({ type: "input", session: "a", data: "\x1b".repeat(part.length) }).length).toBeLessThan(65536);
 		}
 	});
 
 	it("asks for a size only while typing, and forgets it with it", async () => {
 		await connected();
-		connection.fit({ rows: 30, cols: 45 });
-		expect(connection.fitted).toBe(false);
+		connection.fit("a", { rows: 30, cols: 45 });
+		expect(connection.fitted("a")).toBe(false);
 		connection.setTyping(true);
-		connection.fit({ rows: 30, cols: 45 });
-		expect(connection.fitted).toBe(true);
-		expect(socket().sent.slice(1)).toEqual([{ type: "fit", size: [30, 45] }]);
+		connection.fit("a", { rows: 30, cols: 45 });
+		expect(connection.fitted("a")).toBe(true);
+		expect(socket().sent.slice(1)).toEqual([{ type: "fit", session: "a", size: [30, 45] }]);
 		socket().says({ type: "typing", on: false });
-		expect(connection.fitted).toBe(false);
+		expect(connection.fitted("a")).toBe(false);
 	});
 
 	it("notices when the computer takes its own size back, not when sizes overlap", async () => {
 		await connected();
 		connection.setTyping(true);
 		const resized = (rows: number, cols: number) => socket().says({ type: "resized", session: "a", rows, cols });
-		connection.fit({ rows: 30, cols: 45 });
-		connection.fit({ rows: 15, cols: 45 });
+		connection.fit("a", { rows: 30, cols: 45 });
+		connection.fit("a", { rows: 15, cols: 45 });
 		resized(30, 45);
 		resized(15, 45);
 		resized(15, 45);
-		expect(connection.fitted).toBe(true);
+		expect(connection.fitted("a")).toBe(true);
 		resized(40, 120);
-		expect(connection.fitted).toBe(false);
+		expect(connection.fitted("a")).toBe(false);
 	});
 
 	it("gives the size back on request", async () => {
 		await connected();
 		connection.setTyping(true);
-		connection.fit({ rows: 30, cols: 45 });
-		connection.fit(null);
-		expect(connection.fitted).toBe(false);
-		expect(socket().sent.at(-1)).toEqual({ type: "fit", size: null });
+		connection.fit("a", { rows: 30, cols: 45 });
+		connection.fit("a", null);
+		expect(connection.fitted("a")).toBe(false);
+		expect(socket().sent.at(-1)).toEqual({ type: "fit", session: "a", size: null });
 	});
 });
 
@@ -252,13 +274,13 @@ it("no longer shows done for a terminal looked at here, until it is done again (
 	await connection.start(null);
 	socket().opens();
 	const says = (status?: string) =>
-		socket().says({ type: "workspace", tabs: [{ name: "api", panes: [{ session: "a", folder: "api", status }] }] });
-	const shown = () => connection.statusOf(connection.tabs[0].panes[0]);
+		socket().says({ type: "workspace", projects: [], tabs: [{ name: "api", id: "t", root: { session: "a", folder: "api", status } }] });
+	const shown = () => connection.statusOf(connection.tabs[0].root as RemotePane);
 
 	says("done");
 	expect(shown()).toBe("done");
-	connection.view("a", screen());
-	connection.leave();
+	connection.looksAt(["a"]);
+	connection.looksAt([]);
 	expect(shown()).toBeUndefined();
 	says("working");
 	expect(shown()).toBe("working");
@@ -266,12 +288,63 @@ it("no longer shows done for a terminal looked at here, until it is done again (
 	expect(shown()).toBe("done");
 
 	says("blocked");
-	connection.view("a", screen());
-	connection.leave();
+	connection.looksAt(["a"]);
+	connection.looksAt([]);
 	expect(shown()).toBe("blocked");
 	// It finishes while being looked at.
-	connection.view("a", screen());
+	connection.looksAt(["a"]);
 	says("done");
-	connection.leave();
+	connection.looksAt([]);
 	expect(shown()).toBeUndefined();
+});
+
+describe("opening a project (FR-29)", () => {
+	const workspace = (projects: string[], open: string[]) =>
+		socket().says({
+			type: "workspace",
+			projects: projects.map((id) => ({ id, name: id })),
+			tabs: open.map((project) => ({ id: `tab-${project}`, name: project, project, root: { session: project, folder: project } })),
+		});
+
+	it("needs typing, and says when the terminal is there", async () => {
+		await connection.start(null);
+		socket().opens();
+		workspace(["p", "q"], ["q"]);
+		connection.openProject("p");
+		expect(connection.opening).toBeNull();
+		expect(socket().sent).toEqual([]);
+
+		connection.onOpened = vi.fn();
+		connection.setTyping(true);
+		connection.openProject("p");
+		expect(socket().sent.at(-1)).toEqual({ type: "start", project: "p" });
+		workspace(["p", "q"], ["q"]);
+		expect(connection.onOpened).not.toHaveBeenCalled();
+		workspace(["p", "q"], ["q", "p"]);
+		expect(connection.onOpened).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "tab-p" }));
+		expect(connection.opening).toBeNull();
+	});
+
+	it("gives up after a while", async () => {
+		await connection.start(null);
+		socket().opens();
+		connection.setTyping(true);
+		connection.openProject("p");
+		await vi.advanceTimersByTimeAsync(OPENING_MS);
+		expect(connection.opening).toEqual({ project: "p", failed: true });
+	});
+});
+
+it("gives only one terminal the phone's size", async () => {
+	await connection.start(null);
+	socket().opens();
+	connection.setTyping(true);
+	const leave = connection.view("a", screen());
+	connection.view("b", screen());
+	connection.fit("a", { rows: 30, cols: 45 });
+	connection.fit("b", { rows: 20, cols: 45 });
+	expect([connection.fitted("a"), connection.fitted("b")]).toEqual([false, true]);
+	socket().says({ type: "resized", session: "a", rows: 40, cols: 120 });
+	leave();
+	expect(connection.fitted("b")).toBe(true);
 });

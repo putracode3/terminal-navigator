@@ -1,6 +1,6 @@
 # System Architecture — Terminal Navigator
 
-> Version 1.48 · 2026-12-29 · Status: approved
+> Version 1.49 · 2026-12-29 · Status: approved
 > Package: architecture.md (this file) · adr/ (decision records)
 > Downstream: db-schema-designer → §5 (optional/light-touch — see note) · backend-implementer → all · design-implementer → §5.7 + §7 (frontend structure)
 > Source PRD: docs/prd-terminal-navigator.md (v1.29)
@@ -157,6 +157,8 @@ graph TB
 - **Rule:** whether a phone may type is decided in `server` (`Typing`), never by the page.
 - **Rule:** setup commands and notes must never enter `RemoteTab` / `RemotePane`.
 
+**Several terminals (FR-29, v1.49).** Messages from the phone: `view {sessions}` (the whole set on screen; only new ones get a snapshot; at most 64), `unlock`, `lock`, `input {session, data}`, `fit {session, size}` (one terminal has the phone's size at a time) and `start {project}`. `input` and `fit` count only for a viewed session; `input`, `fit` and `start` only while typing is unlocked. `workspace` holds `tabs` (id, name, project id, pane tree with sizes) and `projects` (id, name, sidebar folder). `start` becomes the event `remote-open-project`, which the frontend handles like a click in the sidebar. On the phone: `RemotePage` → `RemoteWorkspace` (bar, panes, keys) → `RemoteTerminal`, `RemoteDrawer`, `RemoteList`; `layout.ts` computes the places, so turning the phone never creates a terminal again.
+
 ### 5.6e single_instance *(new, FR-26, ADR-0020)*
 
 - Owns the app's session bus name, hands a second start over to the running copy, and brings the window to the front. Runs first in `run()`, before Tauri; `serve` gets the window in `setup`. Release builds only.
@@ -297,8 +299,8 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 
 | Version | Date | Change |
 |---|---|---|
+| 1.49 | 2026-12-29 | FR-29: several viewed terminals, projects and `start` in `remote_access` (§5.6d). |
 | 1.48 | 2026-12-29 | FR-28 on the phone: command `set_program_states`, optional field `status` per pane in the `workspace` message. |
 | 1.47 | 2026-12-29 | Feature (FR-28, ADR-0021): program status in the frontend (§5.6g). No new command, event or dependency. |
 | 1.46 | 2026-12-29 | Feature (FR-27): new module `close_guard` (§5.6f), commands `running_commands` and `answer_close`, event `close-blocked`. SvelteKit's version name is now the app version instead of the build time. |
 | 1.45 | 2026-12-29 | Feature (FR-26, ADR-0020): new module `single_instance` (§5.6e), command line argument `--toggle`. No new dependency or IPC command. |
-| 1.44 | 2026-12-29 | Feature (FR-25): git status in the project list, frontend-only. New module `project_git` (§5.7); ADR-0016 amended: `git` also runs for projects with an open terminal. No new IPC command. |

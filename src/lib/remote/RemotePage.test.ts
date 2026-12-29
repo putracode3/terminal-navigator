@@ -1,8 +1,66 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/svelte";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import RemotePage from "./RemotePage.svelte";
 
-const fetchMock = vi.fn(async (_path: string, _init?: RequestInit) => ({ status: 401, ok: false }));
+vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
+vi.mock("@xterm/xterm", () => ({
+	Terminal: class {
+		options = {};
+		rows = 24;
+		cols = 80;
+		buffer = { active: { viewportY: 0, cursorX: 0, cursorY: 0 } };
+		modes = { bracketedPasteMode: false, applicationCursorKeysMode: false };
+		open() {}
+		onWriteParsed() {
+			return { dispose() {} };
+		}
+		scrollToBottom() {}
+		dispose() {}
+	},
+}));
+
+let paired = 401;
+const fetchMock = vi.fn(async (path: string, _init?: RequestInit) => ({ status: path === "/api/me" ? paired : 401, ok: false }));
+
+class FakeSocket {
+	static OPEN = 1;
+	static last: FakeSocket;
+	readyState = 1;
+	sent: Record<string, unknown>[] = [];
+	onopen = () => {};
+	onmessage = (_: { data: string }) => {};
+	onclose = () => {};
+	constructor() {
+		FakeSocket.last = this;
+	}
+	send(data: string) {
+		this.sent.push(JSON.parse(data));
+	}
+	close() {}
+}
+
+const orientation = Object.assign(new EventTarget(), { type: "portrait-primary" });
+function turn(type: string) {
+	orientation.type = type;
+	orientation.dispatchEvent(new Event("change"));
+}
+
+beforeEach(() => {
+	paired = 401;
+	vi.stubGlobal("fetch", fetchMock);
+	vi.stubGlobal("WebSocket", FakeSocket);
+	vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+	orientation.type = "portrait-primary";
+	Object.defineProperty(window.screen, "orientation", { value: orientation, configurable: true });
+	// jsdom has no dialogs.
+	const proto = HTMLDialogElement.prototype;
+	proto.show = proto.showModal = function () {
+		this.setAttribute("open", "");
+	};
+	proto.close = function () {
+		this.removeAttribute("open");
+	};
+});
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -10,7 +68,6 @@ afterEach(() => {
 });
 
 it("uses a code scanned while the page is already open, and takes it out of the address", async () => {
-	vi.stubGlobal("fetch", fetchMock);
 	render(RemotePage);
 	await screen.findByText("This phone is not connected yet");
 
@@ -18,4 +75,97 @@ it("uses a code scanned while the page is already open, and takes it out of the 
 	await screen.findByText("Not connected");
 	expect(fetchMock.mock.calls.find(([path]) => path === "/api/pair")?.[1]?.body).toBe('{"secret":"secret"}');
 	expect(location.hash).toBe("");
+});
+
+describe("the terminals (FR-29)", () => {
+	const pane = (session: string, status?: string) => ({ session, folder: session, status });
+	const shop = { id: "1", name: "Shop", project: "p1", root: { direction: "row", sizes: [1, 1], children: [pane("web"), pane("api", "blocked")] } };
+	const docs = { id: "2", name: "Docs", project: "p2", root: pane("docs", "done") };
+	const projects = [
+		{ id: "p1", name: "Shop" },
+		{ id: "p2", name: "Docs" },
+		{ id: "p3", name: "Blog", folder: "Private" },
+	];
+	const says = (tabs: object[]) => FakeSocket.last.onmessage({ data: JSON.stringify({ type: "workspace", tabs, projects }) });
+	const button = (name: string | RegExp) => screen.getByRole("button", { name });
+	const place = (session: string) => screen.getByRole("button", { name: new RegExp(session) }).closest<HTMLElement>(".place")!;
+	const sent = (type: string) => FakeSocket.last.sent.filter((m) => m.type === type);
+
+	async function connected() {
+		paired = 204;
+		render(RemotePage);
+		await waitFor(() => expect(FakeSocket.last?.onopen).toBeDefined());
+		await waitFor(() => {
+			FakeSocket.last.onopen();
+			says([shop, docs]);
+			expect(screen.getByText("Not open")).toBeInTheDocument();
+		});
+	}
+
+	beforeEach(() => {
+		FakeSocket.last = undefined as unknown as FakeSocket;
+	});
+
+	it("stacks the panes upright, and shows them as on the desktop on its side", async () => {
+		await connected();
+		await fireEvent.click(button("All 2 panes"));
+		expect([place("1. web").style.width, place("1. web").style.height]).toEqual(["100%", "50%"]);
+		turn("landscape-primary");
+		await waitFor(() => expect([place("1. web").style.width, place("1. web").style.height]).toEqual(["50%", "100%"]));
+		expect(sent("view").at(-1)).toEqual({ type: "view", sessions: ["web", "api"] });
+	});
+
+	it("enlarges a tapped pane, and goes back to all", async () => {
+		await connected();
+		await fireEvent.click(button("All 2 panes"));
+		await fireEvent.click(button(/^2\. api/));
+		expect(screen.getByRole("heading", { name: "2. api" })).toBeInTheDocument();
+		expect(document.querySelectorAll(".place.hidden")).toHaveLength(1);
+		await fireEvent.click(button("Enlarge one pane"));
+		expect(document.querySelectorAll(".place.hidden")).toHaveLength(0);
+		// Nothing was loaded again for it.
+		expect(sent("view")).toHaveLength(1);
+	});
+
+	it("goes to another terminal through the drawer, which shows where one waits", async () => {
+		await connected();
+		await fireEvent.click(button(/^docs/));
+		await fireEvent.click(button("Terminals, one needs you"));
+		const drawer = within(screen.getByRole("dialog"));
+		expect(drawer.getByRole("button", { name: "docs" })).toHaveAttribute("aria-current", "true");
+		await fireEvent.click(drawer.getByRole("button", { name: /^2\. api/ }));
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(screen.getByRole("heading", { name: "2. api" })).toBeInTheDocument();
+		await waitFor(() => expect(sent("view").at(-1)).toEqual({ type: "view", sessions: ["web", "api"] }));
+	});
+
+	it("drops done once that terminal was opened", async () => {
+		await connected();
+		await fireEvent.click(button(/^docs done/));
+		await fireEvent.click(button("Terminals, one needs you"));
+		expect(screen.getByRole("dialog")).not.toHaveTextContent("done");
+	});
+
+	it("opens a project only with Type on, and then shows it", async () => {
+		await connected();
+		expect(button(/^Blog/)).toBeDisabled();
+		await fireEvent.click(button("Type"));
+		await fireEvent.click(button(/^Blog/));
+		expect(sent("start")).toEqual([{ type: "start", project: "p3" }]);
+		expect(screen.getByText("Opening…")).toBeInTheDocument();
+		says([shop, docs, { id: "3", name: "Blog", project: "p3", root: pane("blog") }]);
+		await screen.findByRole("heading", { name: "Blog" });
+	});
+
+	it("stops typing when the pane typed into is closed on the computer", async () => {
+		await connected();
+		await fireEvent.click(button(/^2\. api/));
+		await fireEvent.click(button("Type"));
+		await fireEvent.click(button("Tab"));
+		expect(sent("input")).toEqual([{ type: "input", session: "api", data: "\t" }]);
+		says([{ ...shop, root: pane("web") }, docs]);
+		await waitFor(() => expect(sent("lock")).toHaveLength(1));
+		says([docs]);
+		await screen.findByText(/was closed on the computer/);
+	});
 });

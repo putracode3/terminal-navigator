@@ -9,7 +9,7 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message as WsMessage};
 use tokio_tungstenite::WebSocketStream;
 
-use super::super::{RemoteHost, RemotePane, Shared};
+use super::super::{RemoteHost, RemoteLayout, RemotePane, RemoteTab, Shared};
 use super::*;
 use crate::pty_manager::Viewer;
 
@@ -24,19 +24,24 @@ struct Desktop {
     ended: Mutex<bool>,
     typed: Mutex<Vec<(Uuid, String)>>,
     sizes: Mutex<Vec<(Uuid, Option<(u16, u16)>)>>,
+    /// Terminals besides the fixture's own.
+    more: Mutex<Vec<Uuid>>,
+    opened: Mutex<Vec<Uuid>>,
 }
 
 struct Host(Arc<Desktop>, Uuid);
 
 impl RemoteHost for Host {
-    fn workspace(&self) -> Vec<RemoteTab> {
-        vec![RemoteTab {
-            name: "Home".into(),
-            panes: vec![RemotePane { session: self.1.to_string(), folder: "mty".into(), status: None }],
-        }]
+    fn workspace(&self) -> RemoteWorkspace {
+        let root = RemoteLayout::Pane(RemotePane { session: self.1.to_string(), folder: "mty".into(), status: None });
+        let tabs = vec![RemoteTab { id: "tab".into(), name: "Home".into(), project: None, root }];
+        RemoteWorkspace { tabs, projects: vec![] }
+    }
+    fn open_project(&self, project: Uuid) {
+        self.0.opened.lock().unwrap().push(project);
     }
     fn watch(&self, session: Uuid, viewer: Viewer) -> bool {
-        if session != self.1 || *self.0.ended.lock().unwrap() {
+        if (session != self.1 && !self.0.more.lock().unwrap().contains(&session)) || *self.0.ended.lock().unwrap() {
             return false;
         }
         self.0.viewers.lock().unwrap().push(viewer);
@@ -178,7 +183,19 @@ async fn assert_disconnected(phone: &mut Phone) {
 }
 
 async fn open(phone: &mut Phone, session: Uuid) {
-    say(phone, &format!(r#"{{"type":"open","session":"{session}"}}"#)).await;
+    view_all(phone, &[session]).await;
+}
+
+async fn view_all(phone: &mut Phone, sessions: &[Uuid]) {
+    say(phone, &serde_json::json!({"type": "view", "sessions": sessions}).to_string()).await;
+}
+
+async fn input(phone: &mut Phone, session: Uuid, data: &str) {
+    say(phone, &serde_json::json!({"type": "input", "session": session, "data": data}).to_string()).await;
+}
+
+async fn fit(phone: &mut Phone, session: Uuid, size: Option<(u16, u16)>) {
+    say(phone, &serde_json::json!({"type": "fit", "session": session, "size": size}).to_string()).await;
 }
 
 async fn say(phone: &mut Phone, text: &str) {
@@ -284,7 +301,7 @@ async fn output_continues_exactly_where_the_snapshot_ends() {
     let f = Fixture::new().await;
     let mut phone = f.phone().await;
     let workspace = next(&mut phone).await;
-    assert_eq!(workspace["tabs"][0]["panes"][0]["folder"], "mty");
+    assert_eq!(workspace["tabs"][0]["root"]["folder"], "mty");
     open(&mut phone, f.session).await;
     eventually(|| (!f.desktop.requests.lock().unwrap().is_empty()).then_some(())).await;
     // Arrives while the desktop is still making the snapshot, which has it.
@@ -394,18 +411,18 @@ async fn an_unfinished_request_is_given_up() {
 async fn a_phone_types_only_after_unlocking() {
     let f = Fixture::new().await;
     let mut phone = f.viewing("$ ", 0).await;
-    say(&mut phone, r#"{"type":"input","data":"rm -rf x\r"}"#).await;
+    input(&mut phone, f.session, "rm -rf x\r").await;
     assert_eq!(next(&mut phone).await, serde_json::json!({"type": "typing", "on": false}));
     assert!(f.desktop.typed().is_empty());
 
     say(&mut phone, r#"{"type":"unlock"}"#).await;
     assert_eq!(next(&mut phone).await, serde_json::json!({"type": "typing", "on": true}));
-    say(&mut phone, r#"{"type":"input","data":"ls\r"}"#).await;
+    input(&mut phone, f.session, "ls\r").await;
     eventually(|| (f.desktop.typed() == [(f.session, "ls\r".to_string())]).then_some(())).await;
 
     say(&mut phone, r#"{"type":"lock"}"#).await;
     assert_eq!(next(&mut phone).await["on"], false);
-    say(&mut phone, r#"{"type":"input","data":"more"}"#).await;
+    input(&mut phone, f.session, "more").await;
     assert_eq!(next(&mut phone).await["on"], false);
     assert_eq!(f.desktop.typed().len(), 1);
 }
@@ -419,28 +436,28 @@ async fn typing_locks_again_without_input() {
     // Input in between starts the time again.
     for _ in 0..3 {
         tokio::time::sleep(TYPING_LIMIT * 2 / 3).await;
-        say(&mut phone, r#"{"type":"input","data":"a"}"#).await;
+        input(&mut phone, f.session, "a").await;
     }
     eventually(|| (f.desktop.typed().len() == 3).then_some(())).await;
     // The phone is told without having to ask.
     assert_eq!(next(&mut phone).await, serde_json::json!({"type": "typing", "on": false}));
-    say(&mut phone, r#"{"type":"input","data":"late"}"#).await;
+    input(&mut phone, f.session, "late").await;
     assert_eq!(next(&mut phone).await["on"], false);
     assert_eq!(f.desktop.typed().len(), 3);
 }
 
 #[tokio::test]
-async fn unlocking_counts_for_one_connection_and_the_terminal_on_screen() {
+async fn unlocking_counts_for_one_connection_and_the_terminals_on_screen() {
     let f = Fixture::new().await;
     let mut unlocked = f.viewing("$ ", 0).await;
     say(&mut unlocked, r#"{"type":"unlock"}"#).await;
     assert_eq!(next(&mut unlocked).await["on"], true);
     let mut other = f.viewing("$ ", 0).await;
-    say(&mut other, r#"{"type":"input","data":"no"}"#).await;
+    input(&mut other, f.session, "no").await;
     assert_eq!(next(&mut other).await["on"], false);
 
-    say(&mut unlocked, r#"{"type":"close"}"#).await;
-    say(&mut unlocked, r#"{"type":"input","data":"nowhere"}"#).await;
+    view_all(&mut unlocked, &[]).await;
+    input(&mut unlocked, f.session, "nowhere").await;
     say(&mut unlocked, r#"{"type":"lock"}"#).await;
     assert_eq!(next(&mut unlocked).await["on"], false);
     assert!(f.desktop.typed().is_empty());
@@ -463,7 +480,7 @@ impl Fixture {
         let mut phone = self.viewing("$ ", 0).await;
         say(&mut phone, r#"{"type":"unlock"}"#).await;
         assert_eq!(next(&mut phone).await["on"], true);
-        say(&mut phone, r#"{"type":"fit","size":[30,45]}"#).await;
+        fit(&mut phone, self.session, Some((30, 45))).await;
         assert_eq!(self.sizes(1).await, [Some((30, 45))]);
         phone
     }
@@ -473,7 +490,7 @@ impl Fixture {
 async fn a_phone_resizes_a_terminal_only_after_unlocking() {
     let f = Fixture::new().await;
     let mut phone = f.viewing("$ ", 0).await;
-    say(&mut phone, r#"{"type":"fit","size":[30,45]}"#).await;
+    fit(&mut phone, f.session, Some((30, 45))).await;
     assert_eq!(next(&mut phone).await, serde_json::json!({"type": "typing", "on": false}));
     assert!(f.desktop.sizes.lock().unwrap().is_empty());
 }
@@ -481,10 +498,15 @@ async fn a_phone_resizes_a_terminal_only_after_unlocking() {
 #[tokio::test]
 async fn a_terminal_gets_its_size_back_when_the_phone_is_done_with_it() {
     // By asking, locking, leaving the terminal, and waiting without input.
-    for end in [r#"{"type":"fit","size":null}"#, r#"{"type":"lock"}"#, r#"{"type":"close"}"#, r#"{"type":"input","data":"a"}"#] {
+    for end in ["fit", "lock", "leave", "wait"] {
         let f = Fixture::new().await;
         let mut phone = f.fitted().await;
-        say(&mut phone, end).await;
+        match end {
+            "fit" => fit(&mut phone, f.session, None).await,
+            "lock" => say(&mut phone, r#"{"type":"lock"}"#).await,
+            "leave" => view_all(&mut phone, &[]).await,
+            _ => input(&mut phone, f.session, "a").await,
+        }
         assert_eq!(f.sizes(2).await[1], None, "{end}");
     }
     let f = Fixture::new().await;
@@ -502,7 +524,81 @@ async fn a_terminal_gets_its_size_back_when_the_phone_is_done_with_it() {
 async fn a_new_size_replaces_the_old_one_and_stays_within_reason() {
     let f = Fixture::new().await;
     let mut phone = f.fitted().await;
-    say(&mut phone, r#"{"type":"fit","size":[15,45]}"#).await;
-    say(&mut phone, r#"{"type":"fit","size":[0,65535]}"#).await;
+    fit(&mut phone, f.session, Some((15, 45))).await;
+    fit(&mut phone, f.session, Some((0, 65535))).await;
     assert_eq!(f.sizes(3).await[1..], [Some((15, 45)), Some((2, 500))]);
+}
+
+#[tokio::test]
+async fn a_phone_sees_and_uses_several_terminals_at_once() {
+    let f = Fixture::new().await;
+    let second = Uuid::new_v4();
+    f.desktop.more.lock().unwrap().push(second);
+    let mut phone = f.viewing("one", 0).await;
+    // The first stays as it is: only the new one is sent whole.
+    view_all(&mut phone, &[f.session, second]).await;
+    f.desktop.answer_snapshot(&f.shared, "two", 0).await;
+    let message = next(&mut phone).await;
+    assert_eq!((message["session"].as_str(), message["data"].as_str()), (Some(second.to_string().as_str()), Some("two")));
+
+    f.desktop.emit(output(1, "x"));
+    let mut from = [next(&mut phone).await["session"].clone(), next(&mut phone).await["session"].clone()];
+    from.sort_by_key(|s| s != &serde_json::json!(f.session));
+    assert_eq!(from, [serde_json::json!(f.session), serde_json::json!(second)]);
+
+    say(&mut phone, r#"{"type":"unlock"}"#).await;
+    assert_eq!(next(&mut phone).await["on"], true);
+    input(&mut phone, second, "b").await;
+    input(&mut phone, f.session, "a").await;
+    view_all(&mut phone, &[f.session]).await;
+    input(&mut phone, second, "off screen").await;
+    input(&mut phone, f.session, "c").await;
+    let expected = [(second, "b"), (f.session, "a"), (f.session, "c")].map(|(s, d)| (s, d.to_string()));
+    eventually(|| (f.desktop.typed().len() == 3).then_some(())).await;
+    assert_eq!(f.desktop.typed(), expected);
+}
+
+#[tokio::test]
+async fn only_one_terminal_has_the_phones_size() {
+    let f = Fixture::new().await;
+    let second = Uuid::new_v4();
+    f.desktop.more.lock().unwrap().push(second);
+    let mut phone = f.fitted().await;
+    view_all(&mut phone, &[f.session, second]).await;
+    f.desktop.answer_snapshot(&f.shared, "two", 0).await;
+    next(&mut phone).await;
+    fit(&mut phone, second, Some((20, 40))).await;
+    // Not the one that has it: changes nothing.
+    fit(&mut phone, f.session, None).await;
+    fit(&mut phone, second, None).await;
+    let sizes = eventually(|| {
+        let sizes = f.desktop.sizes.lock().unwrap();
+        (sizes.len() == 4).then(|| sizes[1..].to_vec())
+    })
+    .await;
+    assert_eq!(sizes, [(f.session, None), (second, Some((20, 40))), (second, None)]);
+}
+
+#[tokio::test]
+async fn a_phone_opens_a_project_only_after_unlocking() {
+    let f = Fixture::new().await;
+    let mut phone = f.viewing("$ ", 0).await;
+    let project = Uuid::new_v4();
+    let start = serde_json::json!({"type": "start", "project": project}).to_string();
+    say(&mut phone, &start).await;
+    assert_eq!(next(&mut phone).await, serde_json::json!({"type": "typing", "on": false}));
+    assert!(f.desktop.opened.lock().unwrap().is_empty());
+
+    say(&mut phone, r#"{"type":"unlock"}"#).await;
+    assert_eq!(next(&mut phone).await["on"], true);
+    say(&mut phone, &start).await;
+    eventually(|| (*f.desktop.opened.lock().unwrap() == [project]).then_some(())).await;
+}
+
+#[tokio::test]
+async fn asking_for_too_many_terminals_ends_the_connection() {
+    let f = Fixture::new().await;
+    let mut phone = f.viewing("$ ", 0).await;
+    view_all(&mut phone, &vec![Uuid::new_v4(); MAX_VIEWED + 1]).await;
+    assert_disconnected(&mut phone).await;
 }

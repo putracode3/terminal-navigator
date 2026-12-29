@@ -1,22 +1,19 @@
 // FR-24: the phone's side of remote access. Runs in the phone's browser, not
 // in the app: no Tauri API here.
 
+import { untrack } from "svelte";
 import type { ProgramState } from "$lib/program-status";
+import { panesOf, type RemotePane, type RemoteTab } from "./layout";
 
-export interface RemotePane {
-	session: string;
-	folder: string;
-	/** What its program says it is doing (FR-28). */
-	status?: ProgramState;
-}
-
-export interface RemoteTab {
+export interface RemoteProject {
+	id: string;
 	name: string;
-	panes: RemotePane[];
+	/** The sidebar folder it is in. */
+	folder?: string;
 }
 
 type Message =
-	| { type: "workspace"; tabs: RemoteTab[] }
+	| { type: "workspace"; tabs: RemoteTab[]; projects: RemoteProject[] }
 	| { type: "typing"; on: boolean }
 	| { type: "snapshot"; session: string; rows: number; cols: number; data: string }
 	| { type: "output"; session: string; data: string }
@@ -44,15 +41,22 @@ export type Phase =
  *  computer accepts 64 KiB. */
 const MAX_INPUT = 8000;
 
+/** The computer needs up to two seconds to tell about a new terminal. */
+export const OPENING_MS = 10_000;
+
 const RETRY_MS = [1000, 2000, 5000, 10000];
 
 export class RemoteConnection {
 	phase = $state<Phase>("checking");
 	tabs = $state<RemoteTab[]>([]);
-	/** The terminal being looked at. */
-	session = $state<string | null>(null);
-	/** Why there is nothing to see in it. */
-	notice = $state<"closed" | "unavailable" | null>(null);
+	projects = $state<RemoteProject[]>([]);
+	/** Why there is nothing to see in a terminal. */
+	notices = $state<Record<string, "closed" | "unavailable">>({});
+
+	/** The project being opened from this phone, and whether that failed. */
+	opening = $state<{ project: string; failed: boolean } | null>(null);
+	onOpened: ((tab: RemoteTab) => void) | undefined;
+	private openingTimer: ReturnType<typeof setTimeout> | undefined;
 
 	/** The computer has the last word: it refuses input while this is off, and
 	 *  switches it off after 10 minutes without any (ADR-0019, rule 7). */
@@ -60,9 +64,20 @@ export class RemoteConnection {
 
 	/** Sizes asked for, from the one the terminal has to the newest. */
 	private sizes = $state<string[]>([]);
+	private sized = $state<string | null>(null);
+
 	/** The terminal has, or is about to get, the size this phone asked for. */
-	get fitted(): boolean {
-		return this.typing && this.sizes.length > 0;
+	fitted(session: string): boolean {
+		return this.typing && this.sized === session && this.sizes.length > 0;
+	}
+
+	/** The terminals that can be seen now. */
+	private visible: string[] = [];
+
+	looksAt(sessions: string[]): void {
+		this.visible = sessions;
+		// Called from effects, which must not run again for what this changes.
+		untrack(() => this.noteSeen());
 	}
 
 	/** Terminals whose "done" or "failed" has been seen on this phone. The
@@ -75,14 +90,17 @@ export class RemoteConnection {
 
 	private noteSeen(): void {
 		const over = this.tabs
-			.flatMap((tab) => tab.panes)
+			.flatMap((tab) => panesOf(tab.root))
 			.filter(({ status }) => status === "done" || status === "error")
 			.map((pane) => pane.session);
-		this.seen = over.filter((session) => session === this.session || this.seen.includes(session));
+		this.seen = over.filter((session) => this.visible.includes(session) || this.seen.includes(session));
 	}
 
 	private socket: WebSocket | null = null;
-	private screen: Screen | null = null;
+	private screens = new Map<string, Screen>();
+	/** What the computer was last asked for. */
+	private asked: string[] = [];
+	private asking = false;
 	private retries = 0;
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private busy = false;
@@ -138,8 +156,8 @@ export class RemoteConnection {
 	private forget(): void {
 		this.phase = "unpaired";
 		this.tabs = [];
-		this.session = null;
-		this.screen = null;
+		this.projects = [];
+		this.opening = null;
 	}
 
 	private retryLater(): void {
@@ -154,7 +172,8 @@ export class RemoteConnection {
 		socket.onopen = () => {
 			this.phase = "connected";
 			this.retries = 0;
-			if (this.session) this.request(this.session);
+			this.asked = [];
+			if (this.screens.size) this.ask();
 		};
 		socket.onmessage = (event) => this.receive(JSON.parse(event.data));
 		socket.onclose = () => {
@@ -169,39 +188,65 @@ export class RemoteConnection {
 		if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
 	}
 
-	private request(session: string): void {
-		this.notice = null;
-		this.send({ type: "open", session });
+	/** Once for all terminals that come and go in one go. */
+	private askSoon(): void {
+		if (this.asking) return;
+		this.asking = true;
+		queueMicrotask(() => {
+			this.asking = false;
+			this.ask();
+		});
+	}
+
+	private ask(): void {
+		this.asked = [...this.screens.keys()];
+		this.send({ type: "view", sessions: this.asked });
+	}
+
+	/** From the beginning, for a terminal that did not arrive. */
+	retry(session: string): void {
+		delete this.notices[session];
+		this.send({ type: "view", sessions: this.asked.filter((s) => s !== session) });
+		this.ask();
 	}
 
 	private receive(message: Message): void {
 		if (message.type === "workspace") {
 			this.tabs = message.tabs;
+			this.projects = message.projects;
 			this.noteSeen();
+			const opened = this.opening && this.tabs.find((tab) => tab.project === this.opening?.project);
+			if (opened) {
+				clearTimeout(this.openingTimer);
+				this.opening = null;
+				this.onOpened?.(opened);
+			}
 			return;
 		}
 		if (message.type === "typing") {
 			this.typing = message.on;
-			if (!message.on) this.sizes = [];
+			if (!message.on) this.unsize();
 			return;
 		}
-		// Left over from the terminal looked at before.
-		if (message.session !== this.session) return;
+		const { session } = message;
+		const screen = this.screens.get(session);
+		// Left over from a terminal looked at before.
+		if (!screen) return;
 		switch (message.type) {
 			case "snapshot":
-				this.notice = null;
-				this.screen?.reset(message.rows, message.cols, message.data);
+				delete this.notices[session];
+				screen.reset(message.rows, message.cols, message.data);
 				break;
 			case "output":
-				this.screen?.write(message.data);
+				screen.write(message.data);
 				break;
 			case "resized":
 				// A size this phone did not ask for: the computer took it back.
-				this.arrived(`${message.rows}x${message.cols}`);
-				this.screen?.resize(message.rows, message.cols);
+				if (session === this.sized) this.arrived(`${message.rows}x${message.cols}`);
+				screen.resize(message.rows, message.cols);
 				break;
 			default:
-				this.notice = message.type;
+				this.notices[session] = message.type;
 		}
 	}
 
@@ -210,11 +255,21 @@ export class RemoteConnection {
 		this.sizes = index < 0 ? [] : this.sizes.slice(index);
 	}
 
-	view(session: string, screen: Screen): void {
-		this.session = session;
-		this.screen = screen;
-		this.noteSeen();
-		this.request(session);
+	private unsize(): void {
+		this.sizes = [];
+		this.sized = null;
+	}
+
+	/** Shows a terminal on `screen` until the function returned is called. */
+	view(session: string, screen: Screen): () => void {
+		this.screens.set(session, screen);
+		this.askSoon();
+		return () => {
+			this.screens.delete(session);
+			delete this.notices[session];
+			if (this.sized === session) this.unsize();
+			this.askSoon();
+		};
 	}
 
 	/** Counts at once: the computer reads messages in order, so what is typed
@@ -222,39 +277,45 @@ export class RemoteConnection {
 	setTyping(on: boolean): void {
 		if (this.phase !== "connected") return;
 		this.typing = on;
-		this.sizes = [];
+		this.unsize();
 		this.send({ type: on ? "unlock" : "lock" });
 	}
 
-	/** Gives the terminal this size on the computer too, `null` its own again. */
-	fit(size: { rows: number; cols: number } | null): void {
+	/** Gives the terminal this size on the computer too, `null` its own again.
+	 *  Only one has the phone's size at a time. */
+	fit(session: string, size: { rows: number; cols: number } | null): void {
 		if (!this.typing) return;
-		this.sizes = size ? [...this.sizes, `${size.rows}x${size.cols}`] : [];
-		this.send({ type: "fit", size: size && [size.rows, size.cols] });
+		if (size) {
+			this.sizes = [...(this.sized === session ? this.sizes : []), `${size.rows}x${size.cols}`];
+			this.sized = session;
+		} else if (this.sized === session) this.unsize();
+		this.send({ type: "fit", session, size: size && [size.rows, size.cols] });
 	}
 
-	/** To the terminal being looked at. */
-	input(data: string): void {
+	/** Opens a terminal on the computer for a project that has none; only
+	 *  while typing is on, which the computer checks too. */
+	openProject(project: string): void {
+		if (!this.typing) return;
+		clearTimeout(this.openingTimer);
+		this.opening = { project, failed: false };
+		this.openingTimer = setTimeout(() => (this.opening = { project, failed: true }), OPENING_MS);
+		this.send({ type: "start", project });
+	}
+
+	input(session: string, data: string): void {
 		if (!this.typing) return;
 		for (let start = 0; start < data.length; ) {
 			let end = Math.min(start + MAX_INPUT, data.length);
 			// Not between the two halves of one character.
 			if (end < data.length && /[\uD800-\uDBFF]/.test(data[end - 1])) end--;
-			this.send({ type: "input", data: data.slice(start, end) });
+			this.send({ type: "input", session, data: data.slice(start, end) });
 			start = end;
 		}
 	}
 
-	leave(): void {
-		this.session = null;
-		this.sizes = [];
-		this.screen = null;
-		this.notice = null;
-		this.send({ type: "close" });
-	}
-
 	stop(): void {
 		clearTimeout(this.timer);
+		clearTimeout(this.openingTimer);
 		const socket = this.socket;
 		this.socket = null;
 		socket?.close();

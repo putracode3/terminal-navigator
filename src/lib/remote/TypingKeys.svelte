@@ -30,7 +30,7 @@
 	}
 
 	/** What is typed next no longer continues what is in the field. */
-	function clear() {
+	export function clear() {
 		field.value = EMPTY;
 		typed.reset();
 	}

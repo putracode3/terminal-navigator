@@ -7,3 +7,17 @@ export function reveal(from: number, size: number, start: number, length: number
 	if (from < start) return from;
 	return Math.max(start, end - length);
 }
+
+interface Lines {
+	baseY: number;
+	cursorY: number;
+	getLine(y: number): { translateToString(trimRight?: boolean): string } | undefined;
+}
+
+/** The lowest row of the screen that has something on it. A terminal just
+ *  opened is empty below its first lines. */
+export function lastUsedRow(buffer: Lines, rows: number): number {
+	let row = rows - 1;
+	while (row > buffer.cursorY && !buffer.getLine(buffer.baseY + row)?.translateToString(true)) row--;
+	return row;
+}

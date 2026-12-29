@@ -37,7 +37,7 @@
 	});
 
 	onMount(() => {
-		remoteStore.start().catch((err) => console.error("remote access unavailable:", errorMessage(err)));
+		remoteStore.start(handleOpenProject).catch((err) => console.error("remote access unavailable:", errorMessage(err)));
 	});
 
 	// ADR-0014: replaces the old unlock-on-submit flow. Resolves directly

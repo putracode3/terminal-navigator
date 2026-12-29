@@ -1,21 +1,27 @@
 <script lang="ts">
 	// FR-24 — one of the computer's terminals on the phone. It keeps
 	// the computer's grid size; the phone zooms and pans instead.
-	import { flushSync, onMount } from "svelte";
+	import { onMount } from "svelte";
 	import { Terminal } from "@xterm/xterm";
 	import "@xterm/xterm/css/xterm.css";
 	import Button from "$lib/components/Button.svelte";
 	import { getThemePreset } from "$lib/theme-presets";
 	import type { RemoteConnection } from "./connection.svelte";
 	import { TouchScroll, followTouch } from "./touch-scroll";
-	import { reveal } from "./reveal";
-	import TypingKeys from "./TypingKeys.svelte";
+	import { lastUsedRow, reveal } from "./reveal";
+	import RemoteStatus from "./RemoteStatus.svelte";
+	import type { ProgramState } from "$lib/program-status";
 
-	let { connection, session, title, onBack }: {
+	let { connection, session, label, status, framed, active, onTap }: {
 		connection: RemoteConnection;
 		session: string;
-		title: string;
-		onBack: () => void;
+		label: string;
+		status: ProgramState | undefined;
+		/** One of several on screen: with a frame and its name. */
+		framed: boolean;
+		/** Gets what is typed. */
+		active: boolean;
+		onTap: () => void;
 	} = $props();
 
 	const MIN_FONT = 5;
@@ -28,23 +34,19 @@
 	let scroller: HTMLDivElement;
 	let holder: HTMLDivElement;
 	let term = $state.raw<Terminal>();
-	let keys = $state<TypingKeys>();
 	let typedAt = -Infinity;
 	/** After typing, the screen follows the cursor for this long. */
 	const FOLLOW_MS = 1500;
 
-	function toggleTyping() {
-		connection.setTyping(!connection.typing);
-		if (!connection.typing) return;
-		// Now, not after the next frame: the keyboard opens only during a tap.
-		flushSync();
-		keys?.focus();
-	}
-
-	function send(data: string) {
+	export function send(data: string) {
 		typedAt = performance.now();
 		term?.scrollToBottom();
-		connection.input(data);
+		connection.input(session, data);
+	}
+
+	/** Of the program in the terminal, now. */
+	export function modes() {
+		return term!.modes;
 	}
 
 	/** Moves the box as little as needed to show the cursor. */
@@ -58,8 +60,20 @@
 		scroller.scrollLeft = reveal(cursorX * width, width, scroller.scrollLeft, visible.width, true);
 	}
 
+	/** Where showEnd() left the box; elsewhere, the user has moved it. */
+	let end = 0;
+
+	/** Moves the box down to the newest output, but not past it. */
+	function showEnd() {
+		const screen = holder.querySelector<HTMLElement>(".xterm-screen");
+		if (!term || !screen) return;
+		const height = screen.offsetHeight / term.rows;
+		scroller.scrollTop = Math.max(0, (lastUsedRow(term.buffer.active, term.rows) + 1) * height - room().height);
+		end = scroller.scrollTop;
+	}
+
 	$effect(() => {
-		if (term) term.options.cursorInactiveStyle = connection.typing ? "block" : "outline";
+		if (term) term.options.cursorInactiveStyle = connection.typing && active ? "block" : "outline";
 	});
 
 	function setFont(size: number) {
@@ -79,16 +93,16 @@
 		if (atBottom) scroller.scrollTop = scroller.scrollHeight;
 	}
 
-	function zoom(delta: number) {
+	export function zoom(delta: number) {
 		setFont((term?.options.fontSize ?? MIN_FIT_FONT) + delta);
-		if (connection.fitted) requestSize();
+		if (connection.fitted(session)) requestSize();
 	}
 
 	/** As many rows and columns as the screen has room for. */
 	function requestSize() {
 		const screen = holder.querySelector<HTMLElement>(".xterm-screen");
 		if (!term || !screen?.offsetWidth) return;
-		connection.fit({
+		connection.fit(session, {
 			rows: Math.floor((room().height * term.rows) / screen.offsetHeight),
 			cols: Math.floor((room().width * term.cols) / screen.offsetWidth),
 		});
@@ -96,9 +110,9 @@
 
 	/** Without typing only the text changes; while typing the computer's
 	 *  terminal takes the phone's shape, so nothing needs panning. */
-	function onFit() {
+	export function toggleFit() {
 		if (!connection.typing) return fit();
-		if (connection.fitted) return connection.fit(null);
+		if (connection.fitted(session)) return connection.fit(session, null);
 		setFont(Math.max(MIN_FITTED_FONT, term?.options.fontSize ?? 0));
 		requestSize();
 	}
@@ -150,23 +164,36 @@
 				},
 			}),
 		);
-		const tapped = () => connection.typing && keys?.focus();
+		const tapped = () => onTap();
 		scroller.addEventListener("click", tapped);
+		let frame: number | undefined;
 		const following = t.onWriteParsed(() => {
-			if (performance.now() - typedAt < FOLLOW_MS) showCursor();
+			if (performance.now() - typedAt < FOLLOW_MS) return showCursor();
+			// Once per frame, however fast the output comes.
+			frame ??= requestAnimationFrame(() => {
+				frame = undefined;
+				if (Math.abs(scroller.scrollTop - end) < 2) showEnd();
+			});
 		});
 		// The keyboard takes away the lower half of the screen.
 		let settled: ReturnType<typeof setTimeout> | undefined;
+		let width = scroller.clientWidth;
 		const resized = new ResizeObserver(() => {
-			if (!connection.typing) return;
+			// Turned, enlarged or moved: a different place needs a different size.
+			if (scroller.clientWidth !== width) {
+				width = scroller.clientWidth;
+				if (!connection.fitted(session)) fit();
+				showEnd();
+			}
+			if (!connection.typing || !active) return;
 			showCursor();
 			// Once, after the keyboard has finished sliding or the phone turning.
 			clearTimeout(settled);
-			settled = setTimeout(() => connection.fitted && requestSize(), 250);
+			settled = setTimeout(() => connection.fitted(session) && requestSize(), 250);
 		});
 		resized.observe(scroller);
 		let first = true;
-		connection.view(session, {
+		const leave = connection.view(session, {
 			reset(rows, cols, data) {
 				t.reset();
 				t.resize(cols, rows);
@@ -174,8 +201,7 @@
 					if (!first) return;
 					first = false;
 					fit();
-					// The newest output is at the bottom.
-					scroller.scrollTop = scroller.scrollHeight;
+					showEnd();
 				});
 			},
 			write: (data) => t.write(data),
@@ -185,70 +211,103 @@
 			stopTouch();
 			scroller.removeEventListener("click", tapped);
 			following.dispose();
+			if (frame !== undefined) cancelAnimationFrame(frame);
 			resized.disconnect();
 			clearTimeout(settled);
-			connection.leave();
+			leave();
 			t.dispose();
 		};
 	});
 </script>
 
-<div class="terminal" class:typing={connection.typing}>
-	<div class="scroller" bind:this={scroller}>
-		<div class="holder" bind:this={holder}></div>
+<div class="terminal" class:framed class:active>
+	{#if framed}
+		<!-- The whole pane can be tapped; this is the same for a keyboard. -->
+		<button type="button" class="caption" aria-current={active || undefined} onclick={onTap}>
+			<span class="label">{label}</span>
+			<RemoteStatus {status} />
+		</button>
+	{/if}
+	<div class="box">
+		<div class="scroller" bind:this={scroller}>
+			<div class="holder" bind:this={holder}></div>
+		</div>
+		{#if connection.notices[session]}
+			<div class="liquid notice" role="status">
+				<p>
+					{connection.notices[session] === "closed"
+						? "This terminal was closed on the computer."
+						: "The computer did not answer in time."}
+				</p>
+				<Button variant="ghost" onclick={() => connection.retry(session)}>Try again</Button>
+			</div>
+		{/if}
 	</div>
-	<!-- Keeps the focus, and with it the phone's keyboard, where it is. -->
-	<header role="toolbar" aria-label="Terminal" tabindex="-1" onmousedown={(e) => connection.typing && e.preventDefault()}>
-		<div class="liquid place">
-			<Button variant="ghost" ariaLabel="Back to the list" onclick={onBack}>←</Button>
-			<h1>{title}</h1>
-		</div>
-		<div class="liquid tools">
-			<Button variant={connection.typing ? "primary" : "ghost"} ariaPressed={connection.typing} onclick={toggleTyping}>Type</Button>
-			<Button variant="ghost" ariaLabel="Smaller text" onclick={() => zoom(-1)}>A−</Button>
-			<Button variant="ghost" ariaLabel="Larger text" onclick={() => zoom(1)}>A+</Button>
-			<Button
-				variant={connection.fitted ? "primary" : "ghost"}
-				ariaPressed={connection.typing ? connection.fitted : undefined}
-				onclick={onFit}>Fit</Button
-			>
-		</div>
-	</header>
-	{#if connection.notice}
-		<p class="liquid notice" role="status">
-			{connection.notice === "closed"
-				? "This terminal was closed on the computer."
-				: "The computer did not answer in time. Go back and open the terminal again."}
-		</p>
-	{/if}
-	{#if connection.typing}
-		<TypingKeys bind:this={keys} {send} modes={() => term!.modes} />
-	{/if}
 </div>
 
 <style>
 	.terminal {
-		/* A floating bar: 44px controls, --space-1 inside, --space-2 outside. */
-		--bar-height: calc(var(--space-1) * 13 + var(--space-2) * 2);
+		display: flex;
+		flex-direction: column;
+		box-sizing: border-box;
+		height: 100%;
+	}
+
+	.framed {
+		border: var(--border-width-sm) solid var(--color-border-strong);
+		border-radius: var(--radius-md);
+		overflow: hidden;
+	}
+
+	.framed.active {
+		border-color: var(--color-text);
+	}
+
+	/* Not glass: it would be a second layer on nothing. */
+	.caption {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-2);
+		flex: none;
+		padding: 0 var(--space-2);
+		border: 0;
+		background: var(--color-surface);
+		color: var(--color-text);
+		font: inherit;
+		font-size: var(--text-xs);
+		line-height: var(--leading-sm);
+		text-align: left;
+	}
+
+	.caption:focus-visible {
+		outline: var(--border-width-md) solid var(--color-text);
+		outline-offset: calc(var(--border-width-md) * -1);
+	}
+
+	.label {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.box {
 		position: relative;
 		flex: 1;
 		min-height: 0;
 	}
 
-	/* The text runs on beneath the glass; the padding lets every line be
-	   scrolled clear of it. */
+	/* Alone, the text runs on beneath the glass; the padding lets every line
+	   be scrolled clear of it. */
 	.scroller {
 		position: absolute;
 		inset: 0;
-		padding: var(--bar-height) var(--space-2) calc(var(--space-2) + env(safe-area-inset-bottom));
+		padding: var(--clear-top, var(--space-1)) var(--space-2) var(--clear-bottom, var(--space-1));
 		overflow: auto;
 		/* Up and down is touch-scroll.ts's. */
 		touch-action: pan-x;
 		overscroll-behavior: contain;
-	}
-
-	.typing .scroller {
-		padding-bottom: calc(var(--bar-height) + env(safe-area-inset-bottom));
 	}
 
 	.holder {
@@ -269,47 +328,16 @@
 		background-color: transparent !important;
 	}
 
-	header {
-		position: absolute;
-		inset: var(--space-2) var(--space-2) auto;
-		z-index: var(--z-sticky);
-		display: flex;
-		justify-content: space-between;
-		gap: var(--space-2);
-		/* Between the two pieces of glass the terminal can be touched. */
-		pointer-events: none;
-	}
-
-	header > div {
-		display: flex;
-		align-items: center;
-		padding: var(--space-1);
-		pointer-events: auto;
-	}
-
-	.place {
-		min-width: 0;
-		padding-right: var(--space-4);
-	}
-
-	.tools {
-		flex: none;
-	}
-
-	h1 {
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-size: var(--text-base);
-		line-height: var(--leading-base);
-	}
-
 	.notice {
 		position: absolute;
-		inset: var(--bar-height) var(--space-2) auto;
-		z-index: var(--z-sticky);
+		inset: var(--clear-top, var(--space-2)) var(--space-2) auto;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
+	}
+
+	p {
 		margin: 0;
-		padding: var(--space-3) var(--space-4);
 	}
 </style>
