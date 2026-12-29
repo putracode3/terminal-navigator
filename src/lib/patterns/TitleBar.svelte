@@ -11,7 +11,7 @@
 	import Button from "$lib/components/Button.svelte";
 	import Menu, { type MenuItemDef } from "$lib/components/Menu.svelte";
 	import ProjectFormModal from "./ProjectFormModal.svelte";
-	import SettingsModal from "./SettingsModal.svelte";
+	import SettingsModal, { type SettingsCategory } from "./SettingsModal.svelte";
 	import { appStore } from "$lib/stores/app.svelte";
 	import { tooltip } from "$lib/tooltip";
 	import { settingsStore } from "$lib/stores/settings.svelte";
@@ -26,6 +26,7 @@
 
 	let addFormOpen = $state(false);
 	let settingsOpen = $state(false);
+	let settingsCategory = $state<SettingsCategory>("appearance");
 
 	const tauriWindow = getCurrentWindow();
 	let maximized = $state(false);
@@ -295,7 +296,10 @@
 					variant="ghost"
 					tooltip="Remote access is on. Click for settings."
 					ariaLabel={`Remote access is on, ${remoteStore.connectedCount} connected`}
-					onclick={() => (settingsOpen = true)}
+					onclick={() => {
+						settingsCategory = "remote";
+						settingsOpen = true;
+					}}
 				>
 					<span class="remote-on">Remote on · {remoteStore.connectedCount}</span>
 				</Button>
@@ -527,7 +531,7 @@
 
 <ProjectFormModal open={addFormOpen} project={undefined} onClose={() => (addFormOpen = false)} />
 
-<SettingsModal open={settingsOpen} onClose={() => (settingsOpen = false)} />
+<SettingsModal open={settingsOpen} bind:category={settingsCategory} onClose={() => (settingsOpen = false)} />
 
 <style>
 	.remote-on {

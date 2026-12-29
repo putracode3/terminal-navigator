@@ -1,6 +1,17 @@
+<script module lang="ts">
+	const CATEGORIES = [
+		{ id: "appearance", label: "Appearance" },
+		{ id: "terminal", label: "Terminal" },
+		{ id: "shortcuts", label: "Shortcuts" },
+		{ id: "remote", label: "Remote access" },
+		{ id: "data", label: "Data" },
+	] as const;
+	export type SettingsCategory = (typeof CATEGORIES)[number]["id"];
+</script>
+
 <script lang="ts">
-	// components.md — Settings Panel pattern (FR-13). Reuses Modal's `form`
-	// variant as-is (no new modal size). Theme/keybindings/sidebar-position
+	// components.md — Settings Panel pattern (FR-13): categories beside the
+	// settings of the chosen one (v3.42). Theme/keybindings/sidebar-position
 	// autosave per-control. Master password change removed (ADR-0014) — no
 	// master password left to change.
 	import { save as saveDialog, open as openDialog } from "@tauri-apps/plugin-dialog";
@@ -19,7 +30,30 @@
 	import RemoteAccessSettings from "./RemoteAccessSettings.svelte";
 	import { exportConfig, importConfig, errorMessage } from "$lib/api";
 
-	let { open, onClose }: { open: boolean; onClose: () => void } = $props();
+	let { open, category = $bindable("appearance"), onClose }: {
+		open: boolean;
+		/** Stays as it was while the modal is closed. */
+		category?: SettingsCategory;
+		onClose: () => void;
+	} = $props();
+
+	function handleCategoryKeydown(e: KeyboardEvent) {
+		const last = CATEGORIES.length - 1;
+		const now = CATEGORIES.findIndex(({ id }) => id === category);
+		// Left and right too: in a narrow window the categories are in a row.
+		const next = {
+			ArrowDown: now === last ? 0 : now + 1,
+			ArrowRight: now === last ? 0 : now + 1,
+			ArrowUp: now === 0 ? last : now - 1,
+			ArrowLeft: now === 0 ? last : now - 1,
+			Home: 0,
+			End: last,
+		}[e.key];
+		if (next === undefined) return;
+		e.preventDefault();
+		category = CATEGORIES[next].id;
+		(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="tab"]')[next].focus();
+	}
 
 	/** FR-26: what a shortcut of the desktop has to run (ADR-0020). */
 	const TOGGLE_COMMAND = "terminal-navigator --toggle";
@@ -264,227 +298,253 @@
 	// inside a dismissible modal rather than always-visible chrome.
 	$effect(() => {
 		if (open) {
-			settingsError = "";
 			dismissDataError();
 			dataSyncStatus = "";
 			pendingImportSource = undefined;
 		}
 	});
+
+	// What was being recorded, or went wrong, is gone from the screen.
+	$effect(() => {
+		void [open, category];
+		recordingActionId = null;
+		settingsError = "";
+	});
 </script>
 
-<Modal {open} title="Settings" variant="form" {onClose}>
+<Modal {open} title="Settings" variant="settings" {onClose}>
 	{#snippet children()}
-		{#if settingsError}<p class="error">{settingsError}</p>{/if}
-		<section>
-			<h3>Appearance</h3>
-			<SegmentedControl
-				options={themeModeOptions}
-				value={settingsStore.themeMode}
-				onChange={(value) => {
-					settingsError = "";
-					settingsStore.setThemeMode(value as "dark" | "light" | "system").catch((e) => (settingsError = errorMessage(e)));
-				}}
-				ariaLabel="App appearance"
-			/>
-		</section>
-
-		<section>
-			<h3>Theme</h3>
-			<!-- svelte-ignore a11y_interactive_supports_focus -- WAI-ARIA radiogroup pattern: the group container is never a tab stop itself; each ThemePresetCard button carries its own native tabindex/focus, this container only adds arrow-key navigation between them -->
-			<div
-				class="theme-grid"
-				role="radiogroup"
-				aria-label="Terminal theme"
-				bind:this={themeGridEl}
-				onkeydown={handleThemeGridKeydown}
-			>
-				<!-- Resolved, not raw: App Default's card must preview the variant
-				     the chrome theme actually renders (components.md, Theme Preset
-				     Card Behavior). One card per preset in both themes — never a
-				     separate "App Default Light" entry (design.md §9 rule 11). -->
-				{#each THEME_PRESETS as listed (listed.id)}
-					{@const preset = getThemePreset(listed.id, themeStore.resolved)}
-					<ThemePresetCard
-						{preset}
-						selected={settingsStore.themePreset === preset.id}
-						onSelect={() => {
-							settingsError = "";
-							settingsStore.setThemePreset(preset.id).catch((e) => (settingsError = errorMessage(e)));
-						}}
-					/>
-				{/each}
-			</div>
-		</section>
-
-		<section>
-			<h3>Keybindings</h3>
-			<p class="hint">
-				Some combinations may be intercepted by your desktop environment before this app sees them.
-			</p>
-			{#each keybindingGroups as group (group.name)}
-				<p class="group-label">{group.name}</p>
-				{#each group.actions as action (action.id)}
-					<KeybindingRow
-						label={action.label}
-						combo={settingsStore.keybindings[action.id] ?? ""}
-						onRebind={(newCombo) => settingsStore.setKeybinding(action.id, newCombo)}
-						checkConflict={(newCombo) => checkConflict(action.id, newCombo)}
-						disabled={recordingActionId !== null && recordingActionId !== action.id}
-						onRecordingChange={(recording) => handleRecordingChange(action.id, recording)}
-					/>
-				{/each}
+		<div class="categories" role="tablist" tabindex="-1" aria-label="Settings" aria-orientation="vertical" onkeydown={handleCategoryKeydown}>
+			{#each CATEGORIES as { id, label } (id)}
+				<button
+					type="button"
+					role="tab"
+					id="settings-tab-{id}"
+					aria-selected={category === id}
+					aria-controls="settings-panel"
+					tabindex={category === id ? 0 : -1}
+					onclick={() => (category = id)}>{label}</button
+				>
 			{/each}
-		</section>
+		</div>
+		<!-- Keyed, so that each category starts at its top. -->
+		{#key category}
+			<div class="panel" role="tabpanel" id="settings-panel" aria-labelledby="settings-tab-{category}">
+				{#if settingsError}<p class="error" role="alert">{settingsError}</p>{/if}
+				{#if category === "appearance"}
+					<section>
+						<h3>App appearance</h3>
+						<SegmentedControl
+							options={themeModeOptions}
+							value={settingsStore.themeMode}
+							onChange={(value) => {
+								settingsError = "";
+								settingsStore.setThemeMode(value as "dark" | "light" | "system").catch((e) => (settingsError = errorMessage(e)));
+							}}
+							ariaLabel="App appearance"
+						/>
+					</section>
 
-		<section>
-			<h3>Show from anywhere</h3>
-			<!-- FR-26 / components.md v3.35. -->
-			<p class="hint">
-				One key to show this window from any application, or hide it again. Your desktop has to own that key: in GNOME, open
-				Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts, and add one with this command.
-			</p>
-			<div class="command-row">
-				<code>{TOGGLE_COMMAND}</code>
-				<Button variant="secondary" size="sm" onclick={copyToggleCommand}>{commandCopied ? "Copied" : "Copy command"}</Button>
+					<section>
+						<h3>Terminal theme</h3>
+						<!-- svelte-ignore a11y_interactive_supports_focus -- WAI-ARIA radiogroup pattern: the group container is never a tab stop itself; each ThemePresetCard button carries its own native tabindex/focus, this container only adds arrow-key navigation between them -->
+						<div
+							class="theme-grid"
+							role="radiogroup"
+							aria-label="Terminal theme"
+							bind:this={themeGridEl}
+							onkeydown={handleThemeGridKeydown}
+						>
+							<!-- Resolved, not raw: App Default's card must preview the variant
+							     the chrome theme actually renders (components.md, Theme Preset
+							     Card Behavior). One card per preset in both themes — never a
+							     separate "App Default Light" entry (design.md §9 rule 11). -->
+							{#each THEME_PRESETS as listed (listed.id)}
+								{@const preset = getThemePreset(listed.id, themeStore.resolved)}
+								<ThemePresetCard
+									{preset}
+									selected={settingsStore.themePreset === preset.id}
+									onSelect={() => {
+										settingsError = "";
+										settingsStore.setThemePreset(preset.id).catch((e) => (settingsError = errorMessage(e)));
+									}}
+								/>
+							{/each}
+						</div>
+					</section>
+
+					<section>
+						<h3>Sidebar position</h3>
+						<SegmentedControl
+							options={sidebarPositionOptions}
+							value={settingsStore.sidebarPosition}
+							onChange={(value) => {
+								settingsError = "";
+								settingsStore.setSidebarPosition(value as "left" | "right").catch((e) => (settingsError = errorMessage(e)));
+							}}
+							ariaLabel="Sidebar position"
+						/>
+					</section>
+
+					<section>
+						<h3>Glass effect</h3>
+						<p class="hint">
+							Frosted-glass translucency for dialogs and menus. The app window itself stays opaque —
+							your desktop won't show through.
+						</p>
+						<!-- unspecified: range/slider control — components.md has no Slider spec; composed from
+						     existing tokens following the Input/SegmentedControl conventions. Review needed. -->
+						<div class="slider-row">
+							<input
+								id="settings-glass-intensity"
+								class="slider"
+								type="range"
+								min="0"
+								max="100"
+								step="5"
+								value={Math.round(glassValue * 100)}
+								aria-label="Glass effect intensity"
+								aria-valuetext={glassValue === 0 ? "Off" : `${Math.round(glassValue * 100)} percent`}
+								oninput={handleGlassInput}
+								onchange={handleGlassCommit}
+							/>
+							<span class="slider-value">{glassValue === 0 ? "Off" : `${Math.round(glassValue * 100)}%`}</span>
+						</div>
+					</section>
+
+					<section>
+						<h3>Window transparency</h3>
+						<p class="hint">
+							See through the window to your desktop. Needs a compositing window manager — without
+							one the window stays opaque.
+						</p>
+						<div class="slider-row">
+							<input
+								id="settings-window-transparency"
+								class="slider"
+								type="range"
+								min="0"
+								max="100"
+								step="5"
+								value={Math.round(windowValue * 100)}
+								aria-label="Window transparency"
+								aria-valuetext={windowValue === 0 ? "Off" : `${Math.round(windowValue * 100)} percent`}
+								oninput={handleWindowInput}
+								onchange={handleWindowCommit}
+							/>
+							<span class="slider-value">{windowValue === 0 ? "Off" : `${Math.round(windowValue * 100)}%`}</span>
+						</div>
+					</section>
+				{:else if category === "terminal"}
+					<section>
+						<h3>Scrollback</h3>
+						<!-- FR-21 / components.md v3.27. -->
+						<p class="hint">Lines of past output each terminal keeps</p>
+						<SegmentedControl
+							options={scrollbackOptions}
+							value={String(settingsStore.scrollbackLines)}
+							onChange={(value) => {
+								settingsError = "";
+								settingsStore.setScrollbackLines(Number(value)).catch((e) => (settingsError = errorMessage(e)));
+							}}
+							ariaLabel="Scrollback lines per terminal"
+						/>
+						<p class="hint">
+							Applies to open terminals right away. A shorter length discards their oldest lines; a longer one uses more memory.
+						</p>
+					</section>
+
+					<section>
+						<h3>Notifications</h3>
+						<!-- FR-22 / components.md v3.28. -->
+						<p class="hint">Notify when a long command finishes or a program needs you</p>
+						<SegmentedControl
+							options={onOffOptions}
+							value={settingsStore.notifyCommandFinished ? "on" : "off"}
+							onChange={(value) => {
+								settingsError = "";
+								settingsStore.setNotifyCommandFinished(value === "on").catch((e) => (settingsError = errorMessage(e)));
+							}}
+							ariaLabel="Notify when a long command finishes or a program needs you"
+						/>
+						<p class="hint">
+							Only for a terminal you are not looking at, and for commands that ran 10 seconds or more. Programs such as Claude Code say
+							themselves when they need you.
+						</p>
+					</section>
+
+					<section>
+						<h3>Session</h3>
+						<!-- FR-19 / components.md v3.8: an On/Off Segmented Control, not a new
+						     Switch component. Applies on the next launch and never deletes the
+						     saved layout. -->
+						<p class="hint">Restore previous session on launch</p>
+						<SegmentedControl
+							options={onOffOptions}
+							value={settingsStore.restoreSession ? "on" : "off"}
+							onChange={(value) => {
+								settingsError = "";
+								settingsStore.setRestoreSession(value === "on").catch((e) => (settingsError = errorMessage(e)));
+							}}
+							ariaLabel="Restore previous session on launch"
+						/>
+						<p class="hint">
+							Reopens your tabs and panes where you left off. Shells start fresh — running programs and scrollback are not kept.
+						</p>
+					</section>
+				{:else if category === "shortcuts"}
+					<section>
+						<h3>Keybindings</h3>
+						<p class="hint">
+							Some combinations may be intercepted by your desktop environment before this app sees them.
+						</p>
+						{#each keybindingGroups as group (group.name)}
+							<p class="group-label">{group.name}</p>
+							{#each group.actions as action (action.id)}
+								<KeybindingRow
+									label={action.label}
+									combo={settingsStore.keybindings[action.id] ?? ""}
+									onRebind={(newCombo) => settingsStore.setKeybinding(action.id, newCombo)}
+									checkConflict={(newCombo) => checkConflict(action.id, newCombo)}
+									disabled={recordingActionId !== null && recordingActionId !== action.id}
+									onRecordingChange={(recording) => handleRecordingChange(action.id, recording)}
+								/>
+							{/each}
+						{/each}
+					</section>
+
+					<section>
+						<h3>Show from anywhere</h3>
+						<!-- FR-26 / components.md v3.35. -->
+						<p class="hint">
+							One key to show this window from any application, or hide it again. Your desktop has to own that key: in GNOME, open
+							Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts, and add one with this command.
+						</p>
+						<div class="command-row">
+							<code>{TOGGLE_COMMAND}</code>
+							<Button variant="secondary" size="sm" onclick={copyToggleCommand}>{commandCopied ? "Copied" : "Copy command"}</Button>
+						</div>
+					</section>
+				{:else if category === "remote"}
+					<RemoteAccessSettings />
+				{:else}
+					<section>
+						<h3>Data</h3>
+						<div class="data-row">
+							<Button variant="secondary" size="sm" onclick={handleExport} loading={dataSyncing}>Export</Button>
+							<Button variant="secondary" size="sm" onclick={handleImportPick} loading={dataSyncing}>Import</Button>
+						</div>
+						{#if dataSyncStatus}<p class="sync-status">{dataSyncStatus}</p>{/if}
+						{#if dataSyncError}
+							<div class="error-banner" role="alert">
+								<p class="error">{dataSyncError}</p>
+								<button class="error-dismiss" aria-label="Dismiss error" onclick={dismissDataError}>✕</button>
+							</div>
+						{/if}
+					</section>
+				{/if}
 			</div>
-		</section>
-
-		<section>
-			<h3>Sidebar position</h3>
-			<SegmentedControl
-				options={sidebarPositionOptions}
-				value={settingsStore.sidebarPosition}
-				onChange={(value) => {
-					settingsError = "";
-					settingsStore.setSidebarPosition(value as "left" | "right").catch((e) => (settingsError = errorMessage(e)));
-				}}
-				ariaLabel="Sidebar position"
-			/>
-		</section>
-
-		<section>
-			<h3>Scrollback</h3>
-			<!-- FR-21 / components.md v3.27. -->
-			<p class="hint">Lines of past output each terminal keeps</p>
-			<SegmentedControl
-				options={scrollbackOptions}
-				value={String(settingsStore.scrollbackLines)}
-				onChange={(value) => {
-					settingsError = "";
-					settingsStore.setScrollbackLines(Number(value)).catch((e) => (settingsError = errorMessage(e)));
-				}}
-				ariaLabel="Scrollback lines per terminal"
-			/>
-			<p class="hint">
-				Applies to open terminals right away. A shorter length discards their oldest lines; a longer one uses more memory.
-			</p>
-		</section>
-
-		<section>
-			<h3>Notifications</h3>
-			<!-- FR-22 / components.md v3.28. -->
-			<p class="hint">Notify when a long command finishes or a program needs you</p>
-			<SegmentedControl
-				options={onOffOptions}
-				value={settingsStore.notifyCommandFinished ? "on" : "off"}
-				onChange={(value) => {
-					settingsError = "";
-					settingsStore.setNotifyCommandFinished(value === "on").catch((e) => (settingsError = errorMessage(e)));
-				}}
-				ariaLabel="Notify when a long command finishes or a program needs you"
-			/>
-			<p class="hint">
-				Only for a terminal you are not looking at, and for commands that ran 10 seconds or more. Programs such as Claude Code say
-				themselves when they need you.
-			</p>
-		</section>
-
-		<section>
-			<h3>Session</h3>
-			<!-- FR-19 / components.md v3.8: an On/Off Segmented Control, not a new
-			     Switch component. Applies on the next launch and never deletes the
-			     saved layout. -->
-			<p class="hint">Restore previous session on launch</p>
-			<SegmentedControl
-				options={onOffOptions}
-				value={settingsStore.restoreSession ? "on" : "off"}
-				onChange={(value) => {
-					settingsError = "";
-					settingsStore.setRestoreSession(value === "on").catch((e) => (settingsError = errorMessage(e)));
-				}}
-				ariaLabel="Restore previous session on launch"
-			/>
-			<p class="hint">
-				Reopens your tabs and panes where you left off. Shells start fresh — running programs and scrollback are not kept.
-			</p>
-		</section>
-
-		<RemoteAccessSettings />
-
-		<section>
-			<h3>Data</h3>
-			<div class="data-row">
-				<Button variant="secondary" size="sm" onclick={handleExport} loading={dataSyncing}>Export</Button>
-				<Button variant="secondary" size="sm" onclick={handleImportPick} loading={dataSyncing}>Import</Button>
-			</div>
-			{#if dataSyncStatus}<p class="sync-status">{dataSyncStatus}</p>{/if}
-			{#if dataSyncError}
-				<div class="error-banner" role="alert">
-					<p class="error">{dataSyncError}</p>
-					<button class="error-dismiss" aria-label="Dismiss error" onclick={dismissDataError}>✕</button>
-				</div>
-			{/if}
-		</section>
-
-		<section>
-			<h3>Glass effect</h3>
-			<p class="hint">
-				Frosted-glass translucency for dialogs and menus. The app window itself stays opaque —
-				your desktop won't show through.
-			</p>
-			<!-- unspecified: range/slider control — components.md has no Slider spec; composed from
-			     existing tokens following the Input/SegmentedControl conventions. Review needed. -->
-			<div class="slider-row">
-				<input
-					id="settings-glass-intensity"
-					class="slider"
-					type="range"
-					min="0"
-					max="100"
-					step="5"
-					value={Math.round(glassValue * 100)}
-					aria-label="Glass effect intensity"
-					aria-valuetext={glassValue === 0 ? "Off" : `${Math.round(glassValue * 100)} percent`}
-					oninput={handleGlassInput}
-					onchange={handleGlassCommit}
-				/>
-				<span class="slider-value">{glassValue === 0 ? "Off" : `${Math.round(glassValue * 100)}%`}</span>
-			</div>
-		</section>
-
-		<section>
-			<h3>Window transparency</h3>
-			<p class="hint">
-				See through the window to your desktop. Needs a compositing window manager — without
-				one the window stays opaque.
-			</p>
-			<div class="slider-row">
-				<input
-					id="settings-window-transparency"
-					class="slider"
-					type="range"
-					min="0"
-					max="100"
-					step="5"
-					value={Math.round(windowValue * 100)}
-					aria-label="Window transparency"
-					aria-valuetext={windowValue === 0 ? "Off" : `${Math.round(windowValue * 100)} percent`}
-					oninput={handleWindowInput}
-					onchange={handleWindowCommit}
-				/>
-				<span class="slider-value">{windowValue === 0 ? "Off" : `${Math.round(windowValue * 100)}%`}</span>
-			</div>
-		</section>
+		{/key}
 	{/snippet}
 	{#snippet footer()}
 		<Button variant="secondary" onclick={onClose}>Done</Button>
@@ -521,6 +581,67 @@
 </Modal>
 
 <style>
+	.categories {
+		display: flex;
+		flex: none;
+		flex-direction: column;
+		gap: var(--space-1);
+		width: var(--settings-categories-width);
+		padding: var(--space-4) var(--space-3);
+		border-right: var(--border-width-sm) solid var(--color-border);
+		overflow-y: auto;
+	}
+
+	.categories button {
+		padding: var(--space-2) var(--space-3);
+		border: 0;
+		border-radius: var(--radius-md);
+		background: transparent;
+		color: var(--color-text-muted);
+		font: inherit;
+		font-size: var(--text-sm);
+		text-align: left;
+		cursor: pointer;
+	}
+
+	.categories button:hover {
+		background: var(--color-surface);
+		color: var(--color-text);
+	}
+
+	.categories button[aria-selected="true"] {
+		background: var(--color-primary-bg-subtle);
+		box-shadow: inset var(--border-width-md) 0 0 var(--color-primary);
+		color: var(--color-text);
+		font-weight: var(--weight-medium);
+	}
+
+	.categories button:focus-visible {
+		outline: var(--border-width-md) solid var(--color-focus);
+		outline-offset: calc(var(--border-width-md) * -1);
+	}
+
+	.panel {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		gap: var(--space-6);
+		min-width: 0;
+		padding: var(--space-6);
+		overflow-y: auto;
+	}
+
+	@media (max-width: 720px) { /* token-exempt: media queries cannot use var() */
+		.categories {
+			flex-direction: row;
+			flex-wrap: wrap;
+			width: auto;
+			padding: var(--space-2) var(--space-4);
+			border-right: 0;
+			border-bottom: var(--border-width-sm) solid var(--color-border);
+		}
+	}
+
 	section {
 		display: flex;
 		flex-direction: column;

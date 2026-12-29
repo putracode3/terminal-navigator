@@ -598,6 +598,7 @@ Match and current-match colours belong to the terminal preset, not to app chrome
 |---|---|---|
 | form | 480px | 80vh |
 | confirm | 360px | auto |
+| settings (v3.42) — Settings Panel only; body without padding, two columns | `--modal-width-settings` (720px), at most the window minus `--space-8` | always `--modal-height-settings` (640px), at most 80vh, so that it does not jump between categories |
 
 ### States
 | State | Visual change |
@@ -974,9 +975,26 @@ The "Active" filter is the one the user reaches for most, so it is a **dedicated
 
 This pattern has no dedicated component of its own — it's existing `Sidebar Project List Item`, `Sidebar Session Sub-item`, and `Split Pane Container` states composed into one interaction, which is why it's documented here rather than as a new spec entry.
 
-### Settings Panel (v1.6, FR-13 — Modal, `form` variant)
+### Settings Panel (v3.42, FR-13 — Modal, `settings` variant)
 
-Reuses Modal's existing `form` variant chrome as-is (480px, `--modal-width-form`, scrollable body) — no new modal size needed. Opened from the Title Bar's ⚙ `Button` (v2.8 — was a sidebar footer button through v2.7; see Sidebar layout, above). **Visible groups (v3.28 — Notifications added; v3.27 — Scrollback added; v3.8 — Session added; was five from v3.0 — was six; the "Master password" group was removed, ADR-0014)**, top to bottom, each separated by `--space-6` and a `--text-lg`/`--weight-semibold` section heading (same title treatment as the Modal header itself, one step down in the hierarchy):
+**Categories (v3.42).** Why: twelve groups in one 480px column had put everything below 24 keybinding rows, and appearance settings in three places. Modal's `settings` variant: a list of categories on the left, the chosen category's groups on the right. Only the right side scrolls; every category starts at its top. Opened from the Title Bar's ⚙ `Button`.
+
+| Category | Groups, in order (specified below) |
+|---|---|
+| Appearance | App appearance (1), Terminal theme (2), Sidebar position (5), Glass effect, Window transparency |
+| Terminal | Scrollback (8), Notifications (9), Session (7) |
+| Shortcuts | Keybindings (4), Show from anywhere |
+| Remote access | Remote access (10) |
+| Data | Data (6) |
+
+- **List:** `--settings-categories-width`, padding `--space-4` / `--space-3`, gap `--space-1`, right border `--border-width-sm` `--color-border`. Item: `--text-sm`, padding `--space-2` / `--space-3`, `--radius-md`, `--color-text-muted`; hover `--color-surface` with `--color-text`; selected like the active sidebar row (`--color-primary-bg-subtle`, `--border-width-md` bar in `--color-primary` on the left), `--color-text`, `--weight-medium`; focus `--color-focus`.
+- **Right side:** padding `--space-6`, groups `--space-6` apart, `h3` headings.
+- **Behavior:** opens in the category it was closed in, until the app is closed; first Appearance. The Title Bar's "Remote on" always opens Remote access. Changing category cancels a keybinding being recorded and a pairing code being shown, and clears an error.
+- **Accessibility:** vertical `tablist`, `tab`, `tabpanel`. One tab stop; ↑ ↓ (also ← →) move and select, wrapping; Home and End.
+- **Window up to 720px wide:** the list becomes a wrapping row above the groups, with a bottom border.
+- **New settings** go into the category that fits; a new category only for three or more groups that fit none. ❌ Don't add a horizontal tab bar or a second level.
+
+The groups (numbers are history, not order; where a group says what it sits between, the table above wins):
 
 1. **Appearance** (v2.5) — one `Segmented Control` ("Dark" / "Light" / "System"), design.md §4.1a. Deliberately its own group, not folded into "Theme" below — this controls app-chrome color, §4.5 draws an explicit, load-bearing line between that and the terminal color presets in the next group, and collapsing the two headings would blur a distinction the design system otherwise goes out of its way to keep visible.
 2. **Theme** — a `Theme Preset Card` grid (2 columns), one card per design.md §4.5 preset: App Default, Dracula, Nord, Solarized Dark, Solarized Light, GitHub Light (6 as of v2.6 — grid stays 2-column, see that component's Sizes). This group governs **terminal content** colors only; the Appearance group above governs app chrome. The two are deliberately separate systems (design.md §4.5), with exactly one link between them: App Default's card follows the Appearance setting (§4.5a).

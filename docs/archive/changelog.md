@@ -6,6 +6,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.46 | 2026-12-29 | FR-28: status on the phone's page. |
 | 1.45 | 2026-12-29 | Added FR-28 (see which terminal needs you); two ideas in the backlog. |
 | 1.44 | 2026-12-29 | Added FR-27 (ask before closing a terminal with a running program); Q4 resolved. |
 | 1.43 | 2026-12-29 | Added FR-26 (show from anywhere, one running copy), from the backlog, which is now empty. |
@@ -112,6 +113,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 3.37 | 2026-12-29 | Program status on sidebar rows and collapsed folders (components.md → Program status). No new token. |
 | 3.36 | 2026-12-29 | Close confirmation, and focus stays in a dialog when its backdrop is pressed (components.md → Modal / Dialog). No new token. |
 | 3.35 | 2026-12-29 | Settings: "Show from anywhere" (components.md → Settings Panel). No new token. |
 | 3.34 | 2026-12-29 | Git branch and `*` for uncommitted changes on the project rows (components.md → Sidebar Project List Item). No new token. |
@@ -174,6 +176,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.63 | 2026-12-29 | FR-28 on the phone: 2 Vitest tests, 1 Rust test extended. |
 | 1.62 | 2026-12-29 | FR-28: 30 Vitest tests; new charter §5.1h. |
 | 1.61 | 2026-12-29 | FR-27: 4 Rust and 11 Vitest tests; new charter §5.1g. |
 | 1.60 | 2026-12-29 | FR-26: 3 Rust tests (written together with the code) and 2 Vitest tests (failed first); new charter §5.1f. |

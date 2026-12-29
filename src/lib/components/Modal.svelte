@@ -12,7 +12,9 @@
 	}: {
 		open: boolean;
 		title: string;
-		variant?: "form" | "confirm";
+		/** `settings`: always the same height; the content lays out and scrolls
+		 *  its own columns. */
+		variant?: "form" | "confirm" | "settings";
 		closeOnBackdropClick?: boolean;
 		onClose: () => void;
 		children: Snippet;
@@ -141,6 +143,11 @@
 		width: var(--modal-width-confirm);
 	}
 
+	.dialog-settings {
+		width: min(var(--modal-width-settings), 100vw - var(--space-8));
+		height: var(--modal-height-settings);
+	}
+
 	.dialog-header {
 		display: flex;
 		align-items: center;
@@ -169,6 +176,21 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-6);
+	}
+
+	.dialog-settings .dialog-body {
+		flex: 1;
+		flex-direction: row;
+		gap: 0;
+		min-height: 0;
+		padding: 0;
+		overflow: hidden;
+	}
+
+	@media (max-width: 720px) { /* token-exempt: media queries cannot use var() */
+		.dialog-settings .dialog-body {
+			flex-direction: column;
+		}
 	}
 
 	.dialog-footer {

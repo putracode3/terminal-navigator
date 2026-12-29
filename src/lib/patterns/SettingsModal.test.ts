@@ -52,17 +52,64 @@ beforeEach(() => {
 });
 
 describe("SettingsModal — structure", () => {
-	it("renders all five named section headings when open", () => {
-		render(SettingsModal, { open: true, onClose: vi.fn() });
+	const tab = (name: string) => screen.getByRole("tab", { name });
+	const headings = () => within(screen.getByRole("tabpanel")).getAllByRole("heading").map((h) => h.textContent);
 
-		expect(screen.getByRole("heading", { name: "Appearance" })).toBeInTheDocument();
-		expect(screen.getByRole("heading", { name: "Theme" })).toBeInTheDocument();
-		expect(screen.getByRole("heading", { name: "Keybindings" })).toBeInTheDocument();
-		expect(screen.getByRole("heading", { name: "Sidebar position" })).toBeInTheDocument();
-		expect(screen.getByRole("heading", { name: "Data" })).toBeInTheDocument();
+	it("shows one category at a time, with every setting in one of them", async () => {
+		render(SettingsModal, { open: true, onClose: vi.fn() });
+		const found: Record<string, (string | null)[]> = {};
+		for (const { textContent } of screen.getAllByRole("tab")) {
+			await fireEvent.click(tab(textContent!.trim()));
+			expect(screen.getByRole("tabpanel", { name: textContent!.trim() })).toBeInTheDocument();
+			found[textContent!.trim()] = headings();
+		}
+		expect(found).toEqual({
+			Appearance: ["App appearance", "Terminal theme", "Sidebar position", "Glass effect", "Window transparency"],
+			Terminal: ["Scrollback", "Notifications", "Session"],
+			Shortcuts: ["Keybindings", "Show from anywhere"],
+			"Remote access": ["Remote access"],
+			Data: ["Data"],
+		});
 	});
 
-	it("renders one Theme Preset Card per preset, and a row per registry action", () => {
+	it("moves through the categories with the arrow keys, wrapping around", async () => {
+		render(SettingsModal, { open: true, onClose: vi.fn() });
+		expect(screen.getAllByRole("tab").map((t) => t.tabIndex)).toEqual([0, -1, -1, -1, -1]);
+		// The modal takes the focus first.
+		await waitFor(() => expect(screen.getByRole("button", { name: "Close dialog" })).toHaveFocus());
+		tab("Appearance").focus();
+		await fireEvent.keyDown(tab("Appearance"), { key: "ArrowDown" });
+		expect(tab("Terminal")).toHaveFocus();
+		expect(tab("Terminal")).toHaveAttribute("aria-selected", "true");
+		await fireEvent.keyDown(tab("Terminal"), { key: "End" });
+		expect(tab("Data")).toHaveFocus();
+		await fireEvent.keyDown(tab("Data"), { key: "ArrowDown" });
+		expect(tab("Appearance")).toHaveFocus();
+	});
+
+	it("comes back to the category it was closed in", async () => {
+		const { rerender } = render(SettingsModal, { open: true, onClose: vi.fn() });
+		await fireEvent.click(tab("Data"));
+		await rerender({ open: false });
+		await rerender({ open: true });
+		expect(tab("Data")).toHaveAttribute("aria-selected", "true");
+	});
+
+	it("leaves no shortcut being recorded, and no old error, when the category changes", async () => {
+		saveSettingsMock.mockRejectedValueOnce(new Error("disk full"));
+		render(SettingsModal, { open: true, onClose: vi.fn() });
+		await fireEvent.click(screen.getByRole("radio", { name: "Light" }));
+		await screen.findByText("disk full");
+		await fireEvent.click(tab("Shortcuts"));
+		expect(screen.queryByText("disk full")).toBeNull();
+
+		await fireEvent.click(screen.getAllByRole("button", { name: "Rebind" })[0]);
+		await fireEvent.click(tab("Data"));
+		await fireEvent.click(tab("Shortcuts"));
+		for (const rebind of screen.getAllByRole("button", { name: "Rebind" })) expect(rebind).toBeEnabled();
+	});
+
+	it("renders one Theme Preset Card per preset, and a row per registry action", async () => {
 		render(SettingsModal, { open: true, onClose: vi.fn() });
 
 		expect(
@@ -70,6 +117,7 @@ describe("SettingsModal — structure", () => {
 				name: /App Default|Dracula|Nord|Solarized Dark|Solarized Light|GitHub Light/,
 			}),
 		).toHaveLength(6);
+		await fireEvent.click(tab("Shortcuts"));
 		expect(screen.getByText("Copy selection")).toBeInTheDocument();
 		expect(screen.getByText("Move focus down")).toBeInTheDocument();
 	});
@@ -166,7 +214,7 @@ describe("SettingsModal — sidebar position (autosaves immediately)", () => {
 
 describe("SettingsModal — Session group (FR-19, components.md v3.8)", () => {
 	it("shows a Session section whose On/Off control reflects the stored preference (default On) and explains what is and isn't restored", () => {
-		render(SettingsModal, { open: true, onClose: vi.fn() });
+		render(SettingsModal, { open: true, category: "terminal", onClose: vi.fn() });
 
 		expect(screen.getByRole("heading", { name: "Session" })).toBeInTheDocument();
 		const group = screen.getByRole("radiogroup", { name: "Restore previous session on launch" });
@@ -176,7 +224,7 @@ describe("SettingsModal — Session group (FR-19, components.md v3.8)", () => {
 	});
 
 	it("choosing Off autosaves restoreSession: false", async () => {
-		render(SettingsModal, { open: true, onClose: vi.fn() });
+		render(SettingsModal, { open: true, category: "terminal", onClose: vi.fn() });
 		const group = screen.getByRole("radiogroup", { name: "Restore previous session on launch" });
 
 		await fireEvent.click(within(group).getByRole("radio", { name: "Off" }));
@@ -188,7 +236,7 @@ describe("SettingsModal — Session group (FR-19, components.md v3.8)", () => {
 
 describe("SettingsModal — Scrollback group (FR-21, components.md v3.27)", () => {
 	it("offers three lengths with the stored one selected", () => {
-		render(SettingsModal, { open: true, onClose: vi.fn() });
+		render(SettingsModal, { open: true, category: "terminal", onClose: vi.fn() });
 
 		expect(screen.getByRole("heading", { name: "Scrollback" })).toBeInTheDocument();
 		const options = within(screen.getByRole("radiogroup", { name: "Scrollback lines per terminal" })).getAllByRole("radio");
@@ -200,7 +248,7 @@ describe("SettingsModal — Scrollback group (FR-21, components.md v3.27)", () =
 	});
 
 	it("choosing a length autosaves it as a number", async () => {
-		render(SettingsModal, { open: true, onClose: vi.fn() });
+		render(SettingsModal, { open: true, category: "terminal", onClose: vi.fn() });
 
 		await fireEvent.click(screen.getByRole("radio", { name: "20,000" }));
 
@@ -211,7 +259,7 @@ describe("SettingsModal — Scrollback group (FR-21, components.md v3.27)", () =
 
 describe("SettingsModal — Notifications group (FR-22, components.md v3.28)", () => {
 	it("is On by default and autosaves Off", async () => {
-		render(SettingsModal, { open: true, onClose: vi.fn() });
+		render(SettingsModal, { open: true, category: "terminal", onClose: vi.fn() });
 
 		expect(screen.getByRole("heading", { name: "Notifications" })).toBeInTheDocument();
 		const group = screen.getByRole("radiogroup", { name: "Notify when a long command finishes or a program needs you" });
@@ -225,7 +273,7 @@ describe("SettingsModal — Notifications group (FR-22, components.md v3.28)", (
 describe("SettingsModal — Show from anywhere (FR-26, components.md v3.35)", () => {
 	it("copies the command for the desktop's own shortcut, and says so", async () => {
 		writeTextMock.mockReset().mockResolvedValue(undefined);
-		render(SettingsModal, { props: { open: true, onClose: vi.fn() } });
+		render(SettingsModal, { props: { open: true, category: "shortcuts", onClose: vi.fn() } });
 		await fireEvent.click(screen.getByRole("button", { name: "Copy command" }));
 		expect(writeTextMock).toHaveBeenCalledWith("terminal-navigator --toggle");
 		expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
@@ -233,7 +281,7 @@ describe("SettingsModal — Show from anywhere (FR-26, components.md v3.35)", ()
 
 	it("shows why copying failed", async () => {
 		writeTextMock.mockReset().mockRejectedValue(new Error("no clipboard"));
-		render(SettingsModal, { props: { open: true, onClose: vi.fn() } });
+		render(SettingsModal, { props: { open: true, category: "shortcuts", onClose: vi.fn() } });
 		await fireEvent.click(screen.getByRole("button", { name: "Copy command" }));
 		expect(await screen.findByText(/no clipboard/)).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Copied" })).toBeNull();
@@ -242,7 +290,7 @@ describe("SettingsModal — Show from anywhere (FR-26, components.md v3.35)", ()
 
 describe("SettingsModal — keybinding conflict detection wiring", () => {
 	it("rebinding an action to a combo already used elsewhere shows the OTHER action's real label", async () => {
-		render(SettingsModal, { open: true, onClose: vi.fn() });
+		render(SettingsModal, { open: true, category: "shortcuts", onClose: vi.fn() });
 
 		// Rebind "Copy selection" to Paste's own default combo (Ctrl+Shift+V) —
 		// checkConflict should find "clipboard.paste" and report its real label,
@@ -256,7 +304,7 @@ describe("SettingsModal — keybinding conflict detection wiring", () => {
 	});
 
 	it("rebinding to a free combo succeeds and the other action's binding is untouched", async () => {
-		render(SettingsModal, { open: true, onClose: vi.fn() });
+		render(SettingsModal, { open: true, category: "shortcuts", onClose: vi.fn() });
 
 		const copyRow = screen.getByText("Copy selection").closest("div")!;
 		await fireEvent.click(within(copyRow).getByRole("button", { name: "Rebind" }));
@@ -280,7 +328,7 @@ describe("SettingsModal — footer/close behavior", () => {
 
 describe("SettingsModal — regression (code review m1): at most one Keybinding Row records at a time", () => {
 	it("disables every other row's Rebind button while one row is recording", async () => {
-		render(SettingsModal, { open: true, onClose: vi.fn() });
+		render(SettingsModal, { open: true, category: "shortcuts", onClose: vi.fn() });
 
 		const copyRow = screen.getByText("Copy selection").closest("div")!;
 		const pasteRow = screen.getByText("Paste").closest("div")!;
@@ -290,7 +338,7 @@ describe("SettingsModal — regression (code review m1): at most one Keybinding 
 	});
 
 	it("re-enables other rows once recording ends (Cancel)", async () => {
-		render(SettingsModal, { open: true, onClose: vi.fn() });
+		render(SettingsModal, { open: true, category: "shortcuts", onClose: vi.fn() });
 
 		const copyRow = screen.getByText("Copy selection").closest("div")!;
 		const pasteRow = screen.getByText("Paste").closest("div")!;
@@ -298,6 +346,14 @@ describe("SettingsModal — regression (code review m1): at most one Keybinding 
 		await fireEvent.click(within(copyRow).getByRole("button", { name: "Cancel" }));
 
 		expect(within(pasteRow).getByRole("button", { name: "Rebind" })).not.toBeDisabled();
+	});
+
+	it("re-enables other rows when the modal was closed while recording", async () => {
+		const { rerender } = render(SettingsModal, { open: true, category: "shortcuts", onClose: vi.fn() });
+		await fireEvent.click(screen.getAllByRole("button", { name: "Rebind" })[0]);
+		await rerender({ open: false });
+		await rerender({ open: true });
+		for (const rebind of screen.getAllByRole("button", { name: "Rebind" })) expect(rebind).toBeEnabled();
 	});
 });
 
@@ -327,7 +383,7 @@ describe("SettingsModal — regression (code review m3): theme/sidebar save fail
 describe("SettingsModal — Data group — export (FR-07)", () => {
 	it("does nothing if the user cancels the save dialog", async () => {
 		saveDialogMock.mockResolvedValue(null);
-		render(SettingsModal, { open: true, onClose: vi.fn() });
+		render(SettingsModal, { open: true, category: "data", onClose: vi.fn() });
 
 		await fireEvent.click(screen.getByRole("button", { name: "Export" }));
 
@@ -337,7 +393,7 @@ describe("SettingsModal — Data group — export (FR-07)", () => {
 	it("exports to the chosen destination and shows a confirmation", async () => {
 		saveDialogMock.mockResolvedValue("/tmp/backup.enc");
 		exportConfigMock.mockResolvedValue(undefined);
-		render(SettingsModal, { open: true, onClose: vi.fn() });
+		render(SettingsModal, { open: true, category: "data", onClose: vi.fn() });
 
 		await fireEvent.click(screen.getByRole("button", { name: "Export" }));
 
@@ -348,7 +404,7 @@ describe("SettingsModal — Data group — export (FR-07)", () => {
 	it("shows the backend error when export fails", async () => {
 		saveDialogMock.mockResolvedValue("/tmp/backup.enc");
 		exportConfigMock.mockRejectedValue({ kind: "invalid_input", message: "Nothing to export yet." });
-		render(SettingsModal, { open: true, onClose: vi.fn() });
+		render(SettingsModal, { open: true, category: "data", onClose: vi.fn() });
 
 		await fireEvent.click(screen.getByRole("button", { name: "Export" }));
 
@@ -359,7 +415,7 @@ describe("SettingsModal — Data group — export (FR-07)", () => {
 describe("SettingsModal — Data group — import (FR-07, ADR-0008 replace-only)", () => {
 	it("does nothing if the user cancels the file picker", async () => {
 		openDialogMock.mockResolvedValue(null);
-		render(SettingsModal, { open: true, onClose: vi.fn() });
+		render(SettingsModal, { open: true, category: "data", onClose: vi.fn() });
 
 		await fireEvent.click(screen.getByRole("button", { name: "Import" }));
 
@@ -368,7 +424,7 @@ describe("SettingsModal — Data group — import (FR-07, ADR-0008 replace-only)
 
 	it("shows a replace-data confirmation before importing", async () => {
 		openDialogMock.mockResolvedValue("/tmp/incoming.enc");
-		render(SettingsModal, { open: true, onClose: vi.fn() });
+		render(SettingsModal, { open: true, category: "data", onClose: vi.fn() });
 
 		await fireEvent.click(screen.getByRole("button", { name: "Import" }));
 
@@ -380,7 +436,7 @@ describe("SettingsModal — Data group — import (FR-07, ADR-0008 replace-only)
 		// Security audit 2026-09-24, L7 — keeps the warning honest about *when*
 		// imported setup commands execute.
 		openDialogMock.mockResolvedValue("/tmp/incoming.enc");
-		render(SettingsModal, { open: true, onClose: vi.fn() });
+		render(SettingsModal, { open: true, category: "data", onClose: vi.fn() });
 
 		await fireEvent.click(screen.getByRole("button", { name: "Import" }));
 
@@ -390,7 +446,7 @@ describe("SettingsModal — Data group — import (FR-07, ADR-0008 replace-only)
 
 	it("cancelling the confirmation does not call importConfig", async () => {
 		openDialogMock.mockResolvedValue("/tmp/incoming.enc");
-		render(SettingsModal, { open: true, onClose: vi.fn() });
+		render(SettingsModal, { open: true, category: "data", onClose: vi.fn() });
 		await fireEvent.click(screen.getByRole("button", { name: "Import" }));
 		await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
@@ -403,7 +459,7 @@ describe("SettingsModal — Data group — import (FR-07, ADR-0008 replace-only)
 		importConfigMock.mockResolvedValue(imported);
 		appStore.entries = [projectEntry({ id: "old", name: "old-project", path: "/tmp/old" })];
 
-		render(SettingsModal, { open: true, onClose: vi.fn() });
+		render(SettingsModal, { open: true, category: "data", onClose: vi.fn() });
 		await fireEvent.click(screen.getByRole("button", { name: "Import" }));
 		await fireEvent.click(screen.getByRole("button", { name: "Replace and import" }));
 
@@ -418,7 +474,7 @@ describe("SettingsModal — Data group — import (FR-07, ADR-0008 replace-only)
 			message: "Import file could not be decrypted.",
 		});
 
-		render(SettingsModal, { open: true, onClose: vi.fn() });
+		render(SettingsModal, { open: true, category: "data", onClose: vi.fn() });
 		await fireEvent.click(screen.getByRole("button", { name: "Import" }));
 		await fireEvent.click(screen.getByRole("button", { name: "Replace and import" }));
 
@@ -438,7 +494,7 @@ describe("SettingsModal — Data group — transient error banner lifecycle", ()
 	it("auto-dismisses a sync error after its display window elapses", async () => {
 		saveDialogMock.mockResolvedValue("/tmp/backup.enc");
 		exportConfigMock.mockRejectedValue({ kind: "invalid_input", message: "Nothing to export yet." });
-		render(SettingsModal, { open: true, onClose: vi.fn() });
+		render(SettingsModal, { open: true, category: "data", onClose: vi.fn() });
 
 		await fireEvent.click(screen.getByRole("button", { name: "Export" }));
 		await vi.advanceTimersByTimeAsync(0);
@@ -452,7 +508,7 @@ describe("SettingsModal — Data group — transient error banner lifecycle", ()
 	it("can be dismissed immediately, without waiting out the timeout", async () => {
 		saveDialogMock.mockResolvedValue("/tmp/backup.enc");
 		exportConfigMock.mockRejectedValue({ kind: "invalid_input", message: "Nothing to export yet." });
-		render(SettingsModal, { open: true, onClose: vi.fn() });
+		render(SettingsModal, { open: true, category: "data", onClose: vi.fn() });
 
 		await fireEvent.click(screen.getByRole("button", { name: "Export" }));
 		await vi.advanceTimersByTimeAsync(0);
@@ -465,7 +521,7 @@ describe("SettingsModal — Data group — transient error banner lifecycle", ()
 	it("a later successful operation clears a still-visible error rather than leaving it stacked under a success message", async () => {
 		saveDialogMock.mockResolvedValue("/tmp/backup.enc");
 		exportConfigMock.mockRejectedValueOnce({ kind: "invalid_input", message: "Nothing to export yet." });
-		render(SettingsModal, { open: true, onClose: vi.fn() });
+		render(SettingsModal, { open: true, category: "data", onClose: vi.fn() });
 
 		await fireEvent.click(screen.getByRole("button", { name: "Export" }));
 		await vi.advanceTimersByTimeAsync(0);
@@ -484,13 +540,13 @@ describe("SettingsModal — Data group resets when the modal is reopened (v2.8)"
 	it("does not carry a stale success flash or error into the next time the modal opens", async () => {
 		saveDialogMock.mockResolvedValue("/tmp/backup.enc");
 		exportConfigMock.mockResolvedValue(undefined);
-		const { rerender } = render(SettingsModal, { open: true, onClose: vi.fn() });
+		const { rerender } = render(SettingsModal, { open: true, category: "data", onClose: vi.fn() });
 
 		await fireEvent.click(screen.getByRole("button", { name: "Export" }));
 		expect(await screen.findByText("Exported")).toBeInTheDocument();
 
 		await rerender({ open: false, onClose: vi.fn() });
-		await rerender({ open: true, onClose: vi.fn() });
+		await rerender({ open: true, category: "data", onClose: vi.fn() });
 
 		expect(screen.queryByText("Exported")).toBeNull();
 	});

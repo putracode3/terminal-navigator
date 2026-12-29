@@ -1,5 +1,5 @@
 # Test Plan — Terminal Navigator
-> Version 1.67 · 2026-12-29 · Mode context: program status (FR-28); ask before closing (FR-27); show from anywhere (FR-26); git status in the project list (FR-25); remote access (FR-24); synchronized input (FR-23); command-finished notifications (FR-22); scrollback length (FR-21); find in terminal (FR-20); session file hardening (audit L11); git pre-flight bypasses (audit M4); pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
+> Version 1.68 · 2026-12-29 · Mode context: program status (FR-28); ask before closing (FR-27); show from anywhere (FR-26); git status in the project list (FR-25); remote access (FR-24); synchronized input (FR-23); command-finished notifications (FR-22); scrollback length (FR-21); find in terminal (FR-20); session file hardening (audit L11); git pre-flight bypasses (audit M4); pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
 > Runner: `cargo test` (Rust, src-tauri) · Vitest (frontend, src) · CI: none yet (personal project, manual builds — see docs/ops/runbook.md §2 for the pre-flight gate that stands in for CI today)
 > Oracles: docs/prd-terminal-navigator.md (FR acceptance criteria) · docs/backend/architecture.md §9 (documented risks) · current behavior where neither specifies
 
@@ -385,8 +385,8 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 
 | Version | Date | Change |
 |---|---|---|
+| 1.68 | 2026-12-29 | Settings categories: 6 new Vitest tests; all five categories, the arrow keys and a 640px window looked at in the real app. Found on the way and fixed: closing Settings while recording a shortcut left every other Rebind button disabled. |
 | 1.67 | 2026-12-29 | Panes added and closed from the phone: 9 Vitest and 1 Rust test, §5.1i. |
 | 1.66 | 2026-12-29 | Reload after an update: 1 Vitest and 1 Rust test, §5.1i. |
 | 1.65 | 2026-12-29 | FR-29: 7 more Vitest tests; second round of §5.1i. |
 | 1.64 | 2026-12-29 | FR-29: 16 Vitest and 4 Rust tests; new charter §5.1i. |
-| 1.63 | 2026-12-29 | FR-28 on the phone: 2 Vitest tests, 1 Rust test extended. |

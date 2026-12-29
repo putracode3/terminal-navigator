@@ -356,6 +356,9 @@
   --sidebar-width-max: 30rem;    /* 480px — v3.7 ceiling for the resize handle; the effective max is additionally capped at 50% of the app width. */
   --modal-width-form: 30rem;      /* 480px, components.md Modal Sizes */
   --modal-width-confirm: 22.5rem; /* 360px, components.md Modal Sizes */
+  --modal-width-settings: 45rem;  /* 720px, components.md Modal Sizes */
+  --modal-height-settings: 40rem; /* 640px; capped at 80vh like every modal */
+  --settings-categories-width: 11rem; /* 176px, components.md Settings Panel */
   --unlock-card-width: 22.5rem;   /* 360px, components.md Patterns: Unlock screen */
   --unlock-glow-size: 24rem;      /* decorative ambient glow behind the unlock card */
   --menu-min-width: 8rem;         /* Sidebar Project List Item overflow menu */

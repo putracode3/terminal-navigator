@@ -32,6 +32,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 
 import TitleBar from "./TitleBar.svelte";
 import { appStore } from "$lib/stores/app.svelte";
+import { remoteStore } from "$lib/stores/remote.svelte";
 import type { SidebarEntryDto } from "$lib/api";
 import { settingsStore } from "$lib/stores/settings.svelte";
 import { terminalStore } from "$lib/stores/terminal.svelte";
@@ -313,6 +314,19 @@ describe("TitleBar — Settings trigger (relocated from Sidebar.svelte, v2.8)", 
 		await fireEvent.click(screen.getByRole("button", { name: "Settings" }));
 
 		expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
+	});
+});
+
+describe("TitleBar — Remote on", () => {
+	it("opens Settings at Remote access", async () => {
+		remoteStore.status = { ...remoteStore.status, enabled: true };
+		try {
+			render(TitleBar);
+			await fireEvent.click(screen.getByRole("button", { name: /^Remote access is on/ }));
+			expect(screen.getByRole("tab", { name: "Remote access" })).toHaveAttribute("aria-selected", "true");
+		} finally {
+			remoteStore.status = { ...remoteStore.status, enabled: false };
+		}
 	});
 });
 
