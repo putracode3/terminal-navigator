@@ -59,6 +59,7 @@ vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
 }));
 const splitPaneApiMock = vi.fn().mockResolvedValue(undefined);
 const closeTerminalMock = vi.fn().mockResolvedValue(undefined);
+const runningCommandsMock = vi.fn().mockResolvedValue([]);
 vi.mock("$lib/api", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("$lib/api")>();
 	return {
@@ -67,11 +68,13 @@ vi.mock("$lib/api", async (importOriginal) => {
 		writeTerminal: vi.fn().mockResolvedValue(undefined),
 		splitPane: (...args: unknown[]) => splitPaneApiMock(...args),
 		closeTerminal: (...args: unknown[]) => closeTerminalMock(...args),
+		runningCommands: (...args: unknown[]) => runningCommandsMock(...args),
 	};
 });
 
 import TerminalArea from "./TerminalArea.svelte";
 import { terminalStore } from "$lib/stores/terminal.svelte";
+import { closeGuard } from "$lib/stores/close-guard.svelte";
 import { settingsStore } from "$lib/stores/settings.svelte";
 import { appStore } from "$lib/stores/app.svelte";
 import { DEFAULT_KEYBINDINGS } from "$lib/keybindings";
@@ -578,6 +581,22 @@ describe("TerminalArea — terminal.closeSession shortcut (Ctrl+Shift+W)", () =>
 		expect(closeTerminalMock).toHaveBeenCalledWith(idB);
 		const root = terminalStore.tabs.find((t) => t.id === tab.id)!.root;
 		expect(root).toMatchObject({ type: "leaf", sessionId: idA });
+	});
+
+	it("keeps the pane until the user agrees while a program runs in it (FR-27)", async () => {
+		render(TerminalArea);
+		const tab = terminalStore.openTab("proj-a", "a", "/a");
+		const id = tab.focusedPaneId;
+		await flush();
+		runningCommandsMock.mockResolvedValueOnce(["vim"]);
+
+		await ctrlShiftW();
+		await flush();
+		expect(runningCommandsMock).toHaveBeenLastCalledWith([id]);
+		expect(closeTerminalMock).not.toHaveBeenCalledWith(id);
+
+		await closeGuard.answer(true);
+		expect(closeTerminalMock).toHaveBeenCalledWith(id);
 	});
 
 	it("closes the whole tab when the focused pane was its last one", async () => {

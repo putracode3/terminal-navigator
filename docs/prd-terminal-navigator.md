@@ -390,6 +390,16 @@ Aplikasi desktop (Rust + Tauri) yang berfungsi sebagai **project launcher + term
   - [ ] Checked in the real session with the installed package
 - **Out of scope:** registering the key from inside the app (not possible on GNOME 43 with Wayland)
 
+#### FR-27: Ask Before Closing a Terminal With a Running Program
+- **Description:** Closing a terminal, or the whole app, no longer stops a running program without a word. Open since the first version as an FR-08 edge case and as Q4; most terminals ask here.
+- **Acceptance Criteria:**
+  - [x] Closing a pane or session (shortcut, pane button, sidebar) asks first and names the program; with only a prompt it closes at once
+  - [x] Closing the window asks once for all terminals, whichever way it is closed
+  - [x] Deleting a project says which of its programs would be stopped
+  - [x] A program stopped with Ctrl+Z counts as running
+  - [x] The app can always be closed: trying again two seconds or more after the question counts as yes
+- **Out of scope:** background jobs (`command &`), because shell plugins keep helpers running there and the question would come every time; a setting to turn it off; ending the desktop session
+
 ### 4.3 Future Backlog
 - ~~Search/filter across project list~~ — shipped (Title Bar search, v1.29)
 - ~~Configurable scrollback length~~ — shipped as FR-21
@@ -491,7 +501,7 @@ User wants a properly installed package from the start (not just running from so
 - [x] [Q1] Key management approach for encryption — **Resolved 2026-07-17: master password**, entered by user on app startup to decrypt data. **Reversed 2026-08-12 (ADR-0014): encryption removed entirely** — the master-password friction turned out not to be worth it for daily use on a single-user local machine; existing encrypted data migrates to plain automatically, once, on first load
 - [ ] [Q2] Import behavior when syncing config across devices — merge vs. replace — Owner: system-architect / design phase
 - [ ] [Q3] Frontend framework and PTY library choice — Owner: system-architect
-- [ ] [Q4] Tab/pane close UX when a long-running foreground process is active — Owner: ui-ux-designer / design phase
+- [x] [Q4] Tab/pane close UX when a long-running foreground process is active — **Resolved 2026-12-29: ask first, FR-27**
 - [x] [Q5] Exact format/location of the unencrypted preferences store (FR-13/NFR-8) — **Resolved 2026-07-20: same `app_data_dir()`, plain `settings.json`, ADR-0009.** ~~Master-password-rotation strategy for the encrypted blob~~ — moot, 2026-08-12 (ADR-0014): no master password left to rotate
 - [ ] [Q6] Which specific preset themes ship for FR-13 theme customization — Owner: ui-ux-designer
 - [ ] [Q7] Exact visual treatment distinguishing a "reorder between rows" drop target from a "merge/move into this row or folder" drop target in the sidebar (FR-11) — Owner: ui-ux-designer
@@ -524,8 +534,8 @@ User wants a properly installed package from the start (not just running from so
 Older entries: [`docs/archive/changelog.md`](archive/changelog.md). Keep about the five newest here.
 | Version | Date | Change |
 |---|---|---|
+| 1.44 | 2026-12-29 | Added FR-27 (ask before closing a terminal with a running program); Q4 resolved. |
 | 1.43 | 2026-12-29 | Added FR-26 (show from anywhere, one running copy), from the backlog, which is now empty. |
 | 1.42 | 2026-12-29 | Added and shipped FR-25 (git status in the project list), from the backlog. |
 | 1.41 | 2026-12-29 | Liquid glass style for the phone's page shipped. |
 | 1.40 | 2026-12-29 | **FR-24** complete with "fit to phone". Queued: liquid glass style for the phone's page. |
-| 1.39 | 2026-12-29 | **FR-24**: typing from the phone built, after the security audit; checked on a real phone. |

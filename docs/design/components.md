@@ -479,7 +479,7 @@ The overlay's highlighted half previews the *resulting* pane's approximate bound
 - **Drag to split**: dropping a dragged sidebar item on a pane grafts (or spawns, per above) the session into the target tab's tree at the drop position (see the drop-zone table above for which edge maps to which split direction). If the source was a `Sidebar Project List Item` with exactly 1 session, that project's row updates to reflect it's now `active` wherever the graft landed. If the source was a `Sidebar Session Sub-item`, only that one sub-item's session moves — its siblings are unaffected. Dropping outside any pane is a no-op — no confirmation needed since nothing changed.
 - **Drag to move (v3.1):** dragging a pane's own header (not a sidebar item) onto another pane relocates it. The dragged pane detaches from its current position in the tree — its sibling is promoted to fill the freed space, identical to the collapse that already happens when that pane is closed (see below) — then grafts at the drop position per the same directional zone mapping `Drag to split` uses. The exact PTY session moves with it; nothing reconnects or respawns, same guarantee sidebar-sourced drags with a live session already make. Because `Split Pane Container` only ever renders the active tab's own pane tree, this is inherently confined to panes within that one tab — there is no cross-tab case to define, unlike sidebar-sourced drags (which can already target any pane in the active tab regardless of which tab the dragged *session* itself belongs to). A pane that is the sole pane in its tab (the `single` variant) has no other same-tab pane to drop onto and is therefore not a drag source at all — same "no drag source with zero possible outcomes" rule `Sidebar Project List Item` already applies to its `grouped` mode. Dropping outside any pane, or back onto the position it started from, is a no-op.
 - Dragging a divider resizes its two adjacent panes proportionally; other panes in the grid are unaffected.
-- Closing a pane with a live foreground process shows a confirmation before closing (PRD FR-08 edge case, exact confirmation copy is a `⚠️ TBD` in the PRD — use the Modal spec until that copy is finalized). If it's the tab's last remaining pane, closing it closes the tab itself, same as using Menu's "Close terminal" or a `Sidebar Session Sub-item`'s close button.
+- Closing a pane with a live foreground process shows the Close confirmation first (see Modal / Dialog, FR-27). If it's the tab's last remaining pane, closing it closes the tab itself, same as using Menu's "Close terminal" or a `Sidebar Session Sub-item`'s close button.
 - Only one pane can be "focused" at a time; clicking anywhere in a pane (including its terminal content) focuses it.
 
 ### Accessibility
@@ -566,6 +566,14 @@ Match and current-match colours belong to the terminal preset, not to app chrome
 |---|---|---|
 | form | Add/Edit Project | wider (480px), scrollable body if content exceeds viewport |
 | confirm | Delete/close-with-running-process confirmations | narrower (360px), no scroll, primary button is `danger` variant when the action is destructive |
+
+**Close confirmation (v3.36, FR-27)**, a `confirm` dialog that the backdrop does not dismiss:
+- Title: "Close this terminal?" or "Close Terminal Navigator?". Buttons: Cancel, then `danger` "Close terminal" or "Close app". Escape and ✕ mean Cancel. The danger button never has the initial focus.
+- One program: "**vim** is still running and will be stopped." Several: "3 programs are still running: **vim, node**. They will be stopped." Each name once, never its arguments.
+- Afterwards the keyboard is back in the active terminal.
+- Delete project adds: "Its terminals will be closed. Still running there: **node**."
+
+**Focus (v3.36, all dialogs):** pressing the mouse on the backdrop does not take the focus out of the dialog, so Escape and Tab keep working.
 
 ### Sizes
 | Size | Width | Max-height |

@@ -1,3 +1,4 @@
+mod close_guard;
 mod command_runner;
 mod commands;
 mod config_sync;
@@ -86,6 +87,7 @@ pub fn run() {
                 session_latest: Mutex::new(None),
             });
             app.manage(Notifier::default());
+            app.manage(close_guard::CloseGuard::default());
             app.manage(RemoteAccess::new(
                 Box::new(commands::AppRemoteHost(app.handle().clone())),
                 data_dir.join("remote.json"),
@@ -124,8 +126,11 @@ pub fn run() {
         .on_window_event(|window, event| {
             // FR-19 (ADR-0015): flush the layout on *any* close path, while
             // the PTYs still exist to be asked for their live cwd.
-            if let tauri::WindowEvent::CloseRequested { .. } = event {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 commands::flush_session_on_close(&window.state::<AppState>());
+                if !commands::may_close(window.app_handle()) {
+                    api.prevent_close();
+                }
             }
             if let tauri::WindowEvent::Focused(true) = event {
                 window.state::<Notifier>().window_gained_focus();
@@ -150,6 +155,8 @@ pub fn run() {
             commands::write_terminal,
             commands::resize_terminal,
             commands::close_terminal,
+            commands::running_commands,
+            commands::answer_close,
             commands::export_config,
             commands::import_config,
             commands::path_exists,

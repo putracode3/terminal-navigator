@@ -593,6 +593,23 @@ impl PtyManager {
             .collect()
     }
 
+    /// FR-27: names of the programs that closing these sessions (all of them
+    /// for `None`) would stop, one per session. A shell at its prompt is none.
+    pub fn running_commands(&self, only: Option<&[Uuid]>) -> Vec<String> {
+        let sessions = self.sessions.lock().unwrap();
+        sessions
+            .iter()
+            .filter(|(id, _)| only.is_none_or(|only| only.contains(id)))
+            .filter_map(|(_, session)| {
+                let shell = session.child.process_id()? as i32;
+                match foreground_group(session.master.as_ref()) {
+                    Some(group) if group != shell => command_watch::process_name(group),
+                    _ => command_watch::stopped_job(shell),
+                }
+            })
+            .collect()
+    }
+
     /// Tears down exactly this session — never affects any other pane's session.
     /// May take a moment: `kill` gives the shell a grace period (~200 ms) to
     /// exit. That wait happens after `sessions` is released, so it never holds
@@ -1107,6 +1124,49 @@ mod tests {
         std::thread::sleep(Duration::from_millis(1200));
         assert!(manager.finished_commands(Instant::now(), Duration::ZERO).is_empty());
         manager.close(session_id).unwrap();
+    }
+
+    /// FR-27, against a real shell.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn running_commands_names_foreground_and_stopped_programs_only() {
+        let manager = PtyManager::new();
+        let dir = tempdir().unwrap();
+        let (busy, idle) = (Uuid::new_v4(), Uuid::new_v4());
+        for id in [busy, idle] {
+            manager.spawn(id, dir.path(), |_| {}, || {}).unwrap();
+        }
+        let wait_for = |expected: &[&str]| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            // Shell startup files run programs of their own, so it has to stay so.
+            let mut since = None;
+            while Instant::now() < deadline {
+                if manager.running_commands(None) == expected {
+                    if since.get_or_insert_with(Instant::now).elapsed() > Duration::from_millis(500) {
+                        return;
+                    }
+                } else {
+                    since = None;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            panic!("expected {expected:?}, got {:?}", manager.running_commands(None));
+        };
+        wait_for(&[]);
+        manager.write(busy, "sleep 60\n").unwrap();
+        wait_for(&["sleep"]);
+        assert_eq!(manager.running_commands(Some(&[busy])), ["sleep"]);
+        assert!(manager.running_commands(Some(&[idle])).is_empty());
+
+        manager.write(busy, "\x1a").unwrap(); // Ctrl+Z
+        wait_for(&["sleep"]);
+        manager.write(busy, "kill -9 %1\n").unwrap();
+        wait_for(&[]);
+        manager.write(busy, "sleep 60 &\n").unwrap();
+        wait_for(&[]);
+        for id in [busy, idle] {
+            manager.close(id).unwrap();
+        }
     }
 
     #[test]

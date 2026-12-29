@@ -11,12 +11,14 @@
 		SIDEBAR_WIDTH_MAX,
 		SIDEBAR_WIDTH_MIN,
 	} from "$lib/stores/settings.svelte";
-	import { terminalStore, type TabState } from "$lib/stores/terminal.svelte";
+	import { closeGuard } from "$lib/stores/close-guard.svelte";
+	import { sessionIdsOf, terminalStore, type TabState } from "$lib/stores/terminal.svelte";
 	import { filterProjects } from "$lib/project-filter";
 	import type { SidebarDropBand } from "$lib/sidebar-drop-zones";
 	import {
 		deleteProject,
 		closeTerminal,
+		runningCommands,
 		errorMessage,
 		mergeProjects,
 		moveProject,
@@ -125,6 +127,24 @@
 		editingProject = undefined;
 		addToFolder = folder;
 		formOpen = true;
+	}
+
+	/** FR-27: asks first if a program is still running in that session. */
+	function requestCloseSession(tabId: string) {
+		const tab = terminalStore.tabs.find((t) => t.id === tabId);
+		if (tab) closeGuard.closeTerminals(sessionIdsOf(tab), () => closeSession(tabId));
+	}
+
+	/** What deleting the project in question would stop. */
+	let deleteStops = $state<string[]>([]);
+	async function askDelete(project: ProjectDto) {
+		deleteError = "";
+		deleteStops = [];
+		pendingDelete = project;
+		const ids = sessionsFor(project).flatMap(sessionIdsOf);
+		if (ids.length === 0) return;
+		const programs = await runningCommands(ids).catch(() => []);
+		if (pendingDelete === project) deleteStops = [...new Set(programs)];
 	}
 
 	/** Closes exactly one session: tears down its PTY(s) via the backend,
@@ -407,13 +427,10 @@
 		onOpen={() => onOpenProject(project)}
 		onForceNewTab={() => onForceNewTab(project)}
 		onSwitchSession={(tabId) => terminalStore.setActiveTab(tabId)}
-		onCloseTerminal={() => sessions[0] && closeSession(sessions[0].id)}
-		onCloseSession={(tabId) => closeSession(tabId)}
+		onCloseTerminal={() => sessions[0] && requestCloseSession(sessions[0].id)}
+		onCloseSession={requestCloseSession}
 		onEdit={() => openEditForm(project)}
-		onDelete={() => {
-			pendingDelete = project;
-			deleteError = "";
-		}}
+		onDelete={() => askDelete(project)}
 		onDragStart={() => {
 			if (sessions.length === 0) terminalStore.startDraggingSpawn(project.id, project.name, project.path);
 			else terminalStore.startDraggingTab(sessions[0].id);
@@ -522,6 +539,9 @@
 			Delete <strong>{pendingDelete?.name}</strong>? This removes it from Terminal Navigator only —
 			the project folder on disk is not affected.
 		</p>
+		{#if deleteStops.length > 0}
+			<p>Its terminals will be closed. Still running there: <strong>{deleteStops.join(", ")}</strong>.</p>
+		{/if}
 		{#if deleteError}<p class="error">{deleteError}</p>{/if}
 	{/snippet}
 	{#snippet footer()}

@@ -40,6 +40,12 @@
 		);
 	}
 
+	// Pressing the mouse beside the dialog would move the focus out of it, and
+	// Escape and Tab would no longer reach it.
+	function keepFocusInside(e: MouseEvent) {
+		if (e.target === e.currentTarget) e.preventDefault();
+	}
+
 	function handleKeydown(e: KeyboardEvent) {
 		if (e.key === "Escape") {
 			e.stopPropagation();
@@ -66,6 +72,7 @@
 	<div
 		class="backdrop"
 		onclick={() => closeOnBackdropClick && onClose()}
+		onmousedown={keepFocusInside}
 		role="presentation"
 	>
 		<div

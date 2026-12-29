@@ -72,6 +72,20 @@ pub fn is_stopped(pid: i32) -> bool {
         .is_ok_and(|stat| stat.rsplit_once(") ").is_some_and(|(_, rest)| rest.starts_with('T')))
 }
 
+/// A program of this shell that Ctrl+Z has stopped. Background jobs are not
+/// reported: shell plugins keep helpers running there.
+#[cfg(target_os = "linux")]
+pub fn stopped_job(shell: i32) -> Option<String> {
+    let children = std::fs::read_to_string(format!("/proc/{shell}/task/{shell}/children")).ok()?;
+    let stopped = children.split_whitespace().filter_map(|pid| pid.parse().ok()).find(|pid| is_stopped(*pid))?;
+    process_name(stopped)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn stopped_job(_shell: i32) -> Option<String> {
+    None
+}
+
 #[cfg(not(target_os = "linux"))]
 pub fn process_name(_pid: i32) -> Option<String> {
     None

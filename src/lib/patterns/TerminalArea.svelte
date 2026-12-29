@@ -3,12 +3,19 @@
 	import SplitPaneContainer from "$lib/components/SplitPaneContainer.svelte";
 	import { terminalStore, type SplitDirection, type DropZone } from "$lib/stores/terminal.svelte";
 	import { closeTerminal, splitPane as splitPaneApi, openTerminal, errorMessage } from "$lib/api";
+	import { closeGuard } from "$lib/stores/close-guard.svelte";
 	import { settingsStore } from "$lib/stores/settings.svelte";
 	import { appStore } from "$lib/stores/app.svelte";
 	import { matchesCombo } from "$lib/keybindings";
 	import { disposeTerminalHandle } from "$lib/terminal-registry";
 
-	async function handleClosePane(tabId: string, sessionId: string) {
+	function handleClosePane(tabId: string, sessionId: string) {
+		return closeGuard.closeTerminals([sessionId], () => closePane(tabId, sessionId));
+	}
+
+	async function closePane(tabId: string, sessionId: string) {
+		// It may have been closed another way while the question was open.
+		if (terminalStore.getPaneCwd(tabId, sessionId) === undefined) return;
 		const { closedSessionIds } = terminalStore.closePane(tabId, sessionId);
 		for (const id of closedSessionIds) {
 			try {

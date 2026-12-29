@@ -266,6 +266,11 @@ function collectLeafIds(node: PaneNode): string[] {
 	return node.type === "leaf" ? [node.sessionId] : node.children.flatMap(collectLeafIds);
 }
 
+/** The sessions of all panes in a tab. */
+export function sessionIdsOf(tab: TabState): string[] {
+	return collectLeafIds(tab.root);
+}
+
 function findLeaf(node: PaneNode, sessionId: string): LeafPane | undefined {
 	if (node.type === "leaf") return node.sessionId === sessionId ? node : undefined;
 	for (const child of node.children) {

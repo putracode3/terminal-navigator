@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 use uuid::Uuid;
 
+use crate::close_guard::{CloseGuard, BLOCKED_EVENT};
 use crate::config_sync;
 use crate::error::AppError;
 use crate::notifier::Notifier;
@@ -512,6 +513,36 @@ pub fn close_terminal(session_id: String, state: State<AppState>) -> Result<(), 
     let session_id = parse_uuid(&session_id)?;
     state.pty_manager.close(session_id)?;
     Ok(())
+}
+
+/// FR-27: names of the programs that closing these terminals would stop.
+#[tauri::command(async)]
+pub fn running_commands(session_ids: Vec<String>, state: State<AppState>) -> Result<Vec<String>, AppError> {
+    let ids = session_ids.iter().map(|id| parse_uuid(id)).collect::<Result<Vec<_>, _>>()?;
+    Ok(state.pty_manager.running_commands(Some(&ids)))
+}
+
+/// FR-27: called for every attempt to close the window. If programs are
+/// running, has the frontend ask and says no for now.
+pub fn may_close(app: &AppHandle) -> bool {
+    let running = app.state::<AppState>().pty_manager.running_commands(None);
+    if app.state::<CloseGuard>().may_close(!running.is_empty(), Instant::now()) {
+        return true;
+    }
+    // If nobody can be asked, closing is what was requested.
+    app.emit(BLOCKED_EVENT, running).is_err()
+}
+
+/// FR-27: the user's answer to that question.
+#[tauri::command]
+pub fn answer_close(close: bool, app: AppHandle, window: tauri::WebviewWindow) -> Result<(), AppError> {
+    if !close {
+        app.state::<CloseGuard>().declined();
+        return Ok(());
+    }
+    // The programs may have changed directory since the question was asked.
+    flush_session_on_close(&app.state::<AppState>());
+    window.destroy().map_err(|e| AppError { kind: "window", message: e.to_string() })
 }
 
 /// Copies the current data file to `destination` (FR-07).

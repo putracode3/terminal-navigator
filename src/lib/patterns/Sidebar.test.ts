@@ -5,6 +5,7 @@ import { tick } from "svelte";
 const deleteProjectMock = vi.fn();
 const pathExistsMock = vi.fn();
 const getGitDirtyMock = vi.fn();
+const runningCommandsMock = vi.fn().mockResolvedValue([]);
 const closeTerminalMock = vi.fn();
 const mergeProjectsMock = vi.fn();
 const moveProjectMock = vi.fn();
@@ -22,6 +23,7 @@ vi.mock("$lib/api", async (importOriginal) => {
 		pathExists: (...args: unknown[]) => pathExistsMock(...args),
 		getGitDirty: (...args: unknown[]) => getGitDirtyMock(...args),
 		closeTerminal: (...args: unknown[]) => closeTerminalMock(...args),
+		runningCommands: (...args: unknown[]) => runningCommandsMock(...args),
 		mergeProjects: (...args: unknown[]) => mergeProjectsMock(...args),
 		moveProject: (...args: unknown[]) => moveProjectMock(...args),
 		reorderFolder: (...args: unknown[]) => reorderFolderMock(...args),
@@ -32,6 +34,7 @@ vi.mock("$lib/api", async (importOriginal) => {
 });
 
 import Sidebar from "./Sidebar.svelte";
+import { closeGuard } from "$lib/stores/close-guard.svelte";
 import ProjectStatus from "./ProjectStatus.svelte";
 import { appStore } from "$lib/stores/app.svelte";
 import { terminalStore } from "$lib/stores/terminal.svelte";
@@ -1034,5 +1037,39 @@ describe("Sidebar — invalid-path and git-changes filters (v3.18)", () => {
 
 		release(false);
 		expect(await screen.findByText("No projects match these filters.")).toBeInTheDocument();
+	});
+});
+
+describe("closing with programs running (FR-27)", () => {
+	beforeEach(() => {
+		appStore.entries = [projectEntry({ id: "a", name: "demo", path: "/tmp/demo" })];
+		terminalStore.tabs = [];
+		closeTerminalMock.mockClear();
+	});
+
+	it("asks before the row's close button ends a session, about all its panes", async () => {
+		const tab = terminalStore.openTab("a", "demo", "/tmp/demo");
+		terminalStore.splitPane(tab.id, tab.focusedPaneId, "row", "/tmp/demo");
+		runningCommandsMock.mockResolvedValueOnce(["vim"]);
+		render(Sidebar, { props: { onOpenProject: vi.fn(), onForceNewTab: vi.fn() } });
+
+		await fireEvent.click(screen.getByRole("button", { name: "Close demo terminal" }));
+		await vi.waitFor(() => expect(closeGuard.question?.programs).toEqual(["vim"]));
+		expect(runningCommandsMock.mock.lastCall![0]).toHaveLength(2);
+		expect(terminalStore.tabs).toHaveLength(1);
+
+		await closeGuard.answer(true);
+		expect(closeTerminalMock).toHaveBeenCalledTimes(2);
+		expect(terminalStore.tabs).toHaveLength(0);
+	});
+
+	it("says what deleting the project would stop", async () => {
+		terminalStore.openTab("a", "demo", "/tmp/demo");
+		runningCommandsMock.mockResolvedValueOnce(["node", "node"]);
+		render(Sidebar, { props: { onOpenProject: vi.fn(), onForceNewTab: vi.fn() } });
+		await fireEvent.click(screen.getByLabelText("More actions for demo"));
+		await fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+		expect(await screen.findByText("node")).toBeInTheDocument();
+		expect(screen.getByRole("dialog")).toHaveTextContent("Its terminals will be closed. Still running there: node.");
 	});
 });

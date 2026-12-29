@@ -172,6 +172,17 @@ export function closeTerminal(sessionId: string): Promise<void> {
 	return invoke("close_terminal", { sessionId });
 }
 
+/** FR-27: names of the programs running in these terminals, one per terminal;
+ *  terminals showing a prompt are left out. */
+export function runningCommands(sessionIds: string[]): Promise<string[]> {
+	return invoke("running_commands", { sessionIds });
+}
+
+/** FR-27: the user's answer to the backend's `close-blocked` event. */
+export function answerClose(close: boolean): Promise<void> {
+	return invoke("answer_close", { close });
+}
+
 export function exportConfig(destination: string): Promise<void> {
 	return invoke("export_config", { destination });
 }

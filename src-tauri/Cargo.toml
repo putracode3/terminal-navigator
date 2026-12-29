@@ -1,6 +1,6 @@
 [package]
 name = "terminal-navigator"
-version = "0.2.3"
+version = "0.3.0"
 description = "Project launcher + terminal for local projects"
 authors = ["Denny Setia Wisnugraha"]
 edition = "2021"

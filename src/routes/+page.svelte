@@ -4,6 +4,7 @@
 	import Sidebar from "$lib/patterns/Sidebar.svelte";
 	import TerminalArea from "$lib/patterns/TerminalArea.svelte";
 	import TitleBar from "$lib/patterns/TitleBar.svelte";
+	import CloseConfirm from "$lib/patterns/CloseConfirm.svelte";
 	import RemotePairPrompt from "$lib/patterns/RemotePairPrompt.svelte";
 	import ProjectStatus from "$lib/patterns/ProjectStatus.svelte";
 	import WindowResizeHandles from "$lib/components/WindowResizeHandles.svelte";
@@ -11,6 +12,7 @@
 	import { terminalStore } from "$lib/stores/terminal.svelte";
 	import { settingsStore } from "$lib/stores/settings.svelte";
 	import { launchWorkspace } from "$lib/launch";
+	import { closeGuard } from "$lib/stores/close-guard.svelte";
 	import { remoteStore } from "$lib/stores/remote.svelte";
 	import { startCommandNotifications } from "$lib/command-notify";
 	import { initStore, openTerminal, errorMessage, isAppError, type ProjectDto } from "$lib/api";
@@ -28,6 +30,10 @@
 
 	onMount(() => {
 		startCommandNotifications().catch((err) => console.error("command notifications unavailable:", errorMessage(err)));
+	});
+
+	onMount(() => {
+		closeGuard.start().catch((err) => console.error("close question unavailable:", errorMessage(err)));
 	});
 
 	onMount(() => {
@@ -106,6 +112,7 @@
 </div>
 
 <RemotePairPrompt />
+<CloseConfirm />
 <WindowResizeHandles />
 
 <style>
