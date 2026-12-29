@@ -314,6 +314,8 @@ enum FromPhone {
     Lock,
     /// For the terminal on screen.
     Input { data: String },
+    /// Rows and columns for the terminal on screen; `null` gives it back.
+    Fit { size: Option<(u16, u16)> },
 }
 
 #[derive(Serialize)]
@@ -419,6 +421,19 @@ async fn view(shared: &Shared, socket: &mut WebSocket, session: Uuid) -> Result<
     Ok(Some(Viewing { session, events, included: seq }))
 }
 
+/// The terminal that has this phone's size. Dropping it gives the size back,
+/// so that happens however the connection ends.
+struct Fitted<'a>(&'a Shared, Uuid);
+
+impl Drop for Fitted<'_> {
+    fn drop(&mut self) {
+        self.0.host.fit(self.1, None);
+    }
+}
+
+const ROWS: std::ops::RangeInclusive<u16> = 2..=500;
+const COLS: std::ops::RangeInclusive<u16> = 10..=500;
+
 /// Whether one connection may type, and since when it has not.
 #[derive(Default)]
 struct Typing(Option<Instant>);
@@ -435,6 +450,8 @@ impl Typing {
 
 async fn talk(shared: &Shared, mut socket: WebSocket) -> Result<(), ()> {
     let mut typing = Typing::default();
+    // Only while typing is unlocked: it changes the desktop's terminal.
+    let mut fitted: Option<Fitted> = None;
     let mut viewing: Option<Viewing> = None;
     let mut told: Option<Vec<RemoteTab>> = None;
     let mut tick = tokio::time::interval(TICK);
@@ -447,17 +464,24 @@ async fn talk(shared: &Shared, mut socket: WebSocket) -> Result<(), ()> {
                 match message.ok_or(())?.map_err(|_| ())? {
                     Message::Text(text) => match serde_json::from_str(&text) {
                         Ok(FromPhone::Open { session }) => {
+                            if fitted.as_ref().is_some_and(|f| f.1 != session) {
+                                fitted = None;
+                            }
                             // Before the new one, so only one is ever subscribed.
                             drop(viewing.take());
                             viewing = view(shared, &mut socket, session).await?;
                         }
-                        Ok(FromPhone::Close) => viewing = None,
+                        Ok(FromPhone::Close) => {
+                            viewing = None;
+                            fitted = None;
+                        }
                         Ok(FromPhone::Unlock) => {
                             typing = Typing(Some(Instant::now()));
                             tell(&mut socket, ToPhone::Typing { on: true }).await?;
                         }
                         Ok(FromPhone::Lock) => {
                             typing = Typing::default();
+                            fitted = None;
                             tell(&mut socket, ToPhone::Typing { on: false }).await?;
                         }
                         Ok(FromPhone::Input { data }) if typing.allowed() => {
@@ -466,8 +490,17 @@ async fn talk(shared: &Shared, mut socket: WebSocket) -> Result<(), ()> {
                                 shared.host.type_into(session, &data);
                             }
                         }
-                        Ok(FromPhone::Input { .. }) => {
+                        Ok(FromPhone::Fit { size: None }) => fitted = None,
+                        Ok(FromPhone::Fit { size: Some((rows, cols)) }) if typing.allowed() => {
+                            if let Some(Viewing { session, .. }) = viewing {
+                                let size = (rows.clamp(*ROWS.start(), *ROWS.end()), cols.clamp(*COLS.start(), *COLS.end()));
+                                shared.host.fit(session, Some(size));
+                                fitted.get_or_insert_with(|| Fitted(shared, session));
+                            }
+                        }
+                        Ok(FromPhone::Input { .. } | FromPhone::Fit { .. }) => {
                             typing = Typing::default();
+                            fitted = None;
                             tell(&mut socket, ToPhone::Typing { on: false }).await?;
                         }
                         Err(_) => return Err(()),
@@ -505,6 +538,7 @@ async fn talk(shared: &Shared, mut socket: WebSocket) -> Result<(), ()> {
                 }
                 if typing.expired() {
                     typing = Typing::default();
+                    fitted = None;
                     tell(&mut socket, ToPhone::Typing { on: false }).await?;
                 }
                 let tabs = shared.host.workspace();

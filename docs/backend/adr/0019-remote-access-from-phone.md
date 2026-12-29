@@ -1,6 +1,6 @@
 # ADR-0019: Remote access from a phone: a web page served over Tailscale, with per-device pairing
 
-- **Status:** accepted by the author 2026-12-29 (Tailscale, web page first, typing included). Steps 1 and 2 of Delivery are built, and of step 3 everything but "fit to phone".
+- **Status:** accepted by the author 2026-12-29 (Tailscale, web page first, typing included). Steps 1 to 3 of Delivery are built.
 - **Date:** 2026-12-29
 - **Drivers:** FR-24 (draft), NFR-3 (no transmission of project data), NFR-6 (well-documented libraries), NFR-7, CON-1, CON-4
 
@@ -54,7 +54,7 @@ How it works:
 - Output batches are numbered per session, and the desktop counts them as they arrive. A snapshot says which batch it ends with, so the phone continues with exactly the next one: nothing missing, nothing twice.
 - `tailscale serve` runs in the foreground as a child process that Linux ends together with the app, so nothing stays published after the app is gone, not even after a crash. HTTPS port 8443, to leave the user's own 443 alone.
 - Switched off again at every launch.
-- **Size:** the phone shows the desktop's grid, with zoom and pan. "Fit to phone" resizes the pane while the phone is connected and restores it afterwards.
+- **Size:** the phone shows the desktop's grid, with zoom and pan. While typing is unlocked, "Fit" gives the terminal the phone's rows and columns instead. The pane gets its size back when the phone releases it, typing locks, the phone opens another terminal or its connection ends in any way, or the user clicks "Restore" in the pane.
 - A row of keys the phone keyboard lacks: Esc, Tab, Ctrl, arrows.
 - The phone does not use xterm.js for input. It would answer programs' questions (cursor position, terminal type) a second time, and it does not follow the corrections phone keyboards make. A hidden text field is compared with what it held before, and the difference is sent as backspaces and text.
 
@@ -64,7 +64,7 @@ How it works:
 |---|---|---|
 | 1 (done) | Output to several receivers, snapshots. No network code | yes |
 | 2 (done) | Server, pairing, view only | yes: watching a build from the phone |
-| 3 (typing, key row and audit done; fit to phone open) | Typing, key row, fit to phone; security audit | yes: the complete feature |
+| 3 (done) | Typing, key row, fit to phone; security audit | yes: the complete feature |
 | 4 | Optional APK with notifications (builds on FR-22) | — |
 
 ## Consequences

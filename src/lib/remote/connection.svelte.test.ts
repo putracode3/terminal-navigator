@@ -211,4 +211,39 @@ describe("typing", () => {
 			expect(JSON.stringify({ type: "input", data: "\x1b".repeat(part.length) }).length).toBeLessThan(65536);
 		}
 	});
+
+	it("asks for a size only while typing, and forgets it with it", async () => {
+		await connected();
+		connection.fit({ rows: 30, cols: 45 });
+		expect(connection.fitted).toBe(false);
+		connection.setTyping(true);
+		connection.fit({ rows: 30, cols: 45 });
+		expect(connection.fitted).toBe(true);
+		expect(socket().sent.slice(1)).toEqual([{ type: "fit", size: [30, 45] }]);
+		socket().says({ type: "typing", on: false });
+		expect(connection.fitted).toBe(false);
+	});
+
+	it("notices when the computer takes its own size back, not when sizes overlap", async () => {
+		await connected();
+		connection.setTyping(true);
+		const resized = (rows: number, cols: number) => socket().says({ type: "resized", session: "a", rows, cols });
+		connection.fit({ rows: 30, cols: 45 });
+		connection.fit({ rows: 15, cols: 45 });
+		resized(30, 45);
+		resized(15, 45);
+		resized(15, 45);
+		expect(connection.fitted).toBe(true);
+		resized(40, 120);
+		expect(connection.fitted).toBe(false);
+	});
+
+	it("gives the size back on request", async () => {
+		await connected();
+		connection.setTyping(true);
+		connection.fit({ rows: 30, cols: 45 });
+		connection.fit(null);
+		expect(connection.fitted).toBe(false);
+		expect(socket().sent.at(-1)).toEqual({ type: "fit", size: null });
+	});
 });

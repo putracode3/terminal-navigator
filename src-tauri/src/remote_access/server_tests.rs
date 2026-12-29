@@ -23,6 +23,7 @@ struct Desktop {
     requests: Mutex<Vec<Uuid>>,
     ended: Mutex<bool>,
     typed: Mutex<Vec<(Uuid, String)>>,
+    sizes: Mutex<Vec<(Uuid, Option<(u16, u16)>)>>,
 }
 
 struct Host(Arc<Desktop>, Uuid);
@@ -45,6 +46,9 @@ impl RemoteHost for Host {
         self.0.requests.lock().unwrap().push(request);
     }
     fn changed(&self) {}
+    fn fit(&self, session: Uuid, size: Option<(u16, u16)>) {
+        self.0.sizes.lock().unwrap().push((session, size));
+    }
     fn type_into(&self, session: Uuid, data: &str) {
         self.0.typed.lock().unwrap().push((session, data.into()));
     }
@@ -440,4 +444,65 @@ async fn unlocking_counts_for_one_connection_and_the_terminal_on_screen() {
     say(&mut unlocked, r#"{"type":"lock"}"#).await;
     assert_eq!(next(&mut unlocked).await["on"], false);
     assert!(f.desktop.typed().is_empty());
+}
+
+impl Fixture {
+    /// Every size the desktop has been asked for, once there are `count`.
+    async fn sizes(&self, count: usize) -> Vec<Option<(u16, u16)>> {
+        eventually(|| {
+            let sizes = self.desktop.sizes.lock().unwrap();
+            assert!(sizes.len() <= count, "{sizes:?}");
+            assert!(sizes.iter().all(|(session, _)| *session == self.session));
+            (sizes.len() == count).then(|| sizes.iter().map(|(_, size)| *size).collect())
+        })
+        .await
+    }
+
+    /// A phone that may type and whose size the terminal has.
+    async fn fitted(&self) -> Phone {
+        let mut phone = self.viewing("$ ", 0).await;
+        say(&mut phone, r#"{"type":"unlock"}"#).await;
+        assert_eq!(next(&mut phone).await["on"], true);
+        say(&mut phone, r#"{"type":"fit","size":[30,45]}"#).await;
+        assert_eq!(self.sizes(1).await, [Some((30, 45))]);
+        phone
+    }
+}
+
+#[tokio::test]
+async fn a_phone_resizes_a_terminal_only_after_unlocking() {
+    let f = Fixture::new().await;
+    let mut phone = f.viewing("$ ", 0).await;
+    say(&mut phone, r#"{"type":"fit","size":[30,45]}"#).await;
+    assert_eq!(next(&mut phone).await, serde_json::json!({"type": "typing", "on": false}));
+    assert!(f.desktop.sizes.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_terminal_gets_its_size_back_when_the_phone_is_done_with_it() {
+    // By asking, locking, leaving the terminal, and waiting without input.
+    for end in [r#"{"type":"fit","size":null}"#, r#"{"type":"lock"}"#, r#"{"type":"close"}"#, r#"{"type":"input","data":"a"}"#] {
+        let f = Fixture::new().await;
+        let mut phone = f.fitted().await;
+        say(&mut phone, end).await;
+        assert_eq!(f.sizes(2).await[1], None, "{end}");
+    }
+    let f = Fixture::new().await;
+    let phone = f.fitted().await;
+    drop(phone);
+    assert_eq!(f.sizes(2).await[1], None, "hanging up");
+
+    let mut f = Fixture::new().await;
+    let _phone = f.fitted().await;
+    drop(f.stop.take());
+    assert_eq!(f.sizes(2).await[1], None, "switching off");
+}
+
+#[tokio::test]
+async fn a_new_size_replaces_the_old_one_and_stays_within_reason() {
+    let f = Fixture::new().await;
+    let mut phone = f.fitted().await;
+    say(&mut phone, r#"{"type":"fit","size":[15,45]}"#).await;
+    say(&mut phone, r#"{"type":"fit","size":[0,65535]}"#).await;
+    assert_eq!(f.sizes(3).await[1..], [Some((15, 45)), Some((2, 500))]);
 }

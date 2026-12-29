@@ -2,6 +2,7 @@
 // says when to read it again.
 import { listen } from "@tauri-apps/api/event";
 import { errorMessage, remoteDeliverSnapshot, remoteStatus, type RemoteStatusDto } from "$lib/api";
+import { setPhoneSize } from "$lib/phone-size.svelte";
 import { takeSnapshot } from "$lib/remote-snapshot";
 
 class RemoteStore {
@@ -21,6 +22,9 @@ class RemoteStore {
 	async start(): Promise<void> {
 		const report = (err: unknown) => console.error("remote access:", errorMessage(err));
 		await listen("remote-changed", () => this.refresh().catch(report));
+		await listen<{ sessionId: string; size: [number, number] | null }>("remote-fit", ({ payload: { sessionId, size } }) =>
+			setPhoneSize(sessionId, size && { rows: size[0], cols: size[1] }),
+		);
 		await listen<{ requestId: string; sessionId: string }>("remote-snapshot", async ({ payload }) => {
 			try {
 				const snapshot = await takeSnapshot(payload.sessionId);

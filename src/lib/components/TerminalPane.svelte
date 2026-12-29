@@ -4,7 +4,9 @@
 	import { writeText, readText } from "@tauri-apps/plugin-clipboard-manager";
 	import { Terminal } from "@xterm/xterm";
 	import { FitAddon } from "@xterm/addon-fit";
+	import Button from "./Button.svelte";
 	import { fitTerminal } from "$lib/terminal-fit";
+	import { phoneSize, setPhoneSize } from "$lib/phone-size.svelte";
 	import { preserveSoftWrapOnErase } from "$lib/terminal-wrap";
 	import { WebLinksAddon } from "@xterm/addon-web-links";
 	import { SearchAddon } from "@xterm/addon-search";
@@ -96,6 +98,14 @@
 		return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 	}
 
+	/** The pane's size, unless a phone is using this terminal (FR-24). */
+	function sizeTerminal() {
+		if (!term || !fitAddon) return;
+		const size = phoneSize(sessionId);
+		if (size) term.resize(size.cols, size.rows);
+		else fitTerminal(term, fitAddon);
+	}
+
 	/** Shared by the terminal.zoomIn/zoomOut keybindings (below) and the
 	 *  Ctrl+Scroll gesture (template) — clamped so it can't reach a
 	 *  degenerate (unreadable, or 0-row/0-col) size. Re-fits and reports the
@@ -109,7 +119,7 @@
 		fontSize = next;
 		handle.fontSize = next;
 		term.options.fontSize = fontSize;
-		fitTerminal(term, fitAddon);
+		sizeTerminal();
 		resizeTerminal(sessionId, term.rows, term.cols).catch((err) =>
 			console.error(`resizeTerminal(${sessionId}) failed:`, err),
 		);
@@ -379,8 +389,9 @@
 		// notification for the real size, by which point `active` is already
 		// true again.
 		function reportResize() {
-			if (!fitAddon || !term || !active || !handle) return;
-			fitTerminal(term, fitAddon);
+			// A phone's size does not depend on the pane being laid out.
+			if (!fitAddon || !term || !handle || (!active && !phoneSize(sessionId))) return;
+			sizeTerminal();
 			resizeTerminal(sessionId, term.rows, term.cols)
 				.catch((err) => console.error(`resizeTerminal(${sessionId}) failed:`, err))
 				.finally(() => {
@@ -622,6 +633,11 @@
 	<div class="xterm-container" bind:this={containerEl}></div>
 	<Menu open={menuOpen} items={menuItems} anchorPosition={menuAnchor} onClose={() => (menuOpen = false)} />
 </div>
+{#if phoneSize(sessionId)}
+	<div class="phone-size">
+		<Button variant="secondary" size="sm" onclick={() => setPhoneSize(sessionId, null)}>Sized for your phone · Restore</Button>
+	</div>
+{/if}
 {#if findOpen}
 	<!-- Outside .pane: clicks and right-clicks here are not the terminal's. -->
 	<FindBar
@@ -667,6 +683,13 @@
 
 	.pane.focused {
 		border-color: var(--color-primary);
+	}
+
+	.phone-size {
+		position: absolute;
+		right: var(--space-2);
+		bottom: var(--space-2);
+		z-index: var(--z-sticky);
 	}
 
 	.xterm-container {

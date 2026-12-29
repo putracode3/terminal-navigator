@@ -22,6 +22,8 @@
 	const MAX_FONT = 24;
 	/** Smallest size "fit" picks by itself; wider grids are panned. */
 	const MIN_FIT_FONT = 8;
+	/** Smallest text when the computer's terminal takes the phone's shape. */
+	const MIN_FITTED_FONT = 12;
 
 	let scroller: HTMLDivElement;
 	let holder: HTMLDivElement;
@@ -76,7 +78,29 @@
 		if (atBottom) scroller.scrollTop = scroller.scrollHeight;
 	}
 
-	const zoom = (delta: number) => setFont((term?.options.fontSize ?? MIN_FIT_FONT) + delta);
+	function zoom(delta: number) {
+		setFont((term?.options.fontSize ?? MIN_FIT_FONT) + delta);
+		if (connection.fitted) requestSize();
+	}
+
+	/** As many rows and columns as the screen has room for. */
+	function requestSize() {
+		const screen = holder.querySelector<HTMLElement>(".xterm-screen");
+		if (!term || !screen?.offsetWidth) return;
+		connection.fit({
+			rows: Math.floor((scroller.clientHeight * term.rows) / screen.offsetHeight),
+			cols: Math.floor((scroller.clientWidth * term.cols) / screen.offsetWidth),
+		});
+	}
+
+	/** Without typing only the text changes; while typing the computer's
+	 *  terminal takes the phone's shape, so nothing needs panning. */
+	function onFit() {
+		if (!connection.typing) return fit();
+		if (connection.fitted) return connection.fit(null);
+		setFont(Math.max(MIN_FITTED_FONT, term?.options.fontSize ?? 0));
+		requestSize();
+	}
 
 	function fit() {
 		const width = holder.querySelector<HTMLElement>(".xterm-screen")?.offsetWidth;
@@ -121,7 +145,14 @@
 			if (performance.now() - typedAt < FOLLOW_MS) showCursor();
 		});
 		// The keyboard takes away the lower half of the screen.
-		const resized = new ResizeObserver(() => connection.typing && showCursor());
+		let settled: ReturnType<typeof setTimeout> | undefined;
+		const resized = new ResizeObserver(() => {
+			if (!connection.typing) return;
+			showCursor();
+			// Once, after the keyboard has finished sliding or the phone turning.
+			clearTimeout(settled);
+			settled = setTimeout(() => connection.fitted && requestSize(), 250);
+		});
 		resized.observe(scroller);
 		let first = true;
 		connection.view(session, {
@@ -144,19 +175,25 @@
 			scroller.removeEventListener("click", tapped);
 			following.dispose();
 			resized.disconnect();
+			clearTimeout(settled);
 			connection.leave();
 			t.dispose();
 		};
 	});
 </script>
 
-<header>
+<!-- Keeps the focus, and with it the phone's keyboard, where it is. -->
+<header role="toolbar" aria-label="Terminal" tabindex="-1" onmousedown={(e) => connection.typing && e.preventDefault()}>
 	<Button variant="ghost" ariaLabel="Back to the list" onclick={onBack}>←</Button>
 	<h1>{title}</h1>
 	<Button variant={connection.typing ? "primary" : "secondary"} ariaPressed={connection.typing} onclick={toggleTyping}>Type</Button>
 	<Button variant="ghost" ariaLabel="Smaller text" onclick={() => zoom(-1)}>A−</Button>
 	<Button variant="ghost" ariaLabel="Larger text" onclick={() => zoom(1)}>A+</Button>
-	<Button variant="ghost" onclick={fit}>Fit</Button>
+	<Button
+		variant={connection.fitted ? "primary" : "ghost"}
+		ariaPressed={connection.typing ? connection.fitted : undefined}
+		onclick={onFit}>Fit</Button
+	>
 </header>
 {#if connection.notice}
 	<p class="notice" role="status">

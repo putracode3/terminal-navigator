@@ -780,6 +780,14 @@ struct SnapshotRequest {
     session_id: String,
 }
 
+/// Rows and columns.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PhoneSize {
+    session_id: String,
+    size: Option<(u16, u16)>,
+}
+
 impl RemoteHost for AppRemoteHost {
     fn workspace(&self) -> Vec<RemoteTab> {
         let state = self.0.state::<AppState>();
@@ -799,6 +807,11 @@ impl RemoteHost for AppRemoteHost {
     fn type_into(&self, session: Uuid, data: &str) {
         // The terminal may just have ended; the phone hears about that anyway.
         let _ = self.0.state::<AppState>().pty_manager.write(session, data);
+    }
+
+    fn fit(&self, session: Uuid, size: Option<(u16, u16)>) {
+        // The pane decides its terminal's size, so it has to know.
+        let _ = self.0.emit("remote-fit", PhoneSize { session_id: session.to_string(), size });
     }
 
     fn changed(&self) {

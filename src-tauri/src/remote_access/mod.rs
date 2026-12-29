@@ -60,6 +60,9 @@ pub trait RemoteHost: Send + Sync + 'static {
     fn request_snapshot(&self, request: Uuid, session: Uuid);
     /// Keys typed on the phone.
     fn type_into(&self, session: Uuid, data: &str);
+    /// Gives the terminal this many rows and columns instead of its pane's;
+    /// `None` gives it back to the pane.
+    fn fit(&self, session: Uuid, size: Option<(u16, u16)>);
     /// `status()` may be different now.
     fn changed(&self);
     /// A file of the built frontend.

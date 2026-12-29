@@ -137,6 +137,7 @@ import { Terminal } from "@xterm/xterm";
 import { settingsStore } from "$lib/stores/settings.svelte";
 import { DEFAULT_KEYBINDINGS } from "$lib/keybindings";
 import { __resetTerminalRegistryForTests } from "$lib/terminal-registry";
+import { setPhoneSize } from "$lib/phone-size.svelte";
 import { terminalStore } from "$lib/stores/terminal.svelte";
 
 beforeEach(() => {
@@ -1129,5 +1130,51 @@ describe("TerminalPane — FR-23: synchronized input", () => {
 		await rerender({ ...base, sessionId: "s1", onToggleSync, synced: true });
 		await fireEvent.contextMenu(container.querySelector(".pane")!);
 		expect(screen.getByRole("menuitem", { name: "Stop typing into all panes" })).toBeInTheDocument();
+	});
+});
+
+describe("TerminalPane — FR-24: a phone's size", () => {
+	const mounted = async (props = {}) => {
+		const view = render(TerminalPane, { sessionId: "s1", onFocus: vi.fn(), onExit: vi.fn(), ...props });
+		await vi.runAllTimersAsync();
+		fitMock.mockClear();
+		termInstance.resize.mockClear();
+		resizeTerminalMock.mockClear();
+		return view;
+	};
+
+	afterEach(() => setPhoneSize("s1", null));
+
+	it("takes the phone's size and keeps it when the pane itself changes", async () => {
+		await mounted();
+		setPhoneSize("s1", { rows: 30, cols: 45 });
+		expect(termInstance.resize).toHaveBeenCalledWith(45, 30);
+		expect(resizeTerminalMock).toHaveBeenCalledOnce();
+		resizeObserverCallback?.();
+		expect(fitMock).not.toHaveBeenCalled();
+	});
+
+	it("does so in a tab that is not on screen", async () => {
+		await mounted({ active: false });
+		setPhoneSize("s1", { rows: 30, cols: 45 });
+		expect(termInstance.resize).toHaveBeenCalledWith(45, 30);
+	});
+
+	it("fills the pane again afterwards", async () => {
+		await mounted();
+		setPhoneSize("s1", { rows: 30, cols: 45 });
+		setPhoneSize("s1", null);
+		expect(fitMock).toHaveBeenCalledOnce();
+		expect(resizeTerminalMock).toHaveBeenCalledTimes(2);
+	});
+
+	it("says why the terminal is small, and takes the size back on a click", async () => {
+		await mounted();
+		expect(screen.queryByRole("button", { name: /Sized for your phone/ })).toBeNull();
+		setPhoneSize("s1", { rows: 30, cols: 45 });
+		await vi.runAllTimersAsync();
+		await fireEvent.click(screen.getByRole("button", { name: /Sized for your phone/ }));
+		expect(fitMock).toHaveBeenCalledOnce();
+		expect(screen.queryByRole("button", { name: /Sized for your phone/ })).toBeNull();
 	});
 });

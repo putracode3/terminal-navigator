@@ -54,6 +54,13 @@ export class RemoteConnection {
 	 *  switches it off after 10 minutes without any (ADR-0019, rule 7). */
 	typing = $state(false);
 
+	/** Sizes asked for, from the one the terminal has to the newest. */
+	private sizes = $state<string[]>([]);
+	/** The terminal has, or is about to get, the size this phone asked for. */
+	get fitted(): boolean {
+		return this.typing && this.sizes.length > 0;
+	}
+
 	private socket: WebSocket | null = null;
 	private screen: Screen | null = null;
 	private retries = 0;
@@ -154,6 +161,7 @@ export class RemoteConnection {
 		}
 		if (message.type === "typing") {
 			this.typing = message.on;
+			if (!message.on) this.sizes = [];
 			return;
 		}
 		// Left over from the terminal looked at before.
@@ -167,11 +175,18 @@ export class RemoteConnection {
 				this.screen?.write(message.data);
 				break;
 			case "resized":
+				// A size this phone did not ask for: the computer took it back.
+				this.arrived(`${message.rows}x${message.cols}`);
 				this.screen?.resize(message.rows, message.cols);
 				break;
 			default:
 				this.notice = message.type;
 		}
+	}
+
+	private arrived(size: string): void {
+		const index = this.sizes.indexOf(size);
+		this.sizes = index < 0 ? [] : this.sizes.slice(index);
 	}
 
 	view(session: string, screen: Screen): void {
@@ -185,7 +200,15 @@ export class RemoteConnection {
 	setTyping(on: boolean): void {
 		if (this.phase !== "connected") return;
 		this.typing = on;
+		this.sizes = [];
 		this.send({ type: on ? "unlock" : "lock" });
+	}
+
+	/** Gives the terminal this size on the computer too, `null` its own again. */
+	fit(size: { rows: number; cols: number } | null): void {
+		if (!this.typing) return;
+		this.sizes = size ? [...this.sizes, `${size.rows}x${size.cols}`] : [];
+		this.send({ type: "fit", size: size && [size.rows, size.cols] });
 	}
 
 	/** To the terminal being looked at. */
@@ -202,6 +225,7 @@ export class RemoteConnection {
 
 	leave(): void {
 		this.session = null;
+		this.sizes = [];
 		this.screen = null;
 		this.notice = null;
 		this.send({ type: "close" });
