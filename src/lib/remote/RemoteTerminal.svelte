@@ -1,13 +1,15 @@
 <script lang="ts">
-	// FR-24 — one of the computer's terminals on the phone, view only. It keeps
+	// FR-24 — one of the computer's terminals on the phone. It keeps
 	// the computer's grid size; the phone zooms and pans instead.
-	import { onMount } from "svelte";
+	import { flushSync, onMount } from "svelte";
 	import { Terminal } from "@xterm/xterm";
 	import "@xterm/xterm/css/xterm.css";
 	import Button from "$lib/components/Button.svelte";
 	import { getThemePreset } from "$lib/theme-presets";
 	import type { RemoteConnection } from "./connection.svelte";
 	import { TouchScroll, followTouch } from "./touch-scroll";
+	import { reveal } from "./reveal";
+	import TypingKeys from "./TypingKeys.svelte";
 
 	let { connection, session, title, onBack }: {
 		connection: RemoteConnection;
@@ -23,7 +25,39 @@
 
 	let scroller: HTMLDivElement;
 	let holder: HTMLDivElement;
-	let term: Terminal | undefined;
+	let term = $state.raw<Terminal>();
+	let keys = $state<TypingKeys>();
+	let typedAt = -Infinity;
+	/** After typing, the screen follows the cursor for this long. */
+	const FOLLOW_MS = 1500;
+
+	function toggleTyping() {
+		connection.setTyping(!connection.typing);
+		if (!connection.typing) return;
+		// Now, not after the next frame: the keyboard opens only during a tap.
+		flushSync();
+		keys?.focus();
+	}
+
+	function send(data: string) {
+		typedAt = performance.now();
+		term?.scrollToBottom();
+		connection.input(data);
+	}
+
+	/** Moves the box as little as needed to show the cursor. */
+	function showCursor() {
+		const screen = holder.querySelector<HTMLElement>(".xterm-screen");
+		if (!term || !screen) return;
+		const { cursorX, cursorY } = term.buffer.active;
+		const [width, height] = [screen.offsetWidth / term.cols, screen.offsetHeight / term.rows];
+		scroller.scrollTop = reveal(cursorY * height, height, scroller.scrollTop, scroller.clientHeight);
+		scroller.scrollLeft = reveal(cursorX * width, width, scroller.scrollLeft, scroller.clientWidth, true);
+	}
+
+	$effect(() => {
+		if (term) term.options.cursorInactiveStyle = connection.typing ? "block" : "outline";
+	});
 
 	function setFont(size: number) {
 		if (!term) return;
@@ -63,7 +97,7 @@
 		});
 		term = t;
 		t.open(holder);
-		// Tapping must not bring up the keyboard: nothing can be typed.
+		// Typing goes through TypingKeys (see typed-text.ts).
 		if (t.textarea) t.textarea.disabled = true;
 		const stopTouch = followTouch(
 			scroller,
@@ -81,6 +115,14 @@
 				},
 			}),
 		);
+		const tapped = () => connection.typing && keys?.focus();
+		scroller.addEventListener("click", tapped);
+		const following = t.onWriteParsed(() => {
+			if (performance.now() - typedAt < FOLLOW_MS) showCursor();
+		});
+		// The keyboard takes away the lower half of the screen.
+		const resized = new ResizeObserver(() => connection.typing && showCursor());
+		resized.observe(scroller);
 		let first = true;
 		connection.view(session, {
 			reset(rows, cols, data) {
@@ -99,6 +141,9 @@
 		});
 		return () => {
 			stopTouch();
+			scroller.removeEventListener("click", tapped);
+			following.dispose();
+			resized.disconnect();
 			connection.leave();
 			t.dispose();
 		};
@@ -108,6 +153,7 @@
 <header>
 	<Button variant="ghost" ariaLabel="Back to the list" onclick={onBack}>←</Button>
 	<h1>{title}</h1>
+	<Button variant={connection.typing ? "primary" : "secondary"} ariaPressed={connection.typing} onclick={toggleTyping}>Type</Button>
 	<Button variant="ghost" ariaLabel="Smaller text" onclick={() => zoom(-1)}>A−</Button>
 	<Button variant="ghost" ariaLabel="Larger text" onclick={() => zoom(1)}>A+</Button>
 	<Button variant="ghost" onclick={fit}>Fit</Button>
@@ -122,6 +168,9 @@
 <div class="scroller" bind:this={scroller}>
 	<div class="holder" bind:this={holder}></div>
 </div>
+{#if connection.typing}
+	<TypingKeys bind:this={keys} {send} modes={() => term!.modes} />
+{/if}
 
 <style>
 	header {
@@ -166,5 +215,7 @@
 
 	.holder {
 		width: max-content;
+		/* Quick taps would select words and lines, which leads nowhere here. */
+		pointer-events: none;
 	}
 </style>

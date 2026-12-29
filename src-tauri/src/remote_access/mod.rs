@@ -58,6 +58,8 @@ pub trait RemoteHost: Send + Sync + 'static {
     fn watch(&self, session: Uuid, viewer: Viewer) -> bool;
     /// Asks the desktop for a snapshot; it arrives through `deliver_snapshot`.
     fn request_snapshot(&self, request: Uuid, session: Uuid);
+    /// Keys typed on the phone.
+    fn type_into(&self, session: Uuid, data: &str);
     /// `status()` may be different now.
     fn changed(&self);
     /// A file of the built frontend.

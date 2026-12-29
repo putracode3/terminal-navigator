@@ -6,6 +6,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.34 | 2026-12-29 | Added **FR-21 (Configurable Scrollback Length)** from the §4.3 backlog. The default rises from 1,000 to 5,000 lines. |
 | 1.33 | 2026-12-28 | Added **FR-20 (Find in Terminal)** from competitor research; the author delegated the choice of feature. §4.3 backlog refreshed: project search marked shipped, three candidates added from the same research. Header version corrected (it had stayed at 1.27). |
 | 1.32 | 2026-12-22 | FR-13 (no new FR): two more rebindable shortcuts per direct product request — toggle the Active-terminals filter (Alt+Shift+A) and clear the project search text (Ctrl+Shift+F; filters and focus unchanged). Design v3.25, architecture v1.32. |
 | 1.31 | 2026-12-20 | FR-19: removed the "Restored" pane-header chip acceptance criterion per direct product request (design v3.23). Layout restore behaviour is unchanged. |
@@ -48,6 +49,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.37 | 2026-12-28 | Feature (FR-20): find in terminal, frontend-only. New dependency `@xterm/addon-search` 0.16.0 (MIT, same publisher and release line as the other xterm addons); registry extended to 23 actions (§5.6) with `terminal.find`. No new module, IPC command or ADR. |
 | 1.36 | 2026-12-22 | Security audit v1.15 (L11): `session_store` limits total panes (256) and file size (1 MiB, regular files only) and writes `session.json` 0600; `get_session` is `async`. |
 | 1.35 | 2026-12-22 | Security audit v1.13 (M4): `git_status::is_dirty` pins git to the repository its pre-flight checked and refuses more configs (ADR-0016 amendment). Older changelog rows moved to `docs/archive/changelog.md`. |
 | 1.34 | 2026-12-22 | Performance: §5.3 `pty_manager` batches output events (ADR-0007 addendum). `path_exists` is now `async`, so an unresponsive network mount cannot stall the UI. |
@@ -90,6 +92,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 3.26 | 2026-12-28 | EVOLVE for PRD FR-20: new **Find Bar** component (components.md) and §4.5b, match highlight and selection colours for terminal presets. Fixes selected text being invisible on light presets. No new app-chrome tokens. |
 | 3.25 | 2026-12-22 | EVOLVE per direct product request: keyboard shortcuts `sidebar.toggleActive` (Alt+Shift+A) and `sidebar.clearSearch` (Ctrl+Shift+F, query only — filters and focus stay). The Active-terminals tooltip shows its live binding. Behavioral only, no new tokens. |
 | 3.24 | 2026-12-20 | EVOLVE per direct product request: each row of a grouped list gets a **branch** — a short horizontal tick (`--space-2`, 1px `--color-border-strong`) from the guide line to the row, so the group reads as a list. Decorative, no new tokens. |
 | 3.23 | 2026-12-20 | EVOLVE per direct product request: **tree guide line** — a 1px `--color-border-strong` vertical line down the left edge of a grouped project's session list and of a folder's member list, marking each as one group. Decorative, no new tokens. |
@@ -141,6 +144,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.51 | 2026-12-29 | FR-21 scrollback length: 2 Rust and 7 Vitest tests, all failed first. Checked in the release build: the first of 12,000 lines is found at 20,000, and switching to 1,000 trims the open terminal. Also fixed a flaky test, `held_output_keeps_its_order_and_is_not_duplicated`: it slept a fixed 1.6 s and failed when a loaded machine started the shell late; it now waits for the output (6 of 6 passes with every core busy). |
 | 1.50 | 2026-12-28 | FR-20 find in terminal: `terminal-find.test.ts` (25), `FindBar.test.ts` (10), `TerminalPane.test.ts` (+12), registry count tests. All failed first. The addon is mocked in the pane tests, so the real search was checked by hand in the release build in an isolated instance: dark and light, scrollback jump, late output, three narrow panes, inside `less` and after quitting it. |
 | 1.49 | 2026-12-22 | Security audit L11: 4 new `session_store` tests (total pane limit, oversized file, FIFO, owner-only permissions), all failed first. |
 | 1.48 | 2026-12-22 | Security audit M4: 5 new `git_status` tests, each with a repository that tries to run a marker-writing program (hidden filter section, decoy `.git`, embedded bare repository, pointer files read differently, partial-clone fetch). All five failed first: the program ran. |

@@ -40,6 +40,9 @@ const MAX_CONNECTIONS: usize = 64;
 /// For the phone to finish sending a request.
 const REQUEST_TIMEOUT: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 10_000 });
 
+/// Without input for this long, typing locks again (ADR-0019, rule 7).
+const TYPING_LIMIT: Duration = Duration::from_millis(if cfg!(test) { 600 } else { 10 * 60 * 1000 });
+
 /// Output batches a phone may lag behind before it gets a new snapshot.
 const MAX_LAG: usize = 128;
 const MAX_MESSAGE_BYTES: usize = 64 * 1024;
@@ -307,6 +310,10 @@ fn device_name(headers: &HeaderMap) -> String {
 enum FromPhone {
     Open { session: Uuid },
     Close,
+    Unlock,
+    Lock,
+    /// For the terminal on screen.
+    Input { data: String },
 }
 
 #[derive(Serialize)]
@@ -320,6 +327,8 @@ enum ToPhone<'a> {
     Closed { session: Uuid },
     /// The desktop did not deliver its screen in time.
     Unavailable { session: Uuid },
+    /// Whether input from this phone is accepted now.
+    Typing { on: bool },
 }
 
 async fn connect(State(run): State<Run>, headers: HeaderMap, upgrade: WebSocketUpgrade) -> Response {
@@ -410,7 +419,22 @@ async fn view(shared: &Shared, socket: &mut WebSocket, session: Uuid) -> Result<
     Ok(Some(Viewing { session, events, included: seq }))
 }
 
+/// Whether one connection may type, and since when it has not.
+#[derive(Default)]
+struct Typing(Option<Instant>);
+
+impl Typing {
+    fn allowed(&self) -> bool {
+        self.0.is_some_and(|last| last.elapsed() < TYPING_LIMIT)
+    }
+
+    fn expired(&self) -> bool {
+        self.0.is_some() && !self.allowed()
+    }
+}
+
 async fn talk(shared: &Shared, mut socket: WebSocket) -> Result<(), ()> {
+    let mut typing = Typing::default();
     let mut viewing: Option<Viewing> = None;
     let mut told: Option<Vec<RemoteTab>> = None;
     let mut tick = tokio::time::interval(TICK);
@@ -428,6 +452,24 @@ async fn talk(shared: &Shared, mut socket: WebSocket) -> Result<(), ()> {
                             viewing = view(shared, &mut socket, session).await?;
                         }
                         Ok(FromPhone::Close) => viewing = None,
+                        Ok(FromPhone::Unlock) => {
+                            typing = Typing(Some(Instant::now()));
+                            tell(&mut socket, ToPhone::Typing { on: true }).await?;
+                        }
+                        Ok(FromPhone::Lock) => {
+                            typing = Typing::default();
+                            tell(&mut socket, ToPhone::Typing { on: false }).await?;
+                        }
+                        Ok(FromPhone::Input { data }) if typing.allowed() => {
+                            typing = Typing(Some(Instant::now()));
+                            if let Some(Viewing { session, .. }) = viewing {
+                                shared.host.type_into(session, &data);
+                            }
+                        }
+                        Ok(FromPhone::Input { .. }) => {
+                            typing = Typing::default();
+                            tell(&mut socket, ToPhone::Typing { on: false }).await?;
+                        }
                         Err(_) => return Err(()),
                     },
                     Message::Close(_) => return Ok(()),
@@ -460,6 +502,10 @@ async fn talk(shared: &Shared, mut socket: WebSocket) -> Result<(), ()> {
                 if pinged.elapsed() > PING_EVERY {
                     pinged = Instant::now();
                     send(&mut socket, Message::Ping(Default::default())).await?;
+                }
+                if typing.expired() {
+                    typing = Typing::default();
+                    tell(&mut socket, ToPhone::Typing { on: false }).await?;
                 }
                 let tabs = shared.host.workspace();
                 if told.as_ref() != Some(&tabs) {

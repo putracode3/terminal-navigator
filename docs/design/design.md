@@ -1,6 +1,6 @@
 # Design System — Terminal Navigator
 
-> Version 3.30 · 2026-12-29 · Status: approved
+> Version 3.31 · 2026-12-29 · Status: approved
 > Files: design.md (this file, rules & rationale) · tokens.css / tokens.json (values) · components.md (component specs)
 > Source docs: docs/prd-terminal-navigator.md (v1.28) · docs/backend/architecture.md (v1.27)
 
@@ -555,8 +555,8 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 | Version | Date | Change |
 |---|---|---|
 | 3.23 | 2026-12-20 | REMOVE per direct product request: the pane header's **"Restored" chip** (v3.8, FR-19) is gone, along with its runtime `restored` flag. Session restore itself is unchanged; a restored pane's header looks like any other. PRD FR-19 criterion amended in the same change-set. |
+| 3.31 | 2026-12-29 | FR-24 typing: "Type" toggle and key row on the phone's page (components.md → Remote access). No new tokens. |
 | 3.30 | 2026-12-29 | EVOLVE for PRD FR-24: Settings group **Remote access**, Title Bar indicator, pairing question and the phone's page (components.md → Remote access). New tokens `--color-qr-background`, `--color-qr-code`. |
 | 3.29 | 2026-12-29 | EVOLVE for PRD FR-23: Split Pane Container gains a **synced** pane state and header button, using the existing `--color-warning`. No new token. |
 | 3.28 | 2026-12-29 | EVOLVE for PRD FR-22: Settings Panel gains a **Notifications** group (Segmented Control, On / Off). No new component or token. |
 | 3.27 | 2026-12-29 | EVOLVE for PRD FR-21: Settings Panel gains a **Scrollback** group (Segmented Control, three lengths). No new component or token. |
-| 3.26 | 2026-12-28 | EVOLVE for PRD FR-20: new **Find Bar** component (components.md) and §4.5b, match highlight and selection colours for terminal presets. Fixes selected text being invisible on light presets. No new app-chrome tokens. |

@@ -22,6 +22,7 @@ struct Desktop {
     viewers: Mutex<Vec<Viewer>>,
     requests: Mutex<Vec<Uuid>>,
     ended: Mutex<bool>,
+    typed: Mutex<Vec<(Uuid, String)>>,
 }
 
 struct Host(Arc<Desktop>, Uuid);
@@ -44,6 +45,9 @@ impl RemoteHost for Host {
         self.0.requests.lock().unwrap().push(request);
     }
     fn changed(&self) {}
+    fn type_into(&self, session: Uuid, data: &str) {
+        self.0.typed.lock().unwrap().push((session, data.into()));
+    }
     fn asset(&self, path: &str) -> Option<Asset> {
         // Like Tauri's resolver, which answers unknown paths with the page.
         (path != "/remote-icon.png").then(|| Asset { bytes: PAGE.into(), mime: "text/html".into() })
@@ -51,6 +55,10 @@ impl RemoteHost for Host {
 }
 
 impl Desktop {
+    fn typed(&self) -> Vec<(Uuid, String)> {
+        self.typed.lock().unwrap().clone()
+    }
+
     fn emit(&self, event: ViewerEvent) {
         self.viewers.lock().unwrap().retain_mut(|v| v(event.clone()));
     }
@@ -339,7 +347,7 @@ async fn removing_a_device_or_switching_off_disconnects_at_once() {
 async fn an_unknown_message_ends_the_connection() {
     let f = Fixture::new().await;
     let mut phone = f.viewing("screen", 0).await;
-    say(&mut phone, r#"{"type":"input","data":"rm"}"#).await;
+    say(&mut phone, r#"{"type":"resize","rows":1}"#).await;
     assert_disconnected(&mut phone).await;
 }
 
@@ -375,4 +383,61 @@ async fn an_unfinished_request_is_given_up() {
     let mut answer = [0; 12];
     tokio::time::timeout(Duration::from_secs(3), stream.read_exact(&mut answer)).await.expect("given up").unwrap();
     assert_eq!(&answer, b"HTTP/1.1 408");
+}
+
+/// ADR-0019, rule 7.
+#[tokio::test]
+async fn a_phone_types_only_after_unlocking() {
+    let f = Fixture::new().await;
+    let mut phone = f.viewing("$ ", 0).await;
+    say(&mut phone, r#"{"type":"input","data":"rm -rf x\r"}"#).await;
+    assert_eq!(next(&mut phone).await, serde_json::json!({"type": "typing", "on": false}));
+    assert!(f.desktop.typed().is_empty());
+
+    say(&mut phone, r#"{"type":"unlock"}"#).await;
+    assert_eq!(next(&mut phone).await, serde_json::json!({"type": "typing", "on": true}));
+    say(&mut phone, r#"{"type":"input","data":"ls\r"}"#).await;
+    eventually(|| (f.desktop.typed() == [(f.session, "ls\r".to_string())]).then_some(())).await;
+
+    say(&mut phone, r#"{"type":"lock"}"#).await;
+    assert_eq!(next(&mut phone).await["on"], false);
+    say(&mut phone, r#"{"type":"input","data":"more"}"#).await;
+    assert_eq!(next(&mut phone).await["on"], false);
+    assert_eq!(f.desktop.typed().len(), 1);
+}
+
+#[tokio::test]
+async fn typing_locks_again_without_input() {
+    let f = Fixture::new().await;
+    let mut phone = f.viewing("$ ", 0).await;
+    say(&mut phone, r#"{"type":"unlock"}"#).await;
+    assert_eq!(next(&mut phone).await["on"], true);
+    // Input in between starts the time again.
+    for _ in 0..3 {
+        tokio::time::sleep(TYPING_LIMIT * 2 / 3).await;
+        say(&mut phone, r#"{"type":"input","data":"a"}"#).await;
+    }
+    eventually(|| (f.desktop.typed().len() == 3).then_some(())).await;
+    // The phone is told without having to ask.
+    assert_eq!(next(&mut phone).await, serde_json::json!({"type": "typing", "on": false}));
+    say(&mut phone, r#"{"type":"input","data":"late"}"#).await;
+    assert_eq!(next(&mut phone).await["on"], false);
+    assert_eq!(f.desktop.typed().len(), 3);
+}
+
+#[tokio::test]
+async fn unlocking_counts_for_one_connection_and_the_terminal_on_screen() {
+    let f = Fixture::new().await;
+    let mut unlocked = f.viewing("$ ", 0).await;
+    say(&mut unlocked, r#"{"type":"unlock"}"#).await;
+    assert_eq!(next(&mut unlocked).await["on"], true);
+    let mut other = f.viewing("$ ", 0).await;
+    say(&mut other, r#"{"type":"input","data":"no"}"#).await;
+    assert_eq!(next(&mut other).await["on"], false);
+
+    say(&mut unlocked, r#"{"type":"close"}"#).await;
+    say(&mut unlocked, r#"{"type":"input","data":"nowhere"}"#).await;
+    say(&mut unlocked, r#"{"type":"lock"}"#).await;
+    assert_eq!(next(&mut unlocked).await["on"], false);
+    assert!(f.desktop.typed().is_empty());
 }

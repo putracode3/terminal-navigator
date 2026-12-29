@@ -1,6 +1,6 @@
 # ADR-0019: Remote access from a phone: a web page served over Tailscale, with per-device pairing
 
-- **Status:** accepted by the author 2026-12-29 (Tailscale, web page first, typing included). Steps 1 and 2 of Delivery are built; step 3 is not.
+- **Status:** accepted by the author 2026-12-29 (Tailscale, web page first, typing included). Steps 1 and 2 of Delivery are built, and of step 3 everything but "fit to phone".
 - **Date:** 2026-12-29
 - **Drivers:** FR-24 (draft), NFR-3 (no transmission of project data), NFR-6 (well-documented libraries), NFR-7, CON-1, CON-4
 
@@ -42,7 +42,7 @@ Security rules, all required for the first version:
 4. A paired device holds a random 256-bit token in a `Secure`, `HttpOnly`, `SameSite=Strict` cookie. The computer stores only its hash. Devices are listed in Settings and can be removed, which also disconnects them at once. One not used for 60 days has to be paired again.
 5. WebSocket requests with a foreign `Origin` or an unexpected `Host` are refused, so that a web page opened on the phone or the computer cannot reach the terminal.
 6. Pairing attempts are limited, and refused attempts are shown on the desktop.
-7. **View only until unlocked.** A phone starts out reading. Typing is switched on per connection with a button, and ends after 10 minutes without input.
+7. **View only until unlocked.** A phone starts out reading. Typing is switched on per connection with a button, and ends after 10 minutes without input. The computer enforces this, not the page, and accepts input only for the terminal on the phone's screen. It guards against accidents and a phone left lying open, not against someone holding the unlocked phone: remove the phone in Settings for that.
 8. The phone gets pane contents, tab names, project names and the name of each pane's folder. Setup commands and notes, which can hold secrets, are not sent.
 9. A `security-auditor` pass is part of the feature, not a follow-up.
 
@@ -56,6 +56,7 @@ How it works:
 - Switched off again at every launch.
 - **Size:** the phone shows the desktop's grid, with zoom and pan. "Fit to phone" resizes the pane while the phone is connected and restores it afterwards.
 - A row of keys the phone keyboard lacks: Esc, Tab, Ctrl, arrows.
+- The phone does not use xterm.js for input. It would answer programs' questions (cursor position, terminal type) a second time, and it does not follow the corrections phone keyboards make. A hidden text field is compared with what it held before, and the difference is sent as backspaces and text.
 
 ## Delivery
 
@@ -63,7 +64,7 @@ How it works:
 |---|---|---|
 | 1 (done) | Output to several receivers, snapshots. No network code | yes |
 | 2 (done) | Server, pairing, view only | yes: watching a build from the phone |
-| 3 | Typing, key row, fit to phone; security audit | yes: the complete feature |
+| 3 (typing, key row and audit done; fit to phone open) | Typing, key row, fit to phone; security audit | yes: the complete feature |
 | 4 | Optional APK with notifications (builds on FR-22) | — |
 
 ## Consequences

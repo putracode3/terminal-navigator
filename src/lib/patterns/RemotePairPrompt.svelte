@@ -32,7 +32,7 @@
 		{#if error}
 			<p>{error}</p>
 		{:else if request}
-			<p><strong>{request.name}</strong> wants to see your terminals.</p>
+			<p><strong>{request.name}</strong> wants to see your terminals and type into them.</p>
 			<p>Only allow it if you have just scanned the code yourself. It stays allowed until you remove it in Settings.</p>
 		{/if}
 	{/snippet}

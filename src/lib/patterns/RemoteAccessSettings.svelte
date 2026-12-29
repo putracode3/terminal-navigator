@@ -64,7 +64,7 @@
 <section>
 	<h3>Remote access</h3>
 	<p class="hint">
-		See your terminals on your phone, at home or away. Needs Tailscale on this computer and on the phone.
+		See and use your terminals on your phone, at home or away. Needs Tailscale on this computer and on the phone.
 		Always starts switched off.
 	</p>
 	<SegmentedControl

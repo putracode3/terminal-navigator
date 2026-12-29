@@ -970,10 +970,12 @@ Reuses Modal's existing `form` variant chrome as-is (480px, `--modal-width-form`
 
 **Escape precedence:** while any `Keybinding Row` is in its `recording` state, `Escape` is consumed by that row (cancels recording) and does not reach the Modal's own Escape-to-close handler — see Keybinding Row's Behavior. Modal's normal Escape-to-close resumes the instant no row is recording.
 
-### Remote access (v3.30, FR-24)
+### Remote access (v3.31, FR-24)
 
 **Title Bar:** while remote access is on, the left zone shows `Button` (ghost) "Remote on · {n}" in `--color-warning`, n being the phones connected now; it opens Settings. It must never be on without this.
 
 **Pairing question:** `Modal` (confirm), "Allow this phone?", with the phone's system, browser and Tailscale login. "Don't allow" / "Allow". Escape and ✕ mean no; a backdrop click does nothing. It opens wherever the user is in the app.
 
 **The phone's page** (`/remote`), dark theme only. A list of tabs, one button per pane at least `--space-12` high. A terminal keeps the computer's grid size: a bar with back, title, "A−", "A+", "Fit" (44px targets) above it. "Fit" fills the width but does not go below 8px text; wider grids pan sideways. One finger up and down goes through the screen and then the history. Lost connection: a line in `--color-warning` above what was last seen. A phone that was removed shows nothing of the computer any more.
+
+**Typing (v3.31):** a "Type" toggle in the terminal's bar, `secondary` while off and `primary` while on. On: the phone's keyboard opens, and a row of 44px keys sits directly above it: Ctrl, Esc, Tab, ←, ↓, ↑, →. Ctrl applies to the next key only and is marked in `--color-warning` until then. Tapping the terminal opens the keyboard again. The view follows the cursor while typing, and returns to the left edge whenever the cursor fits there. When typing locks, the row and the keyboard go away.

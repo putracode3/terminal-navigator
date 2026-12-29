@@ -796,6 +796,11 @@ impl RemoteHost for AppRemoteHost {
         let _ = self.0.emit("remote-snapshot", payload);
     }
 
+    fn type_into(&self, session: Uuid, data: &str) {
+        // The terminal may just have ended; the phone hears about that anyway.
+        let _ = self.0.state::<AppState>().pty_manager.write(session, data);
+    }
+
     fn changed(&self) {
         let _ = self.0.emit("remote-changed", ());
     }

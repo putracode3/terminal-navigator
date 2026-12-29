@@ -1,6 +1,6 @@
 # System Architecture — Terminal Navigator
 
-> Version 1.41 · 2026-12-29 · Status: approved
+> Version 1.42 · 2026-12-29 · Status: approved
 > Package: architecture.md (this file) · adr/ (decision records)
 > Downstream: db-schema-designer → §5 (optional/light-touch — see note) · backend-implementer → all · design-implementer → §5.7 + §7 (frontend structure)
 > Source PRD: docs/prd-terminal-navigator.md (v1.29)
@@ -152,8 +152,9 @@ graph TB
 ### 5.6d remote_access (Rust) — added FR-24, v1.41
 - **Responsibility:** Show the app's terminals on a paired phone (ADR-0019, which holds the security rules). Parts: `server` (HTTP and WebSocket on `127.0.0.1`), `pairing` (one-time code, confirmation on the desktop), `devices` (paired phones), `tailscale` (the `tailscale serve` child process), `secret`.
 - **Owns entities:** paired devices, in `remote.json` in `app_data_dir()`, mode 0600, token hashes only. Machine-local, never part of FR-07 export. Everything else is runtime-only.
-- **Depends on:** `pty_manager` (`watch`: a second receiver of a session's output). Everything it needs from the app, including the frontend's files, comes through the `RemoteHost` trait, implemented in the command layer.
+- **Depends on:** `pty_manager` (`watch`: a second receiver of a session's output; `write` for input from the phone). Everything it needs from the app, including the frontend's files, comes through the `RemoteHost` trait, implemented in the command layer.
 - **API:** commands `remote_status`, `remote_start`, `remote_stop`, `remote_offer_pairing`, `remote_cancel_pairing`, `remote_answer_pairing`, `remote_remove_device`, `remote_deliver_snapshot`; events `remote-changed` (read the status again) and `remote-snapshot` (the frontend answers with a pane's screen). The phone's protocol is the `FromPhone` / `ToPhone` enums in `server.rs`.
+- **Rule:** whether a phone may type is decided in `server` (`Typing`), never by the page.
 - **Rule:** setup commands and notes must never enter `RemoteTab` / `RemotePane`.
 
 ### 5.7 Frontend modules (Svelte, webview)
@@ -276,8 +277,8 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 
 | Version | Date | Change |
 |---|---|---|
+| 1.42 | 2026-12-29 | Feature (FR-24, ADR-0019 step 3): typing from the phone. Messages `unlock`, `lock`, `input`, `typing`; `RemoteHost::type_into`. |
 | 1.41 | 2026-12-29 | Feature (FR-24, ADR-0019 steps 1 and 2): new module `remote_access` (§5.6d), `pty_manager::watch`, frontend `remote`. The app can now listen on a network port, on loopback only. New direct dependencies: `axum`, `tokio`, `sha2`, `base64`, `qrcode`, `libc`, `@xterm/addon-serialize`. |
 | 1.40 | 2026-12-29 | Feature (FR-23): synchronized input, frontend-only. New module `terminal_input` (§5.7); registry extended to 24 actions (`terminal.syncInput`). No new IPC command or ADR. |
 | 1.39 | 2026-12-29 | Feature (FR-22, ADR-0018): new module `notifier` (§5.6c), `pty_manager::finished_commands`, frontend `command_notify`, command `show_notification`, setting `notify_command_finished`. `zbus` becomes a direct dependency (already in the tree). |
 | 1.38 | 2026-12-29 | Feature (FR-21): `settings_store` gains `scrollback_lines` (§5.6), applied live by `terminal_view`. No new module, IPC command or ADR. |
-| 1.37 | 2026-12-28 | Feature (FR-20): find in terminal, frontend-only. New dependency `@xterm/addon-search` 0.16.0 (MIT, same publisher and release line as the other xterm addons); registry extended to 23 actions (§5.6) with `terminal.find`. No new module, IPC command or ADR. |

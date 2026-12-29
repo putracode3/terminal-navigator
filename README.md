@@ -10,7 +10,7 @@ Sidebar-driven tabs, Tilix-style split panes, and auto-run setup commands per pr
 - **Multi-pane terminal** — Tilix-style split panes per project tab, each opening straight into the project's path
 - **Find in terminal** — search a pane's output and scrollback with Ctrl+Alt+F, with every match highlighted
 - **Type into several panes at once** — Alt+Shift+S links the panes of a tab
-- **Watch from your phone** — see your terminals in the phone's browser over Tailscale; off until you switch it on, and each phone has to be allowed once
+- **Use your terminals from your phone** — see them and type into them in the phone's browser over Tailscale; off until you switch it on, and each phone has to be allowed once
 - **Know when it is done** — a desktop notification when a long command finishes out of view
 - **Local project data** — the project list (paths, setup commands, notes) is a plain file on your machine, readable only by your user account. It is not encrypted, so avoid storing passwords in it
 - **Per-project setup commands** — define commands to auto-run whenever a project's terminal opens, instead of retyping them

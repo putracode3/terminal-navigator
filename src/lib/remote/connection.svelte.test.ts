@@ -161,3 +161,54 @@ describe("looking at a terminal", () => {
 		expect(connection.notice).toBe("closed");
 	});
 });
+
+describe("typing", () => {
+	const connected = async () => {
+		await connection.start(null);
+		socket().opens();
+		connection.view("a", screen());
+		socket().sent = [];
+	};
+
+	it("sends nothing until it is switched on", async () => {
+		await connected();
+		connection.input("x");
+		expect(socket().sent).toEqual([]);
+		connection.setTyping(true);
+		connection.input("x");
+		expect(socket().sent).toEqual([{ type: "unlock" }, { type: "input", data: "x" }]);
+		connection.setTyping(false);
+		connection.input("y");
+		expect(socket().sent.slice(2)).toEqual([{ type: "lock" }]);
+	});
+
+	it("is off when the computer says so, and after a lost connection", async () => {
+		await connected();
+		connection.setTyping(true);
+		socket().says({ type: "typing", on: false });
+		expect(connection.typing).toBe(false);
+		connection.setTyping(true);
+		socket().close();
+		expect(connection.typing).toBe(false);
+	});
+
+	it("cannot be switched on without a connection", () => {
+		connection.setTyping(true);
+		expect(connection.typing).toBe(false);
+	});
+
+	it("splits a long paste, never inside a character", async () => {
+		await connected();
+		connection.setTyping(true);
+		const text = "a" + "😀".repeat(9000);
+		connection.input(text);
+		const parts = (socket().sent.slice(1) as { data: string }[]).map((m) => m.data);
+		expect(parts.length).toBeGreaterThan(1);
+		expect(parts.join("")).toBe(text);
+		for (const part of parts) {
+			expect(part.isWellFormed()).toBe(true);
+			// The computer closes the connection at 64 KiB a message.
+			expect(JSON.stringify({ type: "input", data: "\x1b".repeat(part.length) }).length).toBeLessThan(65536);
+		}
+	});
+});

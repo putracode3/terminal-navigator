@@ -13,6 +13,7 @@ export interface RemoteTab {
 
 type Message =
 	| { type: "workspace"; tabs: RemoteTab[] }
+	| { type: "typing"; on: boolean }
 	| { type: "snapshot"; session: string; rows: number; cols: number; data: string }
 	| { type: "output"; session: string; data: string }
 	| { type: "resized"; session: string; rows: number; cols: number }
@@ -35,6 +36,10 @@ export type Phase =
 	/** The computer is off, the app is closed or remote access is off. */
 	| "unreachable";
 
+/** Characters per message. Written out as JSON one can take six bytes, and the
+ *  computer accepts 64 KiB. */
+const MAX_INPUT = 8000;
+
 const RETRY_MS = [1000, 2000, 5000, 10000];
 
 export class RemoteConnection {
@@ -44,6 +49,10 @@ export class RemoteConnection {
 	session = $state<string | null>(null);
 	/** Why there is nothing to see in it. */
 	notice = $state<"closed" | "unavailable" | null>(null);
+
+	/** The computer has the last word: it refuses input while this is off, and
+	 *  switches it off after 10 minutes without any (ADR-0019, rule 7). */
+	typing = $state(false);
 
 	private socket: WebSocket | null = null;
 	private screen: Screen | null = null;
@@ -124,6 +133,7 @@ export class RemoteConnection {
 		socket.onclose = () => {
 			if (this.socket !== socket) return;
 			this.socket = null;
+			this.typing = false;
 			this.retryLater();
 		};
 	}
@@ -140,6 +150,10 @@ export class RemoteConnection {
 	private receive(message: Message): void {
 		if (message.type === "workspace") {
 			this.tabs = message.tabs;
+			return;
+		}
+		if (message.type === "typing") {
+			this.typing = message.on;
 			return;
 		}
 		// Left over from the terminal looked at before.
@@ -164,6 +178,26 @@ export class RemoteConnection {
 		this.session = session;
 		this.screen = screen;
 		this.request(session);
+	}
+
+	/** Counts at once: the computer reads messages in order, so what is typed
+	 *  right after switching it on is already accepted. */
+	setTyping(on: boolean): void {
+		if (this.phase !== "connected") return;
+		this.typing = on;
+		this.send({ type: on ? "unlock" : "lock" });
+	}
+
+	/** To the terminal being looked at. */
+	input(data: string): void {
+		if (!this.typing) return;
+		for (let start = 0; start < data.length; ) {
+			let end = Math.min(start + MAX_INPUT, data.length);
+			// Not between the two halves of one character.
+			if (end < data.length && /[\uD800-\uDBFF]/.test(data[end - 1])) end--;
+			this.send({ type: "input", data: data.slice(start, end) });
+			start = end;
+		}
 	}
 
 	leave(): void {
