@@ -53,8 +53,9 @@
 		if (!term || !screen) return;
 		const { cursorX, cursorY } = term.buffer.active;
 		const [width, height] = [screen.offsetWidth / term.cols, screen.offsetHeight / term.rows];
-		scroller.scrollTop = reveal(cursorY * height, height, scroller.scrollTop, scroller.clientHeight);
-		scroller.scrollLeft = reveal(cursorX * width, width, scroller.scrollLeft, scroller.clientWidth, true);
+		const visible = room();
+		scroller.scrollTop = reveal(cursorY * height, height, scroller.scrollTop, visible.height);
+		scroller.scrollLeft = reveal(cursorX * width, width, scroller.scrollLeft, visible.width, true);
 	}
 
 	$effect(() => {
@@ -88,8 +89,8 @@
 		const screen = holder.querySelector<HTMLElement>(".xterm-screen");
 		if (!term || !screen?.offsetWidth) return;
 		connection.fit({
-			rows: Math.floor((scroller.clientHeight * term.rows) / screen.offsetHeight),
-			cols: Math.floor((scroller.clientWidth * term.cols) / screen.offsetWidth),
+			rows: Math.floor((room().height * term.rows) / screen.offsetHeight),
+			cols: Math.floor((room().width * term.cols) / screen.offsetWidth),
 		});
 	}
 
@@ -102,10 +103,20 @@
 		requestSize();
 	}
 
+	/** What the bars floating over the terminal leave free. */
+	function room() {
+		const style = getComputedStyle(scroller);
+		const space = (a: string, b: string) => (parseFloat(a) || 0) + (parseFloat(b) || 0);
+		return {
+			width: scroller.clientWidth - space(style.paddingLeft, style.paddingRight),
+			height: scroller.clientHeight - space(style.paddingTop, style.paddingBottom),
+		};
+	}
+
 	function fit() {
 		const width = holder.querySelector<HTMLElement>(".xterm-screen")?.offsetWidth;
 		if (!term || !width) return;
-		const size = ((term.options.fontSize ?? MIN_FIT_FONT) * scroller.clientWidth) / width;
+		const size = ((term.options.fontSize ?? MIN_FIT_FONT) * room().width) / width;
 		setFont(Math.max(MIN_FIT_FONT, Math.floor(size * 2) / 2));
 	}
 
@@ -182,51 +193,110 @@
 	});
 </script>
 
-<!-- Keeps the focus, and with it the phone's keyboard, where it is. -->
-<header role="toolbar" aria-label="Terminal" tabindex="-1" onmousedown={(e) => connection.typing && e.preventDefault()}>
-	<Button variant="ghost" ariaLabel="Back to the list" onclick={onBack}>←</Button>
-	<h1>{title}</h1>
-	<Button variant={connection.typing ? "primary" : "secondary"} ariaPressed={connection.typing} onclick={toggleTyping}>Type</Button>
-	<Button variant="ghost" ariaLabel="Smaller text" onclick={() => zoom(-1)}>A−</Button>
-	<Button variant="ghost" ariaLabel="Larger text" onclick={() => zoom(1)}>A+</Button>
-	<Button
-		variant={connection.fitted ? "primary" : "ghost"}
-		ariaPressed={connection.typing ? connection.fitted : undefined}
-		onclick={onFit}>Fit</Button
-	>
-</header>
-{#if connection.notice}
-	<p class="notice" role="status">
-		{connection.notice === "closed"
-			? "This terminal was closed on the computer."
-			: "The computer did not answer in time. Go back and open the terminal again."}
-	</p>
-{/if}
-<div class="scroller" bind:this={scroller}>
-	<div class="holder" bind:this={holder}></div>
+<div class="terminal" class:typing={connection.typing}>
+	<div class="scroller" bind:this={scroller}>
+		<div class="holder" bind:this={holder}></div>
+	</div>
+	<!-- Keeps the focus, and with it the phone's keyboard, where it is. -->
+	<header role="toolbar" aria-label="Terminal" tabindex="-1" onmousedown={(e) => connection.typing && e.preventDefault()}>
+		<div class="liquid place">
+			<Button variant="ghost" ariaLabel="Back to the list" onclick={onBack}>←</Button>
+			<h1>{title}</h1>
+		</div>
+		<div class="liquid tools">
+			<Button variant={connection.typing ? "primary" : "ghost"} ariaPressed={connection.typing} onclick={toggleTyping}>Type</Button>
+			<Button variant="ghost" ariaLabel="Smaller text" onclick={() => zoom(-1)}>A−</Button>
+			<Button variant="ghost" ariaLabel="Larger text" onclick={() => zoom(1)}>A+</Button>
+			<Button
+				variant={connection.fitted ? "primary" : "ghost"}
+				ariaPressed={connection.typing ? connection.fitted : undefined}
+				onclick={onFit}>Fit</Button
+			>
+		</div>
+	</header>
+	{#if connection.notice}
+		<p class="liquid notice" role="status">
+			{connection.notice === "closed"
+				? "This terminal was closed on the computer."
+				: "The computer did not answer in time. Go back and open the terminal again."}
+		</p>
+	{/if}
+	{#if connection.typing}
+		<TypingKeys bind:this={keys} {send} modes={() => term!.modes} />
+	{/if}
 </div>
-{#if connection.typing}
-	<TypingKeys bind:this={keys} {send} modes={() => term!.modes} />
-{/if}
 
 <style>
-	header {
-		display: flex;
-		align-items: center;
-		gap: var(--space-1);
-		padding: var(--space-1);
-		border-bottom: var(--border-width-sm) solid var(--color-border);
-		background: var(--color-surface);
+	.terminal {
+		/* A floating bar: 44px controls, --space-1 inside, --space-2 outside. */
+		--bar-height: calc(var(--space-1) * 13 + var(--space-2) * 2);
+		position: relative;
+		flex: 1;
+		min-height: 0;
 	}
 
-	/* design.md §7: touch targets of at least 44px. */
-	header :global(.btn) {
-		min-width: calc(var(--space-1) * 11);
-		height: calc(var(--space-1) * 11);
+	/* The text runs on beneath the glass; the padding lets every line be
+	   scrolled clear of it. */
+	.scroller {
+		position: absolute;
+		inset: 0;
+		padding: var(--bar-height) var(--space-2) calc(var(--space-2) + env(safe-area-inset-bottom));
+		overflow: auto;
+		/* Up and down is touch-scroll.ts's. */
+		touch-action: pan-x;
+		overscroll-behavior: contain;
+	}
+
+	.typing .scroller {
+		padding-bottom: calc(var(--bar-height) + env(safe-area-inset-bottom));
+	}
+
+	.holder {
+		width: max-content;
+		/* xterm's hidden text field stays where the cursor was and would keep
+		   the box tall after the terminal has shrunk. */
+		overflow: hidden;
+		/* Quick taps would select words and lines, which leads nowhere here. */
+		pointer-events: none;
+	}
+
+	/* The page's light shows through; see TerminalPane.svelte on why xterm has
+	   to be forced. */
+	.holder :global(.xterm),
+	.holder :global(.xterm-viewport),
+	.holder :global(.xterm-screen),
+	.holder :global(.xterm-scrollable-element) {
+		background-color: transparent !important;
+	}
+
+	header {
+		position: absolute;
+		inset: var(--space-2) var(--space-2) auto;
+		z-index: var(--z-sticky);
+		display: flex;
+		justify-content: space-between;
+		gap: var(--space-2);
+		/* Between the two pieces of glass the terminal can be touched. */
+		pointer-events: none;
+	}
+
+	header > div {
+		display: flex;
+		align-items: center;
+		padding: var(--space-1);
+		pointer-events: auto;
+	}
+
+	.place {
+		min-width: 0;
+		padding-right: var(--space-4);
+	}
+
+	.tools {
+		flex: none;
 	}
 
 	h1 {
-		flex: 1;
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -236,23 +306,10 @@
 	}
 
 	.notice {
+		position: absolute;
+		inset: var(--bar-height) var(--space-2) auto;
+		z-index: var(--z-sticky);
 		margin: 0;
 		padding: var(--space-3) var(--space-4);
-		color: var(--color-warning);
-	}
-
-	.scroller {
-		flex: 1;
-		min-height: 0;
-		overflow: auto;
-		/* Up and down is touch-scroll.ts's. */
-		touch-action: pan-x;
-		overscroll-behavior: contain;
-	}
-
-	.holder {
-		width: max-content;
-		/* Quick taps would select words and lines, which leads nowhere here. */
-		pointer-events: none;
 	}
 </style>

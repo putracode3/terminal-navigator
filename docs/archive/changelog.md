@@ -6,6 +6,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.36 | 2026-12-29 | Added **FR-23 (Type Into Several Panes at Once)** from the §4.3 backlog. |
 | 1.35 | 2026-12-29 | Added **FR-22 (Notification When a Long Command Finishes)** from the §4.3 backlog. Backlog gains "Remote access from Android" (author request). |
 | 1.34 | 2026-12-29 | Added **FR-21 (Configurable Scrollback Length)** from the §4.3 backlog. The default rises from 1,000 to 5,000 lines. |
 | 1.33 | 2026-12-28 | Added **FR-20 (Find in Terminal)** from competitor research; the author delegated the choice of feature. §4.3 backlog refreshed: project search marked shipped, three candidates added from the same research. Header version corrected (it had stayed at 1.27). |
@@ -94,6 +95,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 3.28 | 2026-12-29 | EVOLVE for PRD FR-22: Settings Panel gains a **Notifications** group (Segmented Control, On / Off). No new component or token. |
 | 3.27 | 2026-12-29 | EVOLVE for PRD FR-21: Settings Panel gains a **Scrollback** group (Segmented Control, three lengths). No new component or token. |
 | 3.26 | 2026-12-28 | EVOLVE for PRD FR-20: new **Find Bar** component (components.md) and §4.5b, match highlight and selection colours for terminal presets. Fixes selected text being invisible on light presets. No new app-chrome tokens. |
 | 3.25 | 2026-12-22 | EVOLVE per direct product request: keyboard shortcuts `sidebar.toggleActive` (Alt+Shift+A) and `sidebar.clearSearch` (Ctrl+Shift+F, query only — filters and focus stay). The Active-terminals tooltip shows its live binding. Behavioral only, no new tokens. |
@@ -147,6 +149,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.53 | 2026-12-29 | FR-23 synchronized input: 18 new Vitest tests, all failed first; registry count tests now expect 24. Checked in the release build with three panes, one running `cat -v`: typing, history (arrow key), a two-line paste and a cursor-position query (`ESC[6n`, whose reply must not reach the other panes). |
 | 1.52 | 2026-12-29 | FR-22 command-finished notifications: 12 Rust and 11 Vitest tests; new manual charter §5.1d, run in a nested GNOME Shell. |
 | 1.51 | 2026-12-29 | FR-21 scrollback length: 2 Rust and 7 Vitest tests, all failed first. Checked in the release build: the first of 12,000 lines is found at 20,000, and switching to 1,000 trims the open terminal. Also fixed a flaky test, `held_output_keeps_its_order_and_is_not_duplicated`: it slept a fixed 1.6 s and failed when a loaded machine started the shell late; it now waits for the output (6 of 6 passes with every core busy). |
 | 1.50 | 2026-12-28 | FR-20 find in terminal: `terminal-find.test.ts` (25), `FindBar.test.ts` (10), `TerminalPane.test.ts` (+12), registry count tests. All failed first. The addon is mocked in the pane tests, so the real search was checked by hand in the release build in an isolated instance: dark and light, scrollback jump, late output, three narrow panes, inside `less` and after quitting it. |

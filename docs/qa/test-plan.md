@@ -1,5 +1,5 @@
 # Test Plan — Terminal Navigator
-> Version 1.57 · 2026-12-29 · Mode context: remote access (FR-24); synchronized input (FR-23); command-finished notifications (FR-22); scrollback length (FR-21); find in terminal (FR-20); session file hardening (audit L11); git pre-flight bypasses (audit M4); pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
+> Version 1.58 · 2026-12-29 · Mode context: remote access (FR-24); synchronized input (FR-23); command-finished notifications (FR-22); scrollback length (FR-21); find in terminal (FR-20); session file hardening (audit L11); git pre-flight bypasses (audit M4); pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
 > Runner: `cargo test` (Rust, src-tauri) · Vitest (frontend, src) · CI: none yet (personal project, manual builds — see docs/ops/runbook.md §2 for the pre-flight gate that stands in for CI today)
 > Oracles: docs/prd-terminal-navigator.md (FR acceptance criteria) · docs/backend/architecture.md §9 (documented risks) · current behavior where neither specifies
 
@@ -297,7 +297,7 @@ Not applicable — no refactor/migration is currently planned (SAFETY-NET mode n
 4. Switch off and on: the phone notices and comes back by itself. Remove the phone while it shows a terminal: nothing of it may remain.
 5. Kill the app while on: no `tailscale serve` process may remain.
 6. **On a real phone through a real tailnet.** ✅ 2026-12-29, Android 12, Chrome, on Wi-Fi: pairing (opened by USB instead of the camera), list, history by swiping, live output, zoom, output that arrived while Chrome was in the background, removal, nothing published afterwards. ⬜ Scanning with the camera, and mobile data.
-7. **Typing on a real phone.** ✅ 2026-12-29, same phone, its own (third-party) keyboard: letters, Backspace, Enter, Ctrl+C, key row above the keyboard, prompt visible, switching off. In emulation also triple tap, `less` with arrows, typing after panning. Fit: ✅ on the phone and, checked with `stty size`, in emulation: keyboard, zoom, release, Restore, locking, hanging up. ⬜ Turning the phone. ⬜ A keyboard that corrects words (Gboard) and swipe typing.
+7. **Typing on a real phone.** ✅ 2026-12-29, same phone, its own (third-party) keyboard: letters, Backspace, Enter, Ctrl+C, key row above the keyboard, prompt visible, switching off. In emulation also triple tap, `less` with arrows, typing after panning. Fit: ✅ on the phone and, checked with `stty size`, in emulation: keyboard, zoom, release, Restore, locking, hanging up. Liquid glass: ✅ on the phone, blur over terminal text included (headless Chrome without a GPU does not blur, so judge it on a phone). ⬜ Turning the phone. ⬜ A keyboard that corrects words (Gboard) and swipe typing.
 
 ### 5.2 WebGL renderer fallback — RESOLVED 2026-07-21, superseded by this charter
 
@@ -339,8 +339,8 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 
 | Version | Date | Change |
 |---|---|---|
+| 1.58 | 2026-12-29 | Liquid glass on the phone's page: style only, no new unit tests; list, question, terminal, typing and fit photographed. Found and fixed: with the keyboard open, a shrunken terminal kept its old height and the cursor ended up at the top. |
 | 1.57 | 2026-12-29 | FR-24 "fit to phone": 3 Rust and 7 Vitest tests, all failed first. The real phone showed one defect, fixed: a tap on the bar closed the keyboard. |
 | 1.56 | 2026-12-29 | FR-24 typing: 3 Rust and 23 Vitest tests, all failed first. Tried on a real phone, which showed two defects, both fixed: quick taps selected lines, and the prompt stayed out of view after panning. |
 | 1.55 | 2026-12-29 | Audit of FR-24: 4 Rust tests, all failed first (connection limit, unfinished request, 60 days unused, policy on every answer). Charter §5.1e step 6 run on a real phone; §5.1d step 2 repeated after the `zbus` update. |
 | 1.54 | 2026-12-29 | FR-24 viewing from a phone: 30 new Rust and 31 new Vitest tests. The server tests were written together with the code, so seven rules were broken on purpose instead (Host, internet, Origin, token, snapshot overlap, removal, switching off): each was caught. New charter §5.1e, run with a stand-in for Tailscale and emulated touch; it found four defects, all fixed: no touch scrolling, a QR code without its light background, a removed phone keeping its last screen, and a scan ignored while the page was already open. **Step 6, a real phone through a real tailnet, is still to do.** |
-| 1.53 | 2026-12-29 | FR-23 synchronized input: 18 new Vitest tests, all failed first; registry count tests now expect 24. Checked in the release build with three panes, one running `cat -v`: typing, history (arrow key), a two-line paste and a cursor-position query (`ESC[6n`, whose reply must not reach the other panes). |

@@ -78,7 +78,7 @@
 
 <!-- The default action of mousedown would take the focus from the field, and
      the phone would close its keyboard. -->
-<div class="keys" role="toolbar" aria-label="Keys" tabindex="-1" onmousedown={(e) => e.preventDefault()}>
+<div class="keys liquid" role="toolbar" aria-label="Keys" tabindex="-1" onmousedown={(e) => e.preventDefault()}>
 	<textarea
 		bind:this={field}
 		value={EMPTY}
@@ -91,7 +91,7 @@
 		onkeydown={onKeydown}
 		onpaste={onPaste}
 	></textarea>
-	<Button variant="secondary" ariaPressed={ctrl} onclick={() => (ctrl = !ctrl)}>Ctrl</Button>
+	<Button variant="ghost" ariaPressed={ctrl} onclick={() => (ctrl = !ctrl)}>Ctrl</Button>
 	{#each KEYS as { key, name, label } (key)}
 		<Button variant="ghost" ariaLabel={name} onclick={() => press(key, ctrl)}>{label}</Button>
 	{/each}
@@ -99,24 +99,29 @@
 
 <style>
 	.keys {
-		position: relative;
+		position: absolute;
+		inset: auto var(--space-2) calc(var(--space-2) + env(safe-area-inset-bottom));
+		z-index: var(--z-sticky);
 		display: flex;
 		justify-content: space-between;
 		padding: var(--space-1);
-		border-top: var(--border-width-sm) solid var(--color-border);
-		background: var(--color-surface);
+		animation: rise var(--duration-slow) var(--liquid-ease);
 	}
 
-	/* design.md §7: touch targets of at least 44px. */
+	@keyframes rise {
+		from {
+			opacity: 0;
+			transform: translateY(var(--space-6)) scale(0.94);
+		}
+	}
+
 	.keys :global(.btn) {
-		min-width: calc(var(--space-1) * 11);
-		height: calc(var(--space-1) * 11);
 		padding: 0 var(--space-1);
 	}
 
 	.keys :global(.btn[aria-pressed="true"]) {
-		border-color: var(--color-warning);
-		color: var(--color-warning);
+		background: var(--color-warning);
+		color: var(--color-background);
 	}
 
 	/* What is typed shows up in the terminal, not here. */

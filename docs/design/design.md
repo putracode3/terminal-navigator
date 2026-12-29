@@ -1,6 +1,6 @@
 # Design System — Terminal Navigator
 
-> Version 3.32 · 2026-12-29 · Status: approved
+> Version 3.33 · 2026-12-29 · Status: approved
 > Files: design.md (this file, rules & rationale) · tokens.css / tokens.json (values) · components.md (component specs)
 > Source docs: docs/prd-terminal-navigator.md (v1.28) · docs/backend/architecture.md (v1.27)
 
@@ -393,6 +393,29 @@ Composite `--paper-200` at alpha over `#000000`, checked against `--graphite-900
 
 **The layering rule (§4.7's ownership table) is theme-independent** — it governs which surface paints a scrim for a given screen region, not what color that scrim is. No changes needed there for light mode; `--color-background-scrim`/`--color-surface-scrim` simply resolve to the light paper values and light `--window-scrim-alpha` under `:root[data-theme="light"]`, same ownership, same rule.
 
+### 4.8 Liquid glass (v3.33): the phone's page only
+
+Requested by the author for `/remote`. The desktop keeps §4.6.
+
+**Why it is built this way.** §4.6 Finding 1 holds here too: glass over a flat colour is invisible. So on the phone the controls *float over* the terminal, whose text runs on beneath them, and the page carries light for the glass to pick up: `--liquid-aurora`, the brand gradient's green and cyan as pools at the top and bottom edges. That is the signature; everything between the edges stays plain ink so the terminal remains the subject.
+
+**Rules**
+1. Put class `liquid` (`src/lib/remote/liquid.css`) on a surface that floats over the terminal or the aurora. Never on the terminal, never one glass surface inside another.
+2. Text and icons on glass use `--color-text`. `--color-text-muted` fails there (table).
+3. The terminal's box is padded by the height of the bars, so every line, and always the cursor, can be scrolled clear of the glass.
+4. Selected controls are solid (`--color-primary`; Ctrl waiting for its key `--color-warning`), so state never depends on the glass.
+5. Motion: pressed controls shrink to 0.92 and spring back (`--liquid-ease`), the key row rises when typing starts. `prefers-reduced-motion` removes both, `prefers-reduced-transparency` makes the glass opaque.
+6. No SVG refraction (`backdrop-filter: url()`): it would be recomputed for every line of output that streams beneath it.
+
+| Text on glass (top of the sheen, worst spot) | over | Ratio |
+|---|---|---|
+| `--color-text` | plain ink | 9.83:1 |
+| `--color-text` | dense text, blurred `#56575A` | 6.97:1 |
+| `--color-text` | a solid bright bar larger than the blur | 3.57:1, only while scrolling (rule 3) |
+| `--color-text-muted` | dense text, blurred | 2.77:1, not allowed |
+
+Terminal text over the aurora, first line below the bar: `--color-text` 12.9:1; the weakest colour, green `#16741C`, goes from 3.24 to 2.71:1 there and is unchanged from 120px on.
+
 ## 5. Layout rules
 
 - **App shell (v2.8, sidebar width v3.7):** a full-width **Title Bar** (`--titlebar-height`, 36px, components.md Patterns) pinned to the top, replacing the native OS title bar (`decorations: false`, ADR-0013) — below it, a **user-resizable sidebar** (`--sidebar-width` 260px by default, clamped to `--sidebar-width-min`/`--sidebar-width-max`, effective max additionally capped at 50% of the app width; persisted px value in the settings store) + main content area (the split-pane grid alone, edge to edge — no tab bar as of v1.4). No page scroll at the app-shell level — only individual panels (sidebar list, modal body, terminal buffers) scroll internally.
@@ -555,8 +578,8 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 | Version | Date | Change |
 |---|---|---|
 | 3.23 | 2026-12-20 | REMOVE per direct product request: the pane header's **"Restored" chip** (v3.8, FR-19) is gone, along with its runtime `restored` flag. Session restore itself is unchanged; a restored pane's header looks like any other. PRD FR-19 criterion amended in the same change-set. |
+| 3.33 | 2026-12-29 | Liquid glass for the phone's page (§4.8, components.md → Remote access). New tokens `--liquid-*`. |
 | 3.32 | 2026-12-29 | FR-24 "fit to phone": Fit as a toggle while typing, "Sized for your phone · Restore" in the pane (components.md → Remote access). No new tokens. |
 | 3.31 | 2026-12-29 | FR-24 typing: "Type" toggle and key row on the phone's page (components.md → Remote access). No new tokens. |
 | 3.30 | 2026-12-29 | EVOLVE for PRD FR-24: Settings group **Remote access**, Title Bar indicator, pairing question and the phone's page (components.md → Remote access). New tokens `--color-qr-background`, `--color-qr-code`. |
 | 3.29 | 2026-12-29 | EVOLVE for PRD FR-23: Split Pane Container gains a **synced** pane state and header button, using the existing `--color-warning`. No new token. |
-| 3.28 | 2026-12-29 | EVOLVE for PRD FR-22: Settings Panel gains a **Notifications** group (Segmented Control, On / Off). No new component or token. |
