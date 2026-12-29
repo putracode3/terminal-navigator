@@ -7,7 +7,7 @@
 	import RemoteTerminal from "./RemoteTerminal.svelte";
 	import TypingKeys from "./TypingKeys.svelte";
 	import type { RemoteConnection } from "./connection.svelte";
-	import { paneLabel, panesOf, place, type RemoteTab } from "./layout";
+	import { STACKED, onScreen, paneLabel, panesOf, place, type RemoteTab } from "./layout";
 
 	let { connection, tab, upright, menuOpen, chosen = $bindable(), enlarged = $bindable(), onMenu }: {
 		connection: RemoteConnection;
@@ -40,18 +40,56 @@
 	const captions = $derived(!short && (!full || connection.typing));
 	/** The pane the user is asked about. */
 	let toClose = $state<string | null>(null);
-	const placed = $derived(place(tab.root, upright));
+	/** Upright, the panes are a column that is scrolled. The one typed into
+	 *  gets all the room the keyboard leaves. */
+	const share = $derived(connection.typing ? 100 : STACKED);
+	const placed = $derived(place(tab.root, upright, share));
+	const scrolls = $derived(upright && !full);
+	let area: HTMLDivElement;
+	let areaHeight = $state(0);
+	let areaWidth = $state(0);
+	/** In percent of the area's height, like the panes' places. */
+	let scrolled = $state(0);
+	const seen = $derived(full ? panes.filter((p) => p.session === active) : onScreen(placed, scrolls ? scrolled : 0));
 	/** Something the user cannot see now waits for them. */
 	const waiting = $derived(
 		connection.tabs
 			.flatMap((t) => panesOf(t.root))
-			.some((pane) => !(panes.some((p) => p.session === pane.session) && (!full || pane.session === active)) && connection.statusOf(pane) === "blocked"),
+			.some((pane) => !seen.some((p) => p.session === pane.session) && connection.statusOf(pane) === "blocked"),
 	);
 
 	let terminals = $state<Record<string, RemoteTerminal | null>>({});
 	let keys = $state<TypingKeys>();
 
-	$effect(() => connection.looksAt(full ? [active] : panes.map((p) => p.session)));
+	$effect(() => connection.looksAt(seen.map((p) => p.session)));
+
+	function noteScroll() {
+		scrolled = areaHeight ? (area.scrollTop / areaHeight) * 100 : 0;
+	}
+
+	/** Scrolls to the chosen pane, unless all of it can be seen. */
+	export function showChosen() {
+		const chosenPlace = placed.find(({ pane }) => pane.session === active);
+		if (!scrolls || !chosenPlace) return;
+		// Measured now: right after turning the phone `areaHeight` is the old one.
+		const height = area.clientHeight;
+		const top = (chosenPlace.top * height) / 100;
+		const bottom = top + (chosenPlace.height * height) / 100;
+		// A pixel of tolerance: heights are rounded.
+		if (top >= area.scrollTop - 1 && bottom <= area.scrollTop + height + 1) return;
+		area.scrollTop = top;
+	}
+
+	const index = $derived(panes.findIndex((p) => p.session === active));
+	const measured = $derived(areaHeight > 0);
+	$effect(() => {
+		// The width changes when the phone is turned, after `scrolls` does.
+		void [index, active, scrolls, share, measured, areaWidth];
+		// The keyboard changes the height too. While only reading, the browser's
+		// own bar does, and that must not take the user back.
+		if (connection.typing) void areaHeight;
+		untrack(showChosen);
+	});
 
 	// What is typed must not go to another terminal because this one was
 	// closed on the computer.
@@ -78,8 +116,9 @@
 
 	function tap(session: string) {
 		chosen = session;
-		if (!connection.typing) return;
 		flushSync();
+		showChosen();
+		if (!connection.typing) return;
 		keys?.focus();
 	}
 
@@ -104,7 +143,7 @@
 </script>
 
 <div class="workspace" class:typing={connection.typing} class:compose class:short bind:clientHeight={height}>
-	<div class="area" class:full={full && !captions}>
+	<div class="area" class:full={full && !captions} class:scrolls bind:this={area} bind:clientHeight={areaHeight} bind:clientWidth={areaWidth} onscroll={noteScroll}>
 		{#each placed as { pane, left, top, width, height } (pane.session)}
 			{@const only = full && pane.session === active}
 			<div
@@ -123,6 +162,7 @@
 					label={paneLabel(tab, pane.session)}
 					status={connection.statusOf(pane)}
 					framed={captions}
+					grip={scrolls}
 					alone={full}
 					active={pane.session === active}
 					{short}
@@ -164,7 +204,10 @@
 			bind:draft
 			{compose}
 			target={paneLabel(tab, active)}
-			send={(data) => terminals[active]?.send(data)}
+			send={(data) => {
+				showChosen();
+				terminals[active]?.send(data);
+			}}
 			modes={() => terminals[active]!.modes()}
 		/>
 	{/if}
@@ -193,6 +236,25 @@
 	.area {
 		position: absolute;
 		inset: var(--bar-height) var(--space-1) calc(var(--space-1) + env(safe-area-inset-bottom));
+	}
+
+	/* A finger in a terminal goes through its history, one on a caption
+	   scrolls the column. */
+	.area.scrolls {
+		overflow: hidden auto;
+		overscroll-behavior: contain;
+		scroll-snap-type: y mandatory;
+	}
+
+	.scrolls .place {
+		scroll-snap-align: start;
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		/* Not while typing: the keyboard is sliding too. */
+		.workspace:not(.typing) .scrolls {
+			scroll-behavior: smooth;
+		}
 	}
 
 	.typing .area {
@@ -246,6 +308,8 @@
 	/* Not display: none, where xterm.js cannot measure its letters. */
 	.hidden {
 		visibility: hidden;
+		/* Its place may be below the screen, and would let the page scroll. */
+		top: 0 !important;
 	}
 
 	header {

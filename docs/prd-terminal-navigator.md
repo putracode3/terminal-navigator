@@ -416,7 +416,7 @@ Aplikasi desktop (Rust + Tauri) yang berfungsi sebagai **project launcher + term
 #### FR-29: Split Panes, Sidebar and Closed Projects on the Phone
 - **Description:** The phone's page (FR-24) shows a tab's panes together, reaches every terminal from a drawer instead of going back to the list, and lists the projects that have no terminal open. Asked for by the author; the three choices below are the author's.
 - **Acceptance Criteria:**
-  - [x] Held upright, the panes of a tab are stacked; on its side, they are arranged as on the desktop. Tapping or typing keeps them all on screen; "⤢" on a pane shows only that one, until "⤢" in the bar
+  - [x] Held upright, the panes of a tab are stacked in a column that scrolls by their captions, each 60% of the screen high, or all of it while Type is on (v1.52); on its side, they are arranged as on the desktop. Tapping or typing keeps them all on screen; "⤢" on a pane shows only that one, until "⤢" in the bar
   - [x] ☰ opens a drawer with all terminals over the page; on its side it stays beside the terminals. A dot on ☰ says that a terminal out of sight needs the user
   - [x] On its side with the keyboard open, about five lines of the terminal stay visible above one row with a field that shows what is written, the extra keys and Send. Enter or Send sends it; Tab and arrows send what is written first
   - [x] Projects without a terminal are listed. One tap opens a terminal on the computer, setup commands included, but only while Type is on; the computer enforces this
@@ -430,6 +430,8 @@ Aplikasi desktop (Rust + Tauri) yang berfungsi sebagai **project launcher + term
 
 ### 4.3 Future Backlog
 - ~~Program status (FR-28) on the phone's page~~ — shipped
+- Close a whole session (a tab with all its panes) from the phone, after a question, only while Type is on (author request 2026-12-29). Closing one pane exists: "✕" in its caption while Type is on
+- Larger button icons on the phone, as SVG from a free icon set instead of text characters: the arrows in the row of keys above all, also ☰, ⤢, +, ✕ (author request 2026-12-29)
 - Notifications that programs send themselves (OSC 9 and 777), for those without OSC 7501
 - ~~Search/filter across project list~~ — shipped (Title Bar search, v1.29)
 - ~~Configurable scrollback length~~ — shipped as FR-21
@@ -564,8 +566,8 @@ User wants a properly installed package from the start (not just running from so
 Older entries: [`docs/archive/changelog.md`](archive/changelog.md). Keep about the five newest here.
 | Version | Date | Change |
 |---|---|---|
+| 1.52 | 2026-12-29 | FR-29: panes scroll on a phone held upright. Queued: closing a session from the phone, larger SVG icons there. |
 | 1.51 | 2026-12-29 | FR-13: Settings in categories. |
 | 1.50 | 2026-12-29 | FR-29: adding and closing panes from the phone, moved into scope by the author. |
 | 1.49 | 2026-12-29 | FR-29: the phone's page follows an update of the app by itself. |
 | 1.48 | 2026-12-29 | FR-29 after first use: the split stays until one pane is enlarged on request; writing first, then sending, on a phone on its side. |
-| 1.47 | 2026-12-29 | Added FR-29 (split panes, drawer and closed projects on the phone). |

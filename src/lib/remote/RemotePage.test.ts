@@ -109,10 +109,70 @@ describe("the terminals (FR-29)", () => {
 	it("stacks the panes upright, and shows them as on the desktop on its side", async () => {
 		await connected();
 		await fireEvent.click(button(/^1\. web/));
-		expect([place("1. web").style.width, place("1. web").style.height]).toEqual(["100%", "50%"]);
+		expect([place("1. web").style.width, place("1. web").style.height]).toEqual(["100%", "60%"]);
 		turn("landscape-primary");
 		await waitFor(() => expect([place("1. web").style.width, place("1. web").style.height]).toEqual(["50%", "100%"]));
 		expect(sent("view").at(-1)).toEqual({ type: "view", sessions: ["web", "api"] });
+	});
+
+	describe("in a column that scrolls", () => {
+		const three = { ...shop, root: { direction: "column", sizes: [1, 1, 1], children: [pane("web"), pane("api"), pane("db", "blocked")] } };
+		const area = () => document.querySelector<HTMLElement>(".area")!;
+		/** jsdom has no layout: 500px high, wherever it is scrolled to. */
+		beforeEach(() => {
+			vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(500);
+		});
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		async function opened(name: RegExp) {
+			await connected();
+			says([three, docs]);
+			await fireEvent.click(await screen.findByRole("button", { name }));
+		}
+
+		it("begins at the pane chosen in the list", async () => {
+			await opened(/^2\. api/);
+			await waitFor(() => expect(area().scrollTop).toBe(300));
+		});
+
+		it("says that a pane below the screen needs the user, until it is scrolled to", async () => {
+			await opened(/^1\. web/);
+			expect(button("Terminals, one needs you")).toBeInTheDocument();
+			area().scrollTop = 400;
+			await fireEvent.scroll(area());
+			expect(button("Terminals")).toBeInTheDocument();
+		});
+
+		it("gives the pane typed into the whole height, and goes back to it when something is typed", async () => {
+			await opened(/^2\. api/);
+			await fireEvent.click(button("Type"));
+			expect(place("2. api").style.height).toBe("100%");
+			await waitFor(() => expect(area().scrollTop).toBe(500));
+			area().scrollTop = 0;
+			await fireEvent.scroll(area());
+			await fireEvent.click(button("Tab"));
+			expect(area().scrollTop).toBe(500);
+			expect(sent("input").at(-1)).toMatchObject({ session: "api" });
+		});
+
+		it("goes to a pane chosen in the drawer even if it was the chosen one already", async () => {
+			await opened(/^2\. api/);
+			await waitFor(() => expect(area().scrollTop).toBe(300));
+			area().scrollTop = 0;
+			await fireEvent.scroll(area());
+			await fireEvent.click(button(/^Terminals/));
+			await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^2\. api/ }));
+			await waitFor(() => expect(area().scrollTop).toBe(300));
+		});
+
+		it("does not scroll on its side", async () => {
+			await opened(/^2\. api/);
+			expect(area()).toHaveClass("scrolls");
+			turn("landscape-primary");
+			await waitFor(() => expect(area()).not.toHaveClass("scrolls"));
+		});
 	});
 
 	it("keeps the split when a pane is tapped or typed into, and enlarges only on request", async () => {

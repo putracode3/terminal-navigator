@@ -1,6 +1,6 @@
 <script lang="ts">
 	// FR-24 — the page a phone opens (ADR-0019).
-	import { onMount } from "svelte";
+	import { onMount, tick } from "svelte";
 	import "./liquid.css";
 	import Button from "$lib/components/Button.svelte";
 	import RemoteDrawer from "./RemoteDrawer.svelte";
@@ -16,12 +16,15 @@
 	/** The tab on screen was closed on the computer. */
 	let gone = $state(false);
 	let menuOpen = $state(false);
+	let workspace = $state<RemoteWorkspace>();
 	let upright = $state(true);
 
 	function open(next: RemoteTab, session: string | null) {
 		gone = false;
 		shown = { tab: next.id, session, enlarged: shown?.tab === next.id && shown.enlarged };
 		if (upright) menuOpen = false;
+		// Also when it was the chosen one already, but scrolled away.
+		tick().then(() => workspace?.showChosen());
 	}
 	connection.onOpened = (opened, session) => {
 		open(opened, session);
@@ -100,6 +103,7 @@
 			</RemoteDrawer>
 			{#key tab.id}
 				<RemoteWorkspace
+					bind:this={workspace}
 					{connection}
 					{tab}
 					{upright}

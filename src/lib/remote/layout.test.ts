@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { paneLabel, place, type RemoteTab } from "./layout";
+import { onScreen, paneLabel, place, type RemoteTab } from "./layout";
 
 const tab: RemoteTab = {
 	id: "t",
@@ -23,9 +23,16 @@ it("places panes as on the desktop", () => {
 	]);
 });
 
-it("stacks them, all of the same height", () => {
-	expect(rects(true).map(([session, left, , width]) => [session, left, width])).toEqual([["a", 0, 100], ["b", 0, 100], ["c", 0, 100]]);
-	expect(rects(true).map((r) => Math.round(r[2] as number))).toEqual([0, 33, 67]);
+it("stacks them in a column higher than the screen, all of the same height", () => {
+	expect(rects(true)).toEqual([["a", 0, 0, 100, 60], ["b", 0, 60, 100, 60], ["c", 0, 120, 100, 60]]);
+	expect(place(tab.root, true, 100).map((p) => [p.top, p.height])).toEqual([[0, 100], [100, 100], [200, 100]]);
+});
+
+it("counts a pane as on screen when at least half of it is", () => {
+	const seen = (scrolled: number) => onScreen(place(tab.root, true), scrolled).map((p) => p.session);
+	expect(seen(0)).toEqual(["a", "b"]);
+	expect(seen(60)).toEqual(["b", "c"]);
+	expect(seen(80)).toEqual(["b", "c"]);
 });
 
 it("fills the area with a single pane", () => {

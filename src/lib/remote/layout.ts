@@ -31,15 +31,25 @@ export function panesOf(node: RemoteLayout): RemotePane[] {
 	return "children" in node ? node.children.flatMap(panesOf) : [node];
 }
 
+/** Height of a stacked pane, in percent of the screen's: enough to read, and
+ *  the next one shows that there is more below. */
+export const STACKED = 60;
+
 /** As on the desktop, or `stacked`: one below the other, for a phone held
- *  upright, where panes side by side would be too narrow to read. */
-export function place(root: RemoteLayout, stacked: boolean): Placed[] {
-	const all = { left: 0, top: 0, width: 100, height: 100 };
-	if (stacked) {
-		const panes = panesOf(root);
-		return split({ direction: "column", sizes: panes.map(() => 1), children: panes }, all);
-	}
-	return split(root, all);
+ *  upright, where panes side by side would be too narrow to read. They keep
+ *  this `height` however many there are, so the column is scrolled. */
+export function place(root: RemoteLayout, stacked: boolean, height = STACKED): Placed[] {
+	const panes = panesOf(root);
+	if (stacked && panes.length > 1) return panes.map((pane, i) => ({ pane, left: 0, top: i * height, width: 100, height }));
+	return split(root, { left: 0, top: 0, width: 100, height: 100 });
+}
+
+/** The panes of which at least half can be seen, with the column scrolled by
+ *  this many percent of the screen's height. */
+export function onScreen(placed: Placed[], scrolled: number): RemotePane[] {
+	return placed
+		.filter(({ top, height }) => Math.min(top + height, scrolled + 100) - Math.max(top, scrolled) >= height / 2)
+		.map(({ pane }) => pane);
 }
 
 function split(node: RemoteLayout, area: Omit<Placed, "pane">): Placed[] {

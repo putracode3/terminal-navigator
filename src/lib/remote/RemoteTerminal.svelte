@@ -12,13 +12,15 @@
 	import RemoteStatus from "./RemoteStatus.svelte";
 	import type { ProgramState } from "$lib/program-status";
 
-	let { connection, session, label, status, framed, alone, active, short = false, onTap, onSplit, onEnlarge, onClose }: {
+	let { connection, session, label, status, framed, grip = false, alone, active, short = false, onTap, onSplit, onEnlarge, onClose }: {
 		connection: RemoteConnection;
 		session: string;
 		label: string;
 		status: ProgramState | undefined;
 		/** With a frame, its name and its buttons. */
 		framed: boolean;
+		/** The caption is what a finger scrolls the column of panes with. */
+		grip?: boolean;
 		/** The only one on screen. */
 		alone: boolean;
 		/** Gets what is typed. */
@@ -238,7 +240,7 @@
 
 <div class="terminal" class:framed class:active>
 	{#if framed}
-		<div class="caption">
+		<div class="caption" class:grip>
 			<!-- The whole pane can be tapped; this is the same for a keyboard. -->
 			<button type="button" class="choose" aria-current={active || undefined} onclick={onTap}>
 				<span class="label">{label}</span>
@@ -311,6 +313,10 @@
 		background: var(--color-surface);
 	}
 
+	.grip {
+		height: calc(var(--space-1) * 11);
+	}
+
 	.caption button {
 		padding: 0 var(--space-2);
 		border: 0;
@@ -344,6 +350,10 @@
 		content: "";
 		position: absolute;
 		inset: 0 0 calc(var(--space-3) * -1);
+	}
+
+	.grip .tool::after {
+		inset: 0;
 	}
 
 	.caption .tool:disabled {
