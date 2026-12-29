@@ -9,6 +9,8 @@ Sidebar-driven tabs, Tilix-style split panes, auto-run setup commands per projec
 - **Project sidebar** — folder-grouped, collapsible, searchable list of local projects with git branch shown per pane title
 - **Multi-pane terminal** — Tilix-style split panes per project tab, each opening straight into the project's path
 - **Find in terminal** — search a pane's output and scrollback with Ctrl+Alt+F, with every match highlighted
+- **Type into several panes at once** — Alt+Shift+S links the panes of a tab
+- **Know when it is done** — a desktop notification when a long command finishes out of view
 - **Encrypted project store** — the project list (paths, setup commands, notes) is encrypted at rest and unlocked with a master password on launch
 - **Per-project setup commands** — define commands to auto-run whenever a project's terminal opens, instead of retyping them
 - **Themes** — several built-in terminal color themes (App Default, Dracula, Nord, Solarized Dark/Light, GitHub Light) plus a separate light/dark chrome toggle

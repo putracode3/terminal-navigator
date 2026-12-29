@@ -38,6 +38,9 @@ export interface TabState {
 	 *  renumber Session 2"). Resets to 1 once every session for a project
 	 *  has closed, since nothing is open to take the max of. */
 	sessionOrdinal: number;
+	/** FR-23: what is typed in one pane goes to all panes of this tab. Never
+	 *  saved with the session: it must not be on unless the user just asked. */
+	syncInput?: boolean;
 }
 
 /** Aggregates a tab's tree into one status for its `Sidebar Session
@@ -483,8 +486,26 @@ class TerminalStore {
 			return { closedSessionIds: this.closeTab(tabId), tabClosed: true };
 		}
 		const newFocused = tab.focusedPaneId === sessionId ? firstLeafId(newRoot) : tab.focusedPaneId;
-		this.tabs = this.tabs.map((t) => (t.id === tabId ? { ...t, root: newRoot, focusedPaneId: newFocused } : t));
+		// FR-23: with one pane left there is nothing to link, and a later split
+		// must not start out linked.
+		const syncInput = tab.syncInput && newRoot.type !== "leaf";
+		this.tabs = this.tabs.map((t) =>
+			t.id === tabId ? { ...t, root: newRoot, focusedPaneId: newFocused, syncInput } : t,
+		);
 		return { closedSessionIds: [sessionId], tabClosed: false };
+	}
+
+	/** FR-23. No-op for a tab with a single pane. */
+	toggleSyncInput(tabId: string) {
+		this.tabs = this.tabs.map((t) =>
+			t.id === tabId && t.root.type !== "leaf" ? { ...t, syncInput: !t.syncInput } : t,
+		);
+	}
+
+	/** The other panes that get what is typed in `sessionId`'s pane. */
+	syncPeers(sessionId: string): string[] {
+		const tab = this.tabs.find((t) => t.syncInput && findLeaf(t.root, sessionId));
+		return tab ? collectLeafIds(tab.root).filter((id) => id !== sessionId) : [];
 	}
 
 	/** Closes the whole tab; returns every leaf session id it contained, so

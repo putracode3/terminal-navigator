@@ -194,6 +194,10 @@
 			e.preventDefault();
 			e.stopPropagation();
 			terminalStore.movePaneInDirection(tabId, "down");
+		} else if (matchesCombo(e, kb["terminal.syncInput"])) {
+			e.preventDefault();
+			e.stopPropagation();
+			terminalStore.toggleSyncInput(tabId);
 		} else if (matchesCombo(e, kb["terminal.closeSession"])) {
 			e.preventDefault();
 			e.stopPropagation();
@@ -233,6 +237,8 @@
 				root={tab.root}
 				focusedPaneId={tab.focusedPaneId}
 				active={tab.id === terminalStore.activeTabId}
+				synced={tab.syncInput}
+				onToggleSync={() => terminalStore.toggleSyncInput(tab.id)}
 				dragSource={terminalStore.dragSource}
 				onFocusPane={(sessionId) => terminalStore.focusPane(tab.id, sessionId)}
 				onSplitPane={(sessionId, direction) => handleSplitPane(tab.id, sessionId, direction)}

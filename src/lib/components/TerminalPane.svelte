@@ -10,7 +10,9 @@
 	import { SearchAddon } from "@xterm/addon-search";
 	import "@xterm/xterm/css/xterm.css";
 	import { openUrl } from "@tauri-apps/plugin-opener";
-	import { writeTerminal, resizeTerminal, attachTerminal } from "$lib/api";
+	import { resizeTerminal, attachTerminal } from "$lib/api";
+	import { queueWrite, sendInput, trackTypedInput } from "$lib/terminal-input";
+	import { terminalStore } from "$lib/stores/terminal.svelte";
 	import { getThemePreset, withWindowTransparency, paneBackground } from "$lib/theme-presets";
 	// design.md §9 rule 11: App Default is theme-aware, so every preset lookup
 	// here needs the RESOLVED chrome theme (not settingsStore.themeMode, which
@@ -29,6 +31,8 @@
 		sessionId,
 		focused = false,
 		active = true,
+		synced = false,
+		onToggleSync,
 		onFocus,
 		onExit,
 	}: {
@@ -42,6 +46,10 @@
 		 *  switching back to a tab re-focuses its pane even though `focused`
 		 *  itself didn't change while it was hidden. */
 		active?: boolean;
+		/** FR-23: typing in any pane of this tab goes to all of them. */
+		synced?: boolean;
+		/** Absent when the tab has a single pane: nothing to link. */
+		onToggleSync?: () => void;
 		onFocus: () => void;
 		/** Called when the shell exits on its own (user typed `exit`, the
 		 *  shell crashed, etc.) — the backend has no scrollback to replay and
@@ -115,18 +123,6 @@
 	function openTerminalLink(event: MouseEvent, uri: string) {
 		if (!event.ctrlKey || event.button !== 0) return;
 		openUrl(uri).catch((err) => console.error(`openUrl(${uri}) failed:`, err));
-	}
-
-	/** Serializes a write onto the session's (not just this component
-	 *  instance's) write queue — shared by typed input (onData) and a
-	 *  Ctrl+Shift+V paste, so a paste can never race ahead of/behind
-	 *  keystrokes typed just before or after it, and so ordering survives a
-	 *  remount too (see `handle.writeQueue`'s own doc comment). */
-	function queueWrite(data: string) {
-		if (!handle) return;
-		handle.writeQueue = handle.writeQueue
-			.then(() => writeTerminal(sessionId, data))
-			.catch((err) => console.error(`writeTerminal(${sessionId}) failed:`, err));
 	}
 
 	onMount(() => {
@@ -217,7 +213,13 @@
 			// closure) for the same remount reason as the ResizeObserver above.
 			newTerm.buffer.onBufferChange(() => newHandle.onScreenChange());
 
-			newTerm.onData((data) => queueWrite(data));
+			// Reads the store, not the `synced` prop: this listener outlives the
+			// component instance that registered it.
+			const wasTyped = trackTypedInput(newTerm);
+			newTerm.onData((data) => {
+				if (wasTyped()) sendInput(sessionId, data, terminalStore.syncPeers(sessionId));
+				else queueWrite(sessionId, data);
+			});
 
 			// Both listeners must exist before the backend is told to release the
 			// output it has been holding for this session (`attachTerminal`):
@@ -577,6 +579,9 @@
 				: []),
 			{ label: "Paste", onSelect: act(pasteClipboard) },
 			{ label: "Find…", onSelect: act(openFind) },
+			...(onToggleSync
+				? [{ label: synced ? "Stop typing into all panes" : "Type into all panes", onSelect: act(onToggleSync) }]
+				: []),
 		];
 		menuAnchor = { x: e.clientX, y: e.clientY };
 		menuOpen = true;
@@ -598,6 +603,7 @@
 <div
 	class="pane"
 	class:focused
+	class:synced
 	class:alt-screen={altScreen}
 	role="presentation"
 	style:background-color={paneBackground(
@@ -648,6 +654,11 @@
 	   pane colour. */
 	.pane.alt-screen {
 		padding: 0;
+	}
+
+	/* Before .focused, so the focused pane keeps its own colour. */
+	.pane.synced {
+		border-color: var(--color-warning);
 	}
 
 	.pane.focused {

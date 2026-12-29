@@ -9,7 +9,7 @@ This project uses the skill suite. Contract documents are law; check them before
 ### Contract documents
 | Doc | Path | Governs |
 |---|---|---|
-| PRD | `docs/prd-terminal-navigator.md` | scope & FR acceptance criteria (FR-01–FR-22; FR-06 removed by ADR-0014) |
+| PRD | `docs/prd-terminal-navigator.md` | scope & FR acceptance criteria (FR-01–FR-23; FR-06 removed by ADR-0014) |
 | Architecture + ADRs | `docs/backend/architecture.md`, `docs/backend/adr/0001`–`0018` | modules, boundaries, cross-cutting decisions (PTY model, storage engine, terminal rendering, settings store, window chrome; ADR-0014 removed the master-password encryption; ADR-0016: the sidebar "Git changes" filter is the one place the backend spawns `git`; ADR-0017: Linux WebKit forced to CPU tile rasterization against ghost text through the transparent window; ADR-0018: finished commands noticed by sampling the foreground process group, notifications over D-Bus) |
 | Design system | `docs/design/` (design.md, tokens.css/json, components.md, HANDOFF.md) | all UI values & component specs |
 | Test plan | `docs/qa/test-plan.md` | coverage-vs-risk matrix, test conventions, manual charters (incl. launch-environment charter — see below) |

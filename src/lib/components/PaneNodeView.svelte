@@ -12,6 +12,8 @@
 		tabId,
 		focusedPaneId,
 		active = true,
+		synced = false,
+		onToggleSync,
 		dragSource,
 		canDragPanes = false,
 		onFocusPane,
@@ -34,6 +36,9 @@
 		 *  prop doc). Defaults `true` so standalone usage (tests) behaves as
 		 *  if always active, matching pre-v1.5 behavior. */
 		active?: boolean;
+		/** FR-23 — see TerminalPane. */
+		synced?: boolean;
+		onToggleSync?: () => void;
 		/** The sidebar drag currently in progress, or null — see
 		 *  terminalStore.dragSource. Threaded as a prop (not read from the
 		 *  store directly) to keep this component prop-driven/testable. */
@@ -227,6 +232,15 @@
 						ondragend={handlePaneDragEnd}
 					>
 						<PaneTitle cwd={child.cwd} focused={child.sessionId === focusedPaneId} />
+						{#if synced}
+							<button
+								class="pane-synced"
+								draggable="false"
+								aria-label="Stop typing into all panes"
+								title="Typing goes to all panes of this tab. Click to stop."
+								onclick={onToggleSync}
+							>Synced</button>
+						{/if}
 						<button
 							class="pane-close"
 							draggable="false"
@@ -255,6 +269,8 @@
 							sessionId={child.sessionId}
 							focused={child.sessionId === focusedPaneId}
 							{active}
+							{synced}
+							{onToggleSync}
 							onFocus={() => onFocusPane(child.sessionId)}
 							onExit={() => onClosePane(child.sessionId)}
 						/>
@@ -273,6 +289,8 @@
 					{tabId}
 					{focusedPaneId}
 					{active}
+					{synced}
+					{onToggleSync}
 					{dragSource}
 					{canDragPanes}
 					{onFocusPane}
@@ -335,6 +353,21 @@
 
 	.leaf.dragging .pane-header[draggable="true"] {
 		cursor: grabbing;
+	}
+
+	.pane-synced {
+		flex-shrink: 0;
+		background: transparent;
+		border: var(--border-width-sm) solid var(--color-warning);
+		border-radius: var(--radius-sm);
+		color: var(--color-warning);
+		cursor: pointer;
+		font-size: var(--text-xs);
+		line-height: 1;
+		padding: var(--space-1);
+	}
+	.pane-synced:hover {
+		background: var(--color-surface-elevated);
 	}
 
 	.pane-close {

@@ -6,6 +6,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.31 | 2026-12-20 | FR-19: removed the "Restored" pane-header chip acceptance criterion per direct product request (design v3.23). Layout restore behaviour is unchanged. |
 | 1.30 | 2026-12-20 | Title Bar search (sits with FR-11 sidebar behaviour; no new FR): choosing a result with Enter or click now moves keyboard focus into the active terminal pane; search matching documented as case-insensitive (design v3.21). Tests: `focus-active-terminal.test.ts` (3), `TitleBar.test.ts` (+2). |
 | 1.29 | 2026-12-19 | Sidebar filtering extended per direct product request (no new FR; sits with FR-11/FR-01 sidebar behaviour): the active-only filter becomes a **filter menu** of combinable (AND) filters — *Active projects*, *Invalid path* (folder missing on disk), *Git changes* (uncommitted changes to tracked files) — plus a search result count ("3/24") and match highlighting. Session-only state. "Git changes" is the first feature that runs `git` (ADR-0016); unknown status (not a repo / no git / timeout) never matches. Routed via ui-ux-designer (design v3.18) + system-architect (ADR-0016) in the same change-set. |
 | 1.28 | 2026-12-15 | Added **FR-19 (Session Restore, layout only)** per direct product request, routed via project-navigator → idea-to-prd. User chose option A: restore tabs, pane split tree, active tab/pane and each pane's cwd as fresh shells; running processes and scrollback are not preserved, and persistent-process/daemon behavior (option B) is explicitly out of scope. Defaults decided here, open to change: auto-run commands are not re-run on restore, on/off toggle in Settings (default on), layout excluded from config export/sync. Open question Q14 added for architect. |
@@ -45,6 +46,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.35 | 2026-12-22 | Security audit v1.13 (M4): `git_status::is_dirty` pins git to the repository its pre-flight checked and refuses more configs (ADR-0016 amendment). Older changelog rows moved to `docs/archive/changelog.md`. |
 | 1.34 | 2026-12-22 | Performance: §5.3 `pty_manager` batches output events (ADR-0007 addendum). `path_exists` is now `async`, so an unresponsive network mount cannot stall the UI. |
 | 1.33 | 2026-12-22 | Bugfix (debugger session): §5.3 `pty_manager` input goes through a per-session queue and writer thread; `close` ends the shell outside the `sessions` lock and `close_terminal` is `async`. ADR-0007 addendum. Also corrected the §6 rendering row, which still named the disabled WebGL addon. |
 | 1.32 | 2026-12-22 | Feature (direct product request): keybinding registry extended to 22 actions (§5.6) — `sidebar.toggleActive` (Alt+Shift+A) and `sidebar.clearSearch` (Ctrl+Shift+F, query only). Backfill of new actions now skips a default combo the user already assigned elsewhere. No new module, IPC command or ADR. |
@@ -85,6 +87,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 3.24 | 2026-12-20 | EVOLVE per direct product request: each row of a grouped list gets a **branch** — a short horizontal tick (`--space-2`, 1px `--color-border-strong`) from the guide line to the row, so the group reads as a list. Decorative, no new tokens. |
 | 3.23 | 2026-12-20 | EVOLVE per direct product request: **tree guide line** — a 1px `--color-border-strong` vertical line down the left edge of a grouped project's session list and of a folder's member list, marking each as one group. Decorative, no new tokens. |
 | 3.22 | 2026-12-20 | EVOLVE per direct product request: the **Active filter gets its own toggle button** in the Title Bar tools group (components.md, *Active-terminals toggle*), because it is the most-used filter. The funnel menu keeps Invalid path and Git changes; its filled glyph, dot, "(N on)" tooltip and *Clear filters* now cover only those two. Pressed look = primary wash + bottom bar, icon in `--color-text` (green-600 ≈3:1 on dark). No new tokens. |
 | 3.18 | 2026-12-19 | EVOLVE per direct product request (enhancement round; backend ADR-0016 in the same change-set): the Title Bar's active-only filter button becomes a **filter menu** of three combinable (AND) filters — *Active projects*, *Invalid path* (folder missing), *Git changes* (uncommitted tracked changes; unknown never matches). `Menu` gains **checkable** items (`menuitemcheckbox`, `aria-checked`, ✓ gutter) and `keepOpen`; `Button` gains `ariaHasPopup`. The funnel's name is now constant "Filter projects" with `aria-haspopup`/`aria-expanded` (replaces v3.11's `aria-pressed` for this control); the result count now shows whenever the list is narrowed (query **or** filter); the ✕ clear resets query and every filter. No new tokens. The path/git status passes move out of `Sidebar` into a renderless `ProjectStatus` (the Sidebar unmounts when hidden; the Title Bar count must not). Full spec: components.md → "Sidebar filters". |
@@ -134,6 +137,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.48 | 2026-12-22 | Security audit M4: 5 new `git_status` tests, each with a repository that tries to run a marker-writing program (hidden filter section, decoy `.git`, embedded bare repository, pointer files read differently, partial-clone fetch). All five failed first: the program ran. |
 | 1.47 | 2026-12-22 | Output batching: 4 new `pty_manager` tests; three failed with batching disabled, the fourth guards against added echo delay. Verified in the real app against the previous build (numbers in the ADR-0007 addendum). |
 | 1.46 | 2026-12-22 | Bugfix: pty input could freeze every pane. 2 new `pty_manager` tests; the blocking one failed first against the old code, the ordering one passed before and after (it guards the queue). |
 | 1.45 | 2026-12-22 | `sidebar.toggleActive` / `sidebar.clearSearch` coverage (`TerminalArea.test.ts` +6, `TitleBar.test.ts` +1, `keybindings.test.ts` +1) and a `settings_store` regression test for the backfill conflict. |

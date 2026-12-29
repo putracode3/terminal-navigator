@@ -10,6 +10,8 @@
 		root,
 		focusedPaneId,
 		active = true,
+		synced = false,
+		onToggleSync,
 		dragSource,
 		onFocusPane,
 		onSplitPane,
@@ -27,6 +29,9 @@
 		 *  Defaults `true` so standalone usage (tests) behaves as if always
 		 *  active, matching pre-v1.5 behavior. */
 		active?: boolean;
+		/** FR-23 — see TerminalPane. */
+		synced?: boolean;
+		onToggleSync?: () => void;
 		dragSource: DragSource | null;
 		onFocusPane: (sessionId: string) => void;
 		onSplitPane: (sessionId: string, direction: SplitDirection) => void;
@@ -50,6 +55,8 @@
 		{tabId}
 		{focusedPaneId}
 		{active}
+		{synced}
+		onToggleSync={canDragPanes ? onToggleSync : undefined}
 		{dragSource}
 		{canDragPanes}
 		{onFocusPane}

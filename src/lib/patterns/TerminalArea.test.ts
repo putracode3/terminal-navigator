@@ -803,3 +803,26 @@ describe("TerminalArea — v3.25 sidebar shortcuts own the keystroke", () => {
 		expect(event.defaultPrevented).toBe(true);
 	});
 });
+
+describe("TerminalArea — synchronized input (FR-23)", () => {
+	const press = () => fireEvent.keyDown(window, { code: "KeyS", altKey: true, shiftKey: true });
+
+	it("the shortcut marks every pane of the active tab, and a marker switches it off again", async () => {
+		const { container, getAllByRole, queryAllByRole } = render(TerminalArea);
+		const tab = terminalStore.openTab("proj-a", "a", "/a");
+		terminalStore.splitPane(tab.id, tab.focusedPaneId, "row", "/a");
+		await flush();
+		const markers = () => queryAllByRole("button", { name: "Stop typing into all panes" });
+		expect(markers()).toHaveLength(0);
+
+		await press();
+		await flush();
+		expect(markers()).toHaveLength(2);
+		expect(container.querySelectorAll(".pane.synced")).toHaveLength(2);
+
+		await fireEvent.click(getAllByRole("button", { name: "Stop typing into all panes" })[0]);
+		await flush();
+		expect(markers()).toHaveLength(0);
+		expect(container.querySelectorAll(".pane.synced")).toHaveLength(0);
+	});
+});

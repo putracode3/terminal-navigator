@@ -1028,3 +1028,49 @@ describe("terminalStore — FR-19 session snapshot/restore", () => {
 		expect(terminalStore.tabs).toHaveLength(1);
 	});
 });
+
+describe("terminalStore — synchronized input (FR-23)", () => {
+	function splitTab() {
+		const tab = terminalStore.openTab("p", "p", "/p");
+		const first = tab.focusedPaneId;
+		const second = terminalStore.splitPane(tab.id, first, "row", "/p");
+		return { tabId: tab.id, first, second };
+	}
+
+	it("is off by default; switched on, it links every pane of that tab and no other", () => {
+		const other = splitTab();
+		const { tabId, first, second } = splitTab();
+		expect(terminalStore.syncPeers(first)).toEqual([]);
+
+		terminalStore.toggleSyncInput(tabId);
+		const third = terminalStore.splitPane(tabId, second, "column", "/p");
+
+		expect(terminalStore.syncPeers(first).sort()).toEqual([second, third].sort());
+		expect(terminalStore.syncPeers(other.first)).toEqual([]);
+
+		terminalStore.toggleSyncInput(tabId);
+		expect(terminalStore.syncPeers(first)).toEqual([]);
+	});
+
+	it("can't be switched on for a tab with a single pane", () => {
+		const tab = terminalStore.openTab("p", "p", "/p");
+		terminalStore.toggleSyncInput(tab.id);
+		terminalStore.splitPane(tab.id, tab.focusedPaneId, "row", "/p");
+		expect(terminalStore.syncPeers(tab.focusedPaneId)).toEqual([]);
+	});
+
+	it("ends when one pane is left, so a later split does not start out linked", () => {
+		const { tabId, first, second } = splitTab();
+		terminalStore.toggleSyncInput(tabId);
+		terminalStore.closePane(tabId, second);
+		terminalStore.splitPane(tabId, first, "row", "/p");
+		expect(terminalStore.syncPeers(first)).toEqual([]);
+	});
+
+	it("is not part of the saved session", () => {
+		const { tabId } = splitTab();
+		const before = JSON.stringify(terminalStore.snapshot());
+		terminalStore.toggleSyncInput(tabId);
+		expect(JSON.stringify(terminalStore.snapshot())).toBe(before);
+	});
+});

@@ -20,7 +20,9 @@ let onBufferChangeCallback: (() => void) | undefined;
 const getSelectionMock = vi.fn();
 const pasteMock = vi.fn();
 const refreshMock = vi.fn();
+let userInputCallback: (() => void) | undefined;
 const termInstance = {
+	_core: { coreService: { onUserInput: (cb: () => void) => (userInputCallback = cb) } },
 	loadAddon: vi.fn(),
 	open: openMock,
 	onData: vi.fn((cb: (data: string) => void) => {
@@ -135,6 +137,7 @@ import { Terminal } from "@xterm/xterm";
 import { settingsStore } from "$lib/stores/settings.svelte";
 import { DEFAULT_KEYBINDINGS } from "$lib/keybindings";
 import { __resetTerminalRegistryForTests } from "$lib/terminal-registry";
+import { terminalStore } from "$lib/stores/terminal.svelte";
 
 beforeEach(() => {
 	// This suite reuses the literal sessionId "s1" across almost every test —
@@ -1083,5 +1086,48 @@ describe("TerminalPane — FR-21: scrollback length", () => {
 		settingsStore.scrollbackLines = 1000;
 		await vi.advanceTimersByTimeAsync(0);
 		expect(termInstance.options.scrollback).toBe(1000);
+	});
+});
+
+describe("TerminalPane — FR-23: synchronized input", () => {
+	const base = { focused: true, onFocus: () => {}, onExit: () => {} };
+
+	it("sends typed input to the tab's other panes, but not the terminal's own replies", async () => {
+		terminalStore.tabs = [];
+		const tab = terminalStore.openTab("p", "p", "/p");
+		const first = tab.focusedPaneId;
+		const second = terminalStore.splitPane(tab.id, first, "row", "/p");
+		terminalStore.toggleSyncInput(tab.id);
+		render(TerminalPane, { ...base, sessionId: second });
+		render(TerminalPane, { ...base, sessionId: first });
+		await vi.runAllTimersAsync(); // opens the write queues
+
+		userInputCallback!();
+		onDataCallback!("x");
+		onDataCallback!("\x1b[1;1R");
+		await vi.runAllTimersAsync();
+
+		expect(writeTerminalMock.mock.calls).toEqual([
+			[first, "x"],
+			[second, "x"],
+			[first, "\x1b[1;1R"],
+		]);
+	});
+
+	it("right-click offers the switch only when the tab has several panes", async () => {
+		const onToggleSync = vi.fn();
+		const { container, rerender } = render(TerminalPane, { ...base, sessionId: "s1" });
+		await fireEvent.contextMenu(container.querySelector(".pane")!);
+		expect(screen.queryByRole("menuitem", { name: /all panes/ })).toBeNull();
+		await fireEvent.keyDown(window, { key: "Escape" });
+
+		await rerender({ ...base, sessionId: "s1", onToggleSync });
+		await fireEvent.contextMenu(container.querySelector(".pane")!);
+		await fireEvent.click(screen.getByRole("menuitem", { name: "Type into all panes" }));
+		expect(onToggleSync).toHaveBeenCalledOnce();
+
+		await rerender({ ...base, sessionId: "s1", onToggleSync, synced: true });
+		await fireEvent.contextMenu(container.querySelector(".pane")!);
+		expect(screen.getByRole("menuitem", { name: "Stop typing into all panes" })).toBeInTheDocument();
 	});
 });

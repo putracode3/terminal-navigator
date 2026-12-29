@@ -415,6 +415,7 @@ Both variants render **identical content** for the same target and share every s
 3. Divider(s) — draggable resize handles between sibling panes
 4. Pane header — **always present** (changed in v1.4; used to appear only when 2+ panes existed). Shows the pane's working directory (mono, truncated) and a small close-pane button. This is now the *only* remaining "which project/session am I looking at" indicator anywhere in the app, since there is no tab bar to show a label — see Do/Don't. **v3.1:** also the drag handle for relocating the pane itself within its tab (see Behavior — Drag to move), whenever the tab has 2+ panes — carved out from the close-pane button, which keeps its own click behavior.
 4a. ~~Restored chip (v3.8, FR-19)~~ — **removed in v3.23**: a restored pane's header is identical to any other pane's. (Number kept so the rest of this list does not shift.)
+4b. Synced button (v3.29, FR-23) — only while the tab's panes are linked, on every one of them, left of the close button. Text "Synced", `--text-xs`, text and `--border-width-sm` border `--color-warning`, `--radius-sm`, hover bg `--color-surface-elevated`. Never shrinks; the path gives way. Accessible name "Stop typing into all panes"; a click does that
 5. Drop-zone overlay (transient — only exists while a sidebar row/session sub-item, or another pane's own header, is being dragged over a pane — see Behavior — Drag to split / Drag to move)
 
 ### Variants
@@ -431,6 +432,7 @@ N/A — panes fill available space; minimum pane size is `--pane-min-width` × `
 |---|---|
 | default pane | border `--border-width-sm` `--color-border` between panes |
 | focused pane (has keyboard input focus) | border `--border-width-sm` `--color-primary` around that pane only — critical: this is how the user knows which pane their typing goes to |
+| synced pane (v3.29, FR-23) | border `--color-warning` on every pane of the tab except the focused one, which keeps `--color-primary`. Amber because a mistake here runs a command in several places; the text button means colour is not the only signal |
 | divider default | 1px `--color-border`, invisible extra hit area `--pane-divider-hit-area` for easier grabbing |
 | divider hover | divider color `--color-border-strong`; cursor becomes resize (row/col-resize per orientation) |
 | divider dragging | divider color `--color-primary` while actively dragged |

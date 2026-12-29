@@ -189,6 +189,7 @@ fn default_keybindings() -> HashMap<String, String> {
         ("terminal.zoomIn", "Ctrl+="),
         ("terminal.zoomOut", "Ctrl+-"),
         ("terminal.find", "Ctrl+Alt+F"),
+        ("terminal.syncInput", "Alt+Shift+S"),
         ("terminal.closeSession", "Ctrl+Shift+W"),
         ("terminal.nextTab", "Ctrl+Tab"),
         ("terminal.previousTab", "Ctrl+Shift+Tab"),
@@ -395,7 +396,8 @@ mod tests {
     #[test]
     fn defaults_include_all_registry_actions() {
         let settings = Settings::default();
-        assert_eq!(settings.keybindings.len(), 23);
+        assert_eq!(settings.keybindings.len(), 24);
+        assert_eq!(settings.keybindings.get("terminal.syncInput"), Some(&"Alt+Shift+S".to_string()));
         assert_eq!(settings.keybindings.get("terminal.find"), Some(&"Ctrl+Alt+F".to_string()));
         assert_eq!(settings.keybindings.get("clipboard.copyParagraph"), Some(&"Ctrl+Alt+C".to_string()));
         assert_eq!(settings.keybindings.get("clipboard.copy"), Some(&"Ctrl+Shift+C".to_string()));

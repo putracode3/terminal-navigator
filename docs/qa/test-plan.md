@@ -1,5 +1,5 @@
 # Test Plan — Terminal Navigator
-> Version 1.52 · 2026-12-29 · Mode context: command-finished notifications (FR-22); scrollback length (FR-21); find in terminal (FR-20); session file hardening (audit L11); git pre-flight bypasses (audit M4); pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
+> Version 1.53 · 2026-12-29 · Mode context: synchronized input (FR-23); command-finished notifications (FR-22); scrollback length (FR-21); find in terminal (FR-20); session file hardening (audit L11); git pre-flight bypasses (audit M4); pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
 > Runner: `cargo test` (Rust, src-tauri) · Vitest (frontend, src) · CI: none yet (personal project, manual builds — see docs/ops/runbook.md §2 for the pre-flight gate that stands in for CI today)
 > Oracles: docs/prd-terminal-navigator.md (FR acceptance criteria) · docs/backend/architecture.md §9 (documented risks) · current behavior where neither specifies
 
@@ -106,6 +106,7 @@ This is a personal, single-developer desktop tool (not a team project, not comme
 
 | Scrollback length: old files get 5,000; only the offered lengths survive save and load; the store changes only after a successful save; Settings shows and saves the three options; new and open terminals get the value | unit (Rust, Vitest) | `settings_store`, `settings.svelte.test.ts`, `SettingsModal.test.ts`, `TerminalPane.test.ts` | FR-21 |
 
+| Synchronized input: only typed input is copied (real xterm core), re-encoding per pane, order and failures per pane; which panes are linked and when the link ends; shortcut, menu, markers | unit (Vitest) | `terminal-input.test.ts`, `terminal.svelte.test.ts`, `TerminalPane.test.ts`, `TerminalArea.test.ts`, `keybindings.test.ts` | FR-23 |
 | Command-finished notifications: when a run counts as finished (minimum time, prompt in between, chained commands, Ctrl+Z, name after exec), and once against a real shell; click rules and text cleaning; who gets notified and where a click goes; the setting | unit (Rust, Vitest) | `pty_manager/command_watch.rs`, `pty_manager`, `notifier.rs`, `settings_store`, `command-notify.test.ts`, `settings.svelte.test.ts`, `SettingsModal.test.ts` | FR-22 |
 
 ### 3.5 Project list, sidebar chrome & config sync (`src/lib/patterns/Sidebar.svelte`, `components/SidebarFolder.svelte`, `components/SidebarProjectListItem.svelte`, `components/Menu.svelte`, `patterns/ProjectFormModal.svelte`, `src-tauri/src/config_sync`)
@@ -325,8 +326,8 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 
 | Version | Date | Change |
 |---|---|---|
+| 1.53 | 2026-12-29 | FR-23 synchronized input: 18 new Vitest tests, all failed first; registry count tests now expect 24. Checked in the release build with three panes, one running `cat -v`: typing, history (arrow key), a two-line paste and a cursor-position query (`ESC[6n`, whose reply must not reach the other panes). |
 | 1.52 | 2026-12-29 | FR-22 command-finished notifications: 12 Rust and 11 Vitest tests; new manual charter §5.1d, run in a nested GNOME Shell. |
 | 1.51 | 2026-12-29 | FR-21 scrollback length: 2 Rust and 7 Vitest tests, all failed first. Checked in the release build: the first of 12,000 lines is found at 20,000, and switching to 1,000 trims the open terminal. Also fixed a flaky test, `held_output_keeps_its_order_and_is_not_duplicated`: it slept a fixed 1.6 s and failed when a loaded machine started the shell late; it now waits for the output (6 of 6 passes with every core busy). |
 | 1.50 | 2026-12-28 | FR-20 find in terminal: `terminal-find.test.ts` (25), `FindBar.test.ts` (10), `TerminalPane.test.ts` (+12), registry count tests. All failed first. The addon is mocked in the pane tests, so the real search was checked by hand in the release build in an isolated instance: dark and light, scrollback jump, late output, three narrow panes, inside `less` and after quitting it. |
 | 1.49 | 2026-12-22 | Security audit L11: 4 new `session_store` tests (total pane limit, oversized file, FIFO, owner-only permissions), all failed first. |
-| 1.48 | 2026-12-22 | Security audit M4: 5 new `git_status` tests, each with a repository that tries to run a marker-writing program (hidden filter section, decoy `.git`, embedded bare repository, pointer files read differently, partial-clone fetch). All five failed first: the program ran. |
