@@ -2,11 +2,14 @@
 //! passes `guard` first; everything that shows a terminal also needs a paired
 //! device's token.
 
+use std::io;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path, Request, State};
+use axum::extract::{FromRequest, Path, Request, State};
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
@@ -16,7 +19,9 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tokio::sync::{broadcast, mpsc, watch};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{broadcast, mpsc, watch, OwnedSemaphorePermit, Semaphore};
 use uuid::Uuid;
 
 use super::{pairing, Asset, RemoteTab, Shared, Snapshot};
@@ -28,6 +33,12 @@ const COOKIE_MAX_AGE_SECS: u32 = 365 * 24 * 60 * 60;
 /// Set by Tailscale on requests that came from the internet.
 const FUNNEL_HEADER: &str = "tailscale-funnel-request";
 const LOGIN_HEADER: &str = "tailscale-user-login";
+
+/// Open connections at a time, paired or not. Each costs a file descriptor,
+/// of which the app's terminals need several.
+const MAX_CONNECTIONS: usize = 64;
+/// For the phone to finish sending a request.
+const REQUEST_TIMEOUT: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 10_000 });
 
 /// Output batches a phone may lag behind before it gets a new snapshot.
 const MAX_LAG: usize = 128;
@@ -53,7 +64,57 @@ async fn stopped(mut stop: watch::Receiver<bool>) {
     let _ = stop.wait_for(|stop| *stop).await;
 }
 
-pub async fn serve(listener: tokio::net::TcpListener, run: Run) {
+/// Accepts a connection only when one of the `MAX_CONNECTIONS` places is free.
+struct Limited {
+    listener: TcpListener,
+    places: Arc<Semaphore>,
+}
+
+struct LimitedStream {
+    stream: TcpStream,
+    _place: OwnedSemaphorePermit,
+}
+
+impl axum::serve::Listener for Limited {
+    type Io = LimitedStream;
+    type Addr = std::net::SocketAddr;
+
+    async fn accept(&mut self) -> (Self::Io, Self::Addr) {
+        let Ok(place) = Arc::clone(&self.places).acquire_owned().await else {
+            // Only a closed semaphore fails, and this one is never closed.
+            return std::future::pending().await;
+        };
+        let (stream, address) = axum::serve::Listener::accept(&mut self.listener).await;
+        (LimitedStream { stream, _place: place }, address)
+    }
+
+    fn local_addr(&self) -> io::Result<Self::Addr> {
+        self.listener.local_addr()
+    }
+}
+
+impl AsyncRead for LimitedStream {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for LimitedStream {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.stream).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_shutdown(cx)
+    }
+}
+
+pub async fn serve(listener: TcpListener, run: Run) {
+    let listener = Limited { listener, places: Arc::new(Semaphore::new(MAX_CONNECTIONS)) };
     let stop = run.stop.clone();
     tokio::select! {
         _ = stopped(stop) => {}
@@ -97,6 +158,9 @@ async fn guard(State(run): State<Run>, request: Request, next: Next) -> Response
     headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
     headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     // The page must always match the running app, and nothing here may linger.
+    headers
+        .entry(header::CONTENT_SECURITY_POLICY)
+        .or_insert(HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"));
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
 }
@@ -179,7 +243,12 @@ impl Drop for Waiting<'_> {
 }
 
 /// Answers only once the user has decided on the desktop.
-async fn pair(State(run): State<Run>, headers: HeaderMap, Json(body): Json<PairRequest>) -> Response {
+async fn pair(State(run): State<Run>, headers: HeaderMap, request: Request) -> Response {
+    let body = match tokio::time::timeout(REQUEST_TIMEOUT, Json::<PairRequest>::from_request(request, &())).await {
+        Ok(Ok(Json(body))) => body,
+        Ok(Err(malformed)) => return malformed.into_response(),
+        Err(_) => return StatusCode::REQUEST_TIMEOUT.into_response(),
+    };
     let shared = &run.shared;
     let name = device_name(&headers);
     let redeemed = shared.pairing.lock().unwrap().redeem(&body.secret, name.clone(), Instant::now());

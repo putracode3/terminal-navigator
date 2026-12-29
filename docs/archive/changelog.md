@@ -141,6 +141,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.50 | 2026-12-28 | FR-20 find in terminal: `terminal-find.test.ts` (25), `FindBar.test.ts` (10), `TerminalPane.test.ts` (+12), registry count tests. All failed first. The addon is mocked in the pane tests, so the real search was checked by hand in the release build in an isolated instance: dark and light, scrollback jump, late output, three narrow panes, inside `less` and after quitting it. |
 | 1.49 | 2026-12-22 | Security audit L11: 4 new `session_store` tests (total pane limit, oversized file, FIFO, owner-only permissions), all failed first. |
 | 1.48 | 2026-12-22 | Security audit M4: 5 new `git_status` tests, each with a repository that tries to run a marker-writing program (hidden filter section, decoy `.git`, embedded bare repository, pointer files read differently, partial-clone fetch). All five failed first: the program ran. |
 | 1.47 | 2026-12-22 | Output batching: 4 new `pty_manager` tests; three failed with batching disabled, the fourth guards against added echo delay. Verified in the real app against the previous build (numbers in the ADR-0007 addendum). |

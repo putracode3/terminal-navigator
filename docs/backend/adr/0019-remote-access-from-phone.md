@@ -39,7 +39,7 @@ Security rules, all required for the first version:
 1. **Off by default.** While off, no socket exists. While on, the Title Bar shows it, with the number of connected devices.
 2. **Loopback only.** The listener binds to `127.0.0.1`, never to another address. `tailscale funnel`, which would publish to the internet, is never used, and requests marked as coming through it are refused.
 3. **Being in the tailnet is not permission.** A tailnet can be shared with other people and machines. Each phone must be paired: the desktop shows a QR code with a one-time secret, valid for 2 minutes, and the user confirms the device's name on the desktop.
-4. A paired device holds a random 256-bit token in a `Secure`, `HttpOnly`, `SameSite=Strict` cookie. The computer stores only its hash. Devices are listed in Settings and can be removed, which also disconnects them at once.
+4. A paired device holds a random 256-bit token in a `Secure`, `HttpOnly`, `SameSite=Strict` cookie. The computer stores only its hash. Devices are listed in Settings and can be removed, which also disconnects them at once. One not used for 60 days has to be paired again.
 5. WebSocket requests with a foreign `Origin` or an unexpected `Host` are refused, so that a web page opened on the phone or the computer cannot reach the terminal.
 6. Pairing attempts are limited, and refused attempts are shown on the desktop.
 7. **View only until unlocked.** A phone starts out reading. Typing is switched on per connection with a button, and ends after 10 minutes without input.

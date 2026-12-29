@@ -1,5 +1,5 @@
 # Test Plan — Terminal Navigator
-> Version 1.54 · 2026-12-29 · Mode context: remote access (FR-24); synchronized input (FR-23); command-finished notifications (FR-22); scrollback length (FR-21); find in terminal (FR-20); session file hardening (audit L11); git pre-flight bypasses (audit M4); pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
+> Version 1.55 · 2026-12-29 · Mode context: remote access (FR-24); synchronized input (FR-23); command-finished notifications (FR-22); scrollback length (FR-21); find in terminal (FR-20); session file hardening (audit L11); git pre-flight bypasses (audit M4); pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
 > Runner: `cargo test` (Rust, src-tauri) · Vitest (frontend, src) · CI: none yet (personal project, manual builds — see docs/ops/runbook.md §2 for the pre-flight gate that stands in for CI today)
 > Oracles: docs/prd-terminal-navigator.md (FR acceptance criteria) · docs/backend/architecture.md §9 (documented risks) · current behavior where neither specifies
 
@@ -296,7 +296,7 @@ Not applicable — no refactor/migration is currently planned (SAFETY-NET mode n
 3. Watch live output, a full-screen program, a split on the desktop. Swipe up and down through history, sideways on a wide grid.
 4. Switch off and on: the phone notices and comes back by itself. Remove the phone while it shows a terminal: nothing of it may remain.
 5. Kill the app while on: no `tailscale serve` process may remain.
-6. **On a real phone through a real tailnet**, once on mobile data.
+6. **On a real phone through a real tailnet.** ✅ 2026-12-29, Android 12, Chrome, on Wi-Fi: pairing (opened by USB instead of the camera), list, history by swiping, live output, zoom, output that arrived while Chrome was in the background, removal, nothing published afterwards. ⬜ Scanning with the camera, and mobile data.
 
 ### 5.2 WebGL renderer fallback — RESOLVED 2026-07-21, superseded by this charter
 
@@ -338,8 +338,8 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 
 | Version | Date | Change |
 |---|---|---|
+| 1.55 | 2026-12-29 | Audit of FR-24: 4 Rust tests, all failed first (connection limit, unfinished request, 60 days unused, policy on every answer). Charter §5.1e step 6 run on a real phone; §5.1d step 2 repeated after the `zbus` update. |
 | 1.54 | 2026-12-29 | FR-24 viewing from a phone: 30 new Rust and 31 new Vitest tests. The server tests were written together with the code, so seven rules were broken on purpose instead (Host, internet, Origin, token, snapshot overlap, removal, switching off): each was caught. New charter §5.1e, run with a stand-in for Tailscale and emulated touch; it found four defects, all fixed: no touch scrolling, a QR code without its light background, a removed phone keeping its last screen, and a scan ignored while the page was already open. **Step 6, a real phone through a real tailnet, is still to do.** |
 | 1.53 | 2026-12-29 | FR-23 synchronized input: 18 new Vitest tests, all failed first; registry count tests now expect 24. Checked in the release build with three panes, one running `cat -v`: typing, history (arrow key), a two-line paste and a cursor-position query (`ESC[6n`, whose reply must not reach the other panes). |
 | 1.52 | 2026-12-29 | FR-22 command-finished notifications: 12 Rust and 11 Vitest tests; new manual charter §5.1d, run in a nested GNOME Shell. |
 | 1.51 | 2026-12-29 | FR-21 scrollback length: 2 Rust and 7 Vitest tests, all failed first. Checked in the release build: the first of 12,000 lines is found at 20,000, and switching to 1,000 trims the open terminal. Also fixed a flaky test, `held_output_keeps_its_order_and_is_not_duplicated`: it slept a fixed 1.6 s and failed when a loaded machine started the shell late; it now waits for the output (6 of 6 passes with every core busy). |
-| 1.50 | 2026-12-28 | FR-20 find in terminal: `terminal-find.test.ts` (25), `FindBar.test.ts` (10), `TerminalPane.test.ts` (+12), registry count tests. All failed first. The addon is mocked in the pane tests, so the real search was checked by hand in the release build in an isolated instance: dark and light, scrollback jump, late output, three narrow panes, inside `less` and after quitting it. |

@@ -45,7 +45,8 @@ impl RemoteHost for Host {
     }
     fn changed(&self) {}
     fn asset(&self, path: &str) -> Option<Asset> {
-        (path == "/index.html").then(|| Asset { bytes: PAGE.into(), mime: "text/html".into() })
+        // Like Tauri's resolver, which answers unknown paths with the page.
+        (path != "/remote-icon.png").then(|| Asset { bytes: PAGE.into(), mime: "text/html".into() })
     }
 }
 
@@ -340,4 +341,38 @@ async fn an_unknown_message_ends_the_connection() {
     let mut phone = f.viewing("screen", 0).await;
     say(&mut phone, r#"{"type":"input","data":"rm"}"#).await;
     assert_disconnected(&mut phone).await;
+}
+
+#[tokio::test]
+async fn every_answer_carries_a_content_security_policy() {
+    let f = Fixture::new().await;
+    for path in ["/_app/missing", "/favicon.png", "/api/me", "/remote"] {
+        assert!(f.get(path).await.contains("content-security-policy: default-src 'none'"), "{path}");
+    }
+}
+
+/// Each connection costs the app a file descriptor, which its terminals need.
+#[tokio::test]
+async fn strangers_cannot_open_connections_without_limit() {
+    let f = Fixture::new().await;
+    let mut idle = Vec::new();
+    for _ in 0..MAX_CONNECTIONS {
+        idle.push(TcpStream::connect(("127.0.0.1", f.port)).await.unwrap());
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(tokio::time::timeout(Duration::from_millis(400), f.get("/remote")).await.is_err(), "over the limit");
+    idle.pop();
+    let answer = tokio::time::timeout(Duration::from_secs(5), f.get("/remote")).await.unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"));
+}
+
+#[tokio::test]
+async fn an_unfinished_request_is_given_up() {
+    let f = Fixture::new().await;
+    let mut stream = TcpStream::connect(("127.0.0.1", f.port)).await.unwrap();
+    let head = format!("POST /api/pair HTTP/1.1\r\nHost: {AUTHORITY}\r\nOrigin: {ORIGIN}\r\nContent-Type: application/json\r\nContent-Length: 50\r\n\r\n{{");
+    stream.write_all(head.as_bytes()).await.unwrap();
+    let mut answer = [0; 12];
+    tokio::time::timeout(Duration::from_secs(3), stream.read_exact(&mut answer)).await.expect("given up").unwrap();
+    assert_eq!(&answer, b"HTTP/1.1 408");
 }

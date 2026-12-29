@@ -4,11 +4,17 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::secret;
+
+/// A phone not used for this long has to be paired again: a lost or sold one
+/// must not keep its access for ever.
+const UNUSED_LIMIT: Duration = Duration::days(60);
+/// How exactly the last use is kept on disk.
+const USE_RESOLUTION: Duration = Duration::days(1);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Device {
@@ -16,6 +22,7 @@ pub struct Device {
     pub name: String,
     token_hash: String,
     pub paired_at: DateTime<Utc>,
+    last_used: DateTime<Utc>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -44,14 +51,31 @@ impl Devices {
     pub fn add(&mut self, name: String) -> std::io::Result<String> {
         let token = secret::generate();
         let mut list = self.list.clone();
-        list.push(Device { id: Uuid::new_v4(), name, token_hash: secret::hash(&token), paired_at: Utc::now() });
+        let now = Utc::now();
+        list.push(Device { id: Uuid::new_v4(), name, token_hash: secret::hash(&token), paired_at: now, last_used: now });
         self.save(list)?;
         Ok(token)
     }
 
-    pub fn authenticate(&self, token: &str) -> Option<Uuid> {
+    pub fn authenticate(&mut self, token: &str) -> Option<Uuid> {
+        self.authenticate_at(token, Utc::now())
+    }
+
+    fn authenticate_at(&mut self, token: &str, now: DateTime<Utc>) -> Option<Uuid> {
         let hash = secret::hash(token);
-        self.list.iter().find(|d| d.token_hash == hash).map(|d| d.id)
+        let device = self.list.iter_mut().find(|d| d.token_hash == hash)?;
+        let (id, unused) = (device.id, now - device.last_used);
+        if unused > UNUSED_LIMIT {
+            let _ = self.remove(id);
+            return None;
+        }
+        if unused > USE_RESOLUTION {
+            device.last_used = now;
+            if let Err(e) = self.save(self.list.clone()) {
+                eprintln!("warning: could not save the last use of a phone: {e}");
+            }
+        }
+        Some(id)
     }
 
     /// The device is refused from now on even if saving fails; the error
@@ -95,8 +119,9 @@ mod tests {
         let path = dir.path().join("remote.json");
         let token = Devices::load(path.clone()).add("Phone".into()).unwrap();
 
-        let devices = Devices::load(path.clone());
-        assert_eq!(devices.authenticate(&token), Some(devices.list()[0].id));
+        let mut devices = Devices::load(path.clone());
+        let id = devices.list()[0].id;
+        assert_eq!(devices.authenticate(&token), Some(id));
         assert_eq!(devices.authenticate("other"), None);
         assert!(!std::fs::read_to_string(&path).unwrap().contains(&token));
         #[cfg(unix)]
@@ -112,11 +137,25 @@ mod tests {
         let path = dir.path().join("remote.json");
         let mut devices = Devices::load(path.clone());
         let (gone, kept) = (devices.add("A".into()).unwrap(), devices.add("B".into()).unwrap());
-        devices.remove(devices.authenticate(&gone).unwrap()).unwrap();
-        for devices in [devices, Devices::load(path)] {
+        let id = devices.authenticate(&gone).unwrap();
+        devices.remove(id).unwrap();
+        for mut devices in [devices, Devices::load(path)] {
             assert_eq!(devices.authenticate(&gone), None);
             assert!(devices.authenticate(&kept).is_some());
         }
+    }
+
+    #[test]
+    fn a_phone_unused_for_sixty_days_has_to_be_paired_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("remote.json");
+        let mut devices = Devices::load(path.clone());
+        let token = devices.add("Phone".into()).unwrap();
+        let day = |n| Utc::now() + chrono::Duration::days(n);
+        assert!(devices.authenticate_at(&token, day(50)).is_some(), "using it starts the time again");
+        let mut reloaded = Devices::load(path);
+        assert!(reloaded.authenticate_at(&token, day(100)).is_some());
+        assert!(reloaded.authenticate_at(&token, day(161)).is_none());
     }
 
     #[test]
