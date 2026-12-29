@@ -49,7 +49,7 @@ beforeEach(() => {
 	paired = 401;
 	vi.stubGlobal("fetch", fetchMock);
 	vi.stubGlobal("WebSocket", FakeSocket);
-	vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+	vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 	orientation.type = "portrait-primary";
 	Object.defineProperty(window.screen, "orientation", { value: orientation, configurable: true });
 	// jsdom has no dialogs.
@@ -88,7 +88,7 @@ describe("the terminals (FR-29)", () => {
 	];
 	const says = (tabs: object[]) => FakeSocket.last.onmessage({ data: JSON.stringify({ type: "workspace", tabs, projects }) });
 	const button = (name: string | RegExp) => screen.getByRole("button", { name });
-	const place = (session: string) => screen.getByRole("button", { name: new RegExp(session) }).closest<HTMLElement>(".place")!;
+	const place = (session: string) => screen.getByRole("button", { name: new RegExp(`^${session}`) }).closest<HTMLElement>(".place")!;
 	const sent = (type: string) => FakeSocket.last.sent.filter((m) => m.type === type);
 
 	async function connected() {
@@ -108,21 +108,30 @@ describe("the terminals (FR-29)", () => {
 
 	it("stacks the panes upright, and shows them as on the desktop on its side", async () => {
 		await connected();
-		await fireEvent.click(button("All 2 panes"));
+		await fireEvent.click(button(/^1\. web/));
 		expect([place("1. web").style.width, place("1. web").style.height]).toEqual(["100%", "50%"]);
 		turn("landscape-primary");
 		await waitFor(() => expect([place("1. web").style.width, place("1. web").style.height]).toEqual(["50%", "100%"]));
 		expect(sent("view").at(-1)).toEqual({ type: "view", sessions: ["web", "api"] });
 	});
 
-	it("enlarges a tapped pane, and goes back to all", async () => {
+	it("keeps the split when a pane is tapped or typed into, and enlarges only on request", async () => {
 		await connected();
-		await fireEvent.click(button("All 2 panes"));
+		await fireEvent.click(button(/^1\. web/));
 		await fireEvent.click(button(/^2\. api/));
-		expect(screen.getByRole("heading", { name: "2. api" })).toBeInTheDocument();
-		expect(document.querySelectorAll(".place.hidden")).toHaveLength(1);
-		await fireEvent.click(button("Enlarge one pane"));
-		expect(document.querySelectorAll(".place.hidden")).toHaveLength(0);
+		await fireEvent.click(button("Type"));
+		const hidden = () => document.querySelectorAll(".place.hidden").length;
+		expect(hidden()).toBe(0);
+		expect(button(/^2\. api/)).toHaveAttribute("aria-current", "true");
+		await fireEvent.click(button("Show only 1. web"));
+		expect(hidden()).toBe(1);
+		expect(screen.getByRole("heading", { name: "1. web" })).toBeInTheDocument();
+		// It was asked for, so turning the phone keeps it.
+		turn("landscape-primary");
+		await waitFor(() => expect(screen.getByText("Type for 1. web")).toBeInTheDocument());
+		expect(hidden()).toBe(1);
+		await fireEvent.click(button("Show all panes"));
+		expect(hidden()).toBe(0);
 		// Nothing was loaded again for it.
 		expect(sent("view")).toHaveLength(1);
 	});
@@ -135,7 +144,8 @@ describe("the terminals (FR-29)", () => {
 		expect(drawer.getByRole("button", { name: "docs" })).toHaveAttribute("aria-current", "true");
 		await fireEvent.click(drawer.getByRole("button", { name: /^2\. api/ }));
 		expect(screen.queryByRole("dialog")).toBeNull();
-		expect(screen.getByRole("heading", { name: "2. api" })).toBeInTheDocument();
+		expect(button(/^2\. api/)).toHaveAttribute("aria-current", "true");
+		expect(document.querySelectorAll(".place.hidden")).toHaveLength(0);
 		await waitFor(() => expect(sent("view").at(-1)).toEqual({ type: "view", sessions: ["web", "api"] }));
 	});
 

@@ -1,5 +1,5 @@
-import { beforeEach, expect, it, vi } from "vitest";
-import { createEvent, fireEvent, render, screen } from "@testing-library/svelte";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, createEvent, fireEvent, render, screen } from "@testing-library/svelte";
 import TypingKeys from "./TypingKeys.svelte";
 
 const send = vi.fn();
@@ -64,4 +64,79 @@ it("pastes as one block", async () => {
 	modes.bracketedPasteMode = true;
 	await fireEvent.paste(field(), { clipboardData: { getData: () => "a\nb" } });
 	expect(send).toHaveBeenCalledExactlyOnceWith("\x1b[200~a\rb\x1b[201~");
+});
+
+describe("writing first (phone on its side)", () => {
+	const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+	const sent = () => send.mock.calls.flat();
+
+	beforeEach(() => {
+		cleanup();
+		render(TypingKeys, { props: { send, modes: () => modes, compose: true, target: "2. api" } });
+	});
+
+	it("shows what is typed, and sends it with Enter or Send", async () => {
+		expect(screen.getByText("Type for 2. api")).toBeInTheDocument();
+		await type(" git status");
+		expect(send).not.toHaveBeenCalled();
+		expect(screen.queryByText("Type for 2. api")).toBeNull();
+		await fireEvent.keyDown(field(), { key: "Enter" });
+		expect(sent()).toEqual(["git status", "\r"]);
+		expect(field().value).toBe(" ");
+		send.mockClear();
+		// With nothing written it is just Enter.
+		await press("Send");
+		expect(sent()).toEqual(["\r"]);
+	});
+
+	it("takes the line break of keyboards that report no Enter key", async () => {
+		await type(" ls");
+		await fireEvent.input(field(), { target: { value: " ls\n" }, inputType: "insertLineBreak" });
+		expect(sent()).toEqual(["ls", "\r"]);
+	});
+
+	it("sends what is written before Tab and arrows, but not before Esc", async () => {
+		await type(" cd sr");
+		await press("Esc");
+		expect(sent()).toEqual(["\x1b"]);
+		expect(field().value).toBe(" cd sr");
+		await press("Tab");
+		expect(sent()).toEqual(["\x1b", "cd sr", "\t"]);
+		expect(field().value).toBe(" ");
+	});
+
+	it("deletes in the terminal once the field is empty", async () => {
+		await type(" a");
+		await type(" ");
+		expect(send).not.toHaveBeenCalled();
+		await type("");
+		expect(sent()).toEqual(["\x7f"]);
+		expect(field().value).toBe(" ");
+	});
+
+	it("applies Ctrl without losing what is written", async () => {
+		await type(" draft");
+		await press("Ctrl");
+		await type(" draftc");
+		expect(sent()).toEqual(["\x03"]);
+		expect(field().value).toBe(" draft");
+	});
+
+	it("sends several lines as one paste where the program can tell", async () => {
+		modes.bracketedPasteMode = true;
+		await type(" a\nb");
+		await press("Send");
+		expect(sent()).toEqual(["\x1b[200~a\rb\x1b[201~", "\r"]);
+	});
+});
+
+it("keeps what is written while the phone is turned", async () => {
+	cleanup();
+	const { rerender } = render(TypingKeys, { props: { send, modes: () => modes, compose: true, target: "x" } });
+	await type(" draft");
+	await rerender({ compose: false });
+	expect(field().value).toBe(" ");
+	await rerender({ compose: true });
+	expect(field().value).toBe(" draft");
+	expect(send).not.toHaveBeenCalled();
 });

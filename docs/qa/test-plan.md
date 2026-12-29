@@ -1,5 +1,5 @@
 # Test Plan — Terminal Navigator
-> Version 1.64 · 2026-12-29 · Mode context: program status (FR-28); ask before closing (FR-27); show from anywhere (FR-26); git status in the project list (FR-25); remote access (FR-24); synchronized input (FR-23); command-finished notifications (FR-22); scrollback length (FR-21); find in terminal (FR-20); session file hardening (audit L11); git pre-flight bypasses (audit M4); pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
+> Version 1.65 · 2026-12-29 · Mode context: program status (FR-28); ask before closing (FR-27); show from anywhere (FR-26); git status in the project list (FR-25); remote access (FR-24); synchronized input (FR-23); command-finished notifications (FR-22); scrollback length (FR-21); find in terminal (FR-20); session file hardening (audit L11); git pre-flight bypasses (audit M4); pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
 > Runner: `cargo test` (Rust, src-tauri) · Vitest (frontend, src) · CI: none yet (personal project, manual builds — see docs/ops/runbook.md §2 for the pre-flight gate that stands in for CI today)
 > Oracles: docs/prd-terminal-navigator.md (FR acceptance criteria) · docs/backend/architecture.md §9 (documented risks) · current behavior where neither specifies
 
@@ -330,7 +330,9 @@ Passed 2026-12-29 with a release build under Xephyr. Step 2 found that the secon
 
 Checked 2026-12-29 in the real app with separate data, a stand-in `tailscale` on `PATH` (prints a status, and "Available within your tailnet" for `serve`, then forwards TLS with `socat`) and Chrome emulating a phone: pairing, stacked and side-by-side panes, typing into the second pane, Fit, opening a project (its setup command ran), closing a pane on the desktop. This needs neither the phone nor the user's tailnet, so it also works while the daily app has remote access on.
 
-**Not checked, needs a real phone:** turning it, the keyboard on its side, Back closing the drawer, scrolling several panes with a finger.
+Second round the same day, page sizes taken from the author's phone (876×313, with keyboard an estimated 876×113, and 392×712): split kept while typing, enlarging, the field on its side, a prompt sent from it to a real Claude Code (against a local stand-in API), which took the text and Enter as a prompt.
+
+**Not checked, needs a real phone:** turning it, the real keyboard's height and its Enter key in the field, Back closing the drawer, scrolling several panes with a finger.
 
 ### 5.1h Program status charter (FR-28)
 Run Claude Code in one project and look at another. While it works: a dot. When it has answered: "done", which goes on opening that terminal. When it asks for permission: "needs you". Kill it: the mark goes within 2 seconds.
@@ -379,8 +381,8 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 
 | Version | Date | Change |
 |---|---|---|
+| 1.65 | 2026-12-29 | FR-29: 7 more Vitest tests; second round of §5.1i. |
 | 1.64 | 2026-12-29 | FR-29: 16 Vitest and 4 Rust tests; new charter §5.1i. |
 | 1.63 | 2026-12-29 | FR-28 on the phone: 2 Vitest tests, 1 Rust test extended. |
 | 1.62 | 2026-12-29 | FR-28: 30 Vitest tests; new charter §5.1h. |
 | 1.61 | 2026-12-29 | FR-27: 4 Rust and 11 Vitest tests; new charter §5.1g. |
-| 1.60 | 2026-12-29 | FR-26: 3 Rust tests (written together with the code) and 2 Vitest tests (failed first); new charter §5.1f. |

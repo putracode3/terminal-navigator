@@ -8,7 +8,7 @@
 
 	let { connection, current, onOpen, glass = false }: {
 		connection: RemoteConnection;
-		/** What is on screen; without `session`, all panes of the tab. */
+		/** What is on screen; without `session`, the first pane of the tab. */
 		current?: { tab: string; session: string | null };
 		onOpen: (tab: RemoteTab, session: string | null) => void;
 		/** Each group is a piece of glass of its own. */
@@ -34,14 +34,11 @@
 	<section>
 		<h2>{tab.name}</h2>
 		<div class="group" class:liquid={glass}>
-			{#if panes.length > 1}
-				{@render row(`All ${panes.length} panes`, here && !current?.session, () => onOpen(tab, null))}
-			{/if}
 			{#each panes as { session } (session)}
 				{@render row(
 					paneLabel(tab, session),
-					here && (panes.length === 1 || current?.session === session),
-					() => onOpen(tab, panes.length > 1 ? session : null),
+					here && (current?.session ?? panes[0].session) === session,
+					() => onOpen(tab, session),
 					session,
 				)}
 			{/each}

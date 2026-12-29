@@ -6,6 +6,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.43 | 2026-12-29 | Added FR-26 (show from anywhere, one running copy), from the backlog, which is now empty. |
 | 1.42 | 2026-12-29 | Added and shipped FR-25 (git status in the project list), from the backlog. |
 | 1.41 | 2026-12-29 | Liquid glass style for the phone's page shipped. |
 | 1.40 | 2026-12-29 | **FR-24** complete with "fit to phone". Queued: liquid glass style for the phone's page. |
@@ -107,6 +108,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 3.35 | 2026-12-29 | Settings: "Show from anywhere" (components.md → Settings Panel). No new token. |
 | 3.34 | 2026-12-29 | Git branch and `*` for uncommitted changes on the project rows (components.md → Sidebar Project List Item). No new token. |
 | 3.33 | 2026-12-29 | Liquid glass for the phone's page (§4.8, components.md → Remote access). New tokens `--liquid-*`. |
 | 3.32 | 2026-12-29 | FR-24 "fit to phone": Fit as a toggle while typing, "Sized for your phone · Restore" in the pane (components.md → Remote access). No new tokens. |
@@ -167,6 +169,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.60 | 2026-12-29 | FR-26: 3 Rust tests (written together with the code) and 2 Vitest tests (failed first); new charter §5.1f. |
 | 1.59 | 2026-12-29 | FR-25: 12 Vitest tests; those of `ProjectStatus` and `project-git` failed first, the other 4 were written together with the code. |
 | 1.58 | 2026-12-29 | Liquid glass on the phone's page: style only, no new unit tests; list, question, terminal, typing and fit photographed. Found and fixed: with the keyboard open, a shrunken terminal kept its old height and the cursor ended up at the top. |
 | 1.57 | 2026-12-29 | FR-24 "fit to phone": 3 Rust and 7 Vitest tests, all failed first. The real phone showed one defect, fixed: a tap on the bar closed the keyboard. |

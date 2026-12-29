@@ -1,12 +1,20 @@
 <script lang="ts">
 	// FR-24 — brings up the phone's keyboard and adds the keys it lacks.
+	// Upright, every letter goes to the terminal at once. With `compose`, for a
+	// phone on its side, it is written in a field that shows it, and sent whole.
+	import { untrack } from "svelte";
 	import Button from "$lib/components/Button.svelte";
-	import { EMPTY, TypedText, controlCode, keyCode, pasted } from "./typed-text";
+	import { BACKSPACE, EMPTY, TypedText, controlCode, keyCode, pasted } from "./typed-text";
 
-	let { send, modes }: {
+	let { send, modes, compose = false, target = "", draft = $bindable("") }: {
 		send: (data: string) => void;
 		/** Of the program in the terminal, now. */
 		modes: () => { bracketedPasteMode: boolean; applicationCursorKeysMode: boolean };
+		compose?: boolean;
+		/** Where it goes, for the empty field. */
+		target?: string;
+		/** Written, but not sent. */
+		draft?: string;
 	} = $props();
 
 	const KEYS = [
@@ -29,13 +37,57 @@
 		field.setSelectionRange(field.value.length, field.value.length);
 	}
 
+	$effect(() => {
+		field.value = compose ? EMPTY + untrack(() => draft) : EMPTY;
+		typed.reset();
+	});
+
+	function write(text: string) {
+		draft = text;
+		field.value = EMPTY + text;
+	}
+
+	/** Puts what is written into the terminal, without Enter. */
+	function flush() {
+		if (draft) send(draft.includes("\n") ? pasted(draft, modes().bracketedPasteMode) : draft);
+		write("");
+	}
+
+	function submit() {
+		flush();
+		send("\r");
+	}
+
+	function onCompose(e: Event) {
+		const { value } = field;
+		const written = value.startsWith(EMPTY) ? value.slice(EMPTY.length) : value;
+		const added = [...written].length - [...draft].length;
+		if (ctrl && added === 1) {
+			const at = field.selectionStart;
+			ctrl = false;
+			send(controlCode([...value.slice(0, at)].pop() ?? ""));
+			write(draft);
+		} else if (/^insert(LineBreak|Paragraph)$/.test((e as InputEvent).inputType)) {
+			submit();
+		} else if (value === "" && !draft) {
+			// Phones report Backspace only when there is something to delete.
+			write("");
+			send(BACKSPACE);
+		} else {
+			draft = written;
+			if (!value.startsWith(EMPTY)) write(written);
+		}
+	}
+
 	/** What is typed next no longer continues what is in the field. */
 	export function clear() {
+		if (compose) return;
 		field.value = EMPTY;
 		typed.reset();
 	}
 
-	function onInput() {
+	function onInput(e: Event) {
+		if (compose) return onCompose(e);
 		const data = typed.change(field.value);
 		if (ctrl && [...data].length === 1) {
 			ctrl = false;
@@ -52,13 +104,18 @@
 		if (code === null) return false;
 		ctrl = false;
 		clear();
+		// Esc interrupts; what is written is for afterwards.
+		if (compose && key !== "Escape") flush();
 		send(code);
 		return true;
 	}
 
 	function onKeydown(e: KeyboardEvent) {
 		if (e.isComposing || e.altKey || e.metaKey) return;
-		if (press(e.key, e.ctrlKey || ctrl)) {
+		if (compose && e.key === "Enter" && !e.shiftKey) {
+			e.preventDefault();
+			submit();
+		} else if (press(e.key, e.ctrlKey || ctrl)) {
 			e.preventDefault();
 		} else if (e.ctrlKey && e.key.length === 1 && e.key.toLowerCase() !== "v") {
 			// Ctrl+V stays the browser's, for pasting.
@@ -69,6 +126,7 @@
 	}
 
 	function onPaste(e: ClipboardEvent) {
+		if (compose) return;
 		e.preventDefault();
 		clear();
 		const text = e.clipboardData?.getData("text/plain");
@@ -78,23 +136,35 @@
 
 <!-- The default action of mousedown would take the focus from the field, and
      the phone would close its keyboard. -->
-<div class="keys liquid" role="toolbar" aria-label="Keys" tabindex="-1" onmousedown={(e) => e.preventDefault()}>
-	<textarea
-		bind:this={field}
-		value={EMPTY}
-		aria-label="Type into the terminal"
-		autocomplete="off"
-		autocapitalize="none"
-		spellcheck="false"
-		rows="1"
-		oninput={onInput}
-		onkeydown={onKeydown}
-		onpaste={onPaste}
-	></textarea>
+<div
+	class="keys liquid"
+	class:compose
+	role="toolbar"
+	aria-label="Keys"
+	tabindex="-1"
+	onmousedown={(e) => !(compose && e.target === field) && e.preventDefault()}
+>
+	<div class="entry">
+		<textarea
+			bind:this={field}
+			value={EMPTY}
+			aria-label="Type into the terminal"
+			autocomplete="off"
+			autocapitalize="none"
+			spellcheck="false"
+			enterkeyhint={compose ? "send" : "enter"}
+			rows="1"
+			oninput={onInput}
+			onkeydown={onKeydown}
+			onpaste={onPaste}
+		></textarea>
+		{#if compose && !draft}<span class="hint" aria-hidden="true">Type for {target}</span>{/if}
+	</div>
 	<Button variant="ghost" ariaPressed={ctrl} onclick={() => (ctrl = !ctrl)}>Ctrl</Button>
 	{#each KEYS as { key, name, label } (key)}
 		<Button variant="ghost" ariaLabel={name} onclick={() => press(key, ctrl)}>{label}</Button>
 	{/each}
+	{#if compose}<Button onclick={submit}>Send</Button>{/if}
 </div>
 
 <style>
@@ -135,5 +205,54 @@
 		opacity: 0;
 		pointer-events: none;
 		resize: none;
+	}
+
+	.compose {
+		bottom: calc(var(--space-1) + env(safe-area-inset-bottom));
+	}
+
+	.compose .entry {
+		position: relative;
+		flex: 1;
+		min-width: 0;
+		margin-right: var(--space-1);
+	}
+
+	/* Solid: glass on glass is not allowed, and text needs a quiet ground. */
+	.compose textarea {
+		position: static;
+		display: block;
+		box-sizing: border-box;
+		width: 100%;
+		height: calc(var(--space-1) * 11);
+		padding: calc(var(--space-1) * 2.5) var(--space-3);
+		border: var(--border-width-sm) solid var(--color-border-strong);
+		border-radius: var(--liquid-radius);
+		background: var(--color-background);
+		color: var(--color-text);
+		font-family: var(--font-family-mono);
+		font-size: var(--text-base);
+		line-height: var(--leading-base);
+		white-space: pre;
+		overflow: auto hidden;
+		scrollbar-width: none;
+		opacity: 1;
+		pointer-events: auto;
+	}
+
+	.compose textarea:focus-visible {
+		outline: none;
+		border-color: var(--color-text);
+	}
+
+	.hint {
+		position: absolute;
+		inset: 0 var(--space-3) 0 var(--space-6);
+		overflow: hidden;
+		color: var(--color-text-muted);
+		line-height: calc(var(--space-1) * 11);
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		pointer-events: none;
 	}
 </style>

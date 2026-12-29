@@ -1,7 +1,7 @@
 <script lang="ts">
 	// FR-24 — one of the computer's terminals on the phone. It keeps
 	// the computer's grid size; the phone zooms and pans instead.
-	import { onMount } from "svelte";
+	import { onMount, untrack } from "svelte";
 	import { Terminal } from "@xterm/xterm";
 	import "@xterm/xterm/css/xterm.css";
 	import Button from "$lib/components/Button.svelte";
@@ -12,7 +12,7 @@
 	import RemoteStatus from "./RemoteStatus.svelte";
 	import type { ProgramState } from "$lib/program-status";
 
-	let { connection, session, label, status, framed, active, onTap }: {
+	let { connection, session, label, status, framed, active, short = false, onTap, onEnlarge }: {
 		connection: RemoteConnection;
 		session: string;
 		label: string;
@@ -21,7 +21,10 @@
 		framed: boolean;
 		/** Gets what is typed. */
 		active: boolean;
+		/** The keyboard leaves only a few lines. */
+		short?: boolean;
 		onTap: () => void;
+		onEnlarge: () => void;
 	} = $props();
 
 	const MIN_FONT = 5;
@@ -74,6 +77,15 @@
 
 	$effect(() => {
 		if (term) term.options.cursorInactiveStyle = connection.typing && active ? "block" : "outline";
+	});
+
+	// Small letters while there is room for only a few lines.
+	$effect(() => {
+		const size = term?.options.fontSize;
+		if (!short || !size) return;
+		untrack(fit);
+		showCursor();
+		return () => setFont(size);
 	});
 
 	function setFont(size: number) {
@@ -131,7 +143,7 @@
 		const width = holder.querySelector<HTMLElement>(".xterm-screen")?.offsetWidth;
 		if (!term || !width) return;
 		const size = ((term.options.fontSize ?? MIN_FIT_FONT) * room().width) / width;
-		setFont(Math.max(MIN_FIT_FONT, Math.floor(size * 2) / 2));
+		setFont(short ? MIN_FIT_FONT : Math.max(MIN_FIT_FONT, Math.floor(size * 2) / 2));
 	}
 
 	onMount(() => {
@@ -189,7 +201,7 @@
 			showCursor();
 			// Once, after the keyboard has finished sliding or the phone turning.
 			clearTimeout(settled);
-			settled = setTimeout(() => connection.fitted(session) && requestSize(), 250);
+			settled = setTimeout(() => connection.fitted(session) && !short && requestSize(), 250);
 		});
 		resized.observe(scroller);
 		let first = true;
@@ -222,11 +234,14 @@
 
 <div class="terminal" class:framed class:active>
 	{#if framed}
-		<!-- The whole pane can be tapped; this is the same for a keyboard. -->
-		<button type="button" class="caption" aria-current={active || undefined} onclick={onTap}>
-			<span class="label">{label}</span>
-			<RemoteStatus {status} />
-		</button>
+		<div class="caption">
+			<!-- The whole pane can be tapped; this is the same for a keyboard. -->
+			<button type="button" class="choose" aria-current={active || undefined} onclick={onTap}>
+				<span class="label">{label}</span>
+				<RemoteStatus {status} />
+			</button>
+			<button type="button" class="enlarge" aria-label="Show only {label}" onclick={onEnlarge}>⤢</button>
+		</div>
 	{/if}
 	<div class="box">
 		<div class="scroller" bind:this={scroller}>
@@ -266,21 +281,51 @@
 	/* Not glass: it would be a second layer on nothing. */
 	.caption {
 		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: var(--space-2);
 		flex: none;
+		height: var(--space-8);
+		background: var(--color-surface);
+	}
+
+	.caption button {
 		padding: 0 var(--space-2);
 		border: 0;
-		background: var(--color-surface);
+		background: transparent;
 		color: var(--color-text);
 		font: inherit;
 		font-size: var(--text-xs);
-		line-height: var(--leading-sm);
 		text-align: left;
 	}
 
-	.caption:focus-visible {
+	.choose {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-2);
+		flex: 1;
+		min-width: 0;
+	}
+
+	.caption .enlarge {
+		position: relative;
+		z-index: 1;
+		flex: none;
+		width: calc(var(--space-1) * 11);
+		font-size: var(--text-base);
+		text-align: center;
+	}
+
+	/* 44px to touch, reaching a little into the terminal. */
+	.enlarge::after {
+		content: "";
+		position: absolute;
+		inset: 0 0 calc(var(--space-3) * -1);
+	}
+
+	.caption button:active {
+		background: var(--liquid-press);
+	}
+
+	.caption button:focus-visible {
 		outline: var(--border-width-md) solid var(--color-text);
 		outline-offset: calc(var(--border-width-md) * -1);
 	}

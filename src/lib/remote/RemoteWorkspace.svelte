@@ -21,10 +21,19 @@
 		onMenu: () => void;
 	} = $props();
 
+	/** Lower than a phone on its side, higher than what its keyboard leaves. */
+	const SHORT = 220;
+
 	const panes = $derived(panesOf(tab.root));
 	const several = $derived(panes.length > 1);
 	const active = $derived(chosen ?? panes[0].session);
-	const full = $derived(!several || enlarged);
+	/** On its side with the keyboard open there is room for a few lines of one
+	 *  terminal, and for nothing else. */
+	let height = $state(0);
+	const compose = $derived(!upright && connection.typing);
+	const short = $derived(compose && height > 0 && height < SHORT);
+	let draft = $state("");
+	const full = $derived(!several || enlarged || short);
 	const placed = $derived(place(tab.root, upright));
 	/** Something the user cannot see now waits for them. */
 	const waiting = $derived(
@@ -63,7 +72,6 @@
 
 	function tap(session: string) {
 		chosen = session;
-		if (several && upright) enlarged = true;
 		if (!connection.typing) return;
 		flushSync();
 		keys?.focus();
@@ -72,20 +80,18 @@
 	function toggleTyping() {
 		connection.setTyping(!connection.typing);
 		if (!connection.typing) return;
-		// Beside or above others there is no room for it and the keyboard.
-		if (several && upright) enlarged = true;
 		// Now, not after the next frame: the keyboard opens only during a tap.
 		flushSync();
 		keys?.focus();
 	}
 
-	function toggleEnlarged() {
-		chosen = active;
-		enlarged = !enlarged;
+	function enlarge(session: string) {
+		chosen = session;
+		enlarged = true;
 	}
 </script>
 
-<div class="workspace" class:typing={connection.typing}>
+<div class="workspace" class:typing={connection.typing} class:compose class:short bind:clientHeight={height}>
 	<div class="area" class:full>
 		{#each placed as { pane, left, top, width, height } (pane.session)}
 			{@const only = full && pane.session === active}
@@ -106,11 +112,14 @@
 					status={connection.statusOf(pane)}
 					framed={!full}
 					active={pane.session === active}
+					{short}
 					onTap={() => tap(pane.session)}
+					onEnlarge={() => enlarge(pane.session)}
 				/>
 			</div>
 		{/each}
 	</div>
+	{#if !short}
 	<!-- Keeps the focus, and with it the phone's keyboard, where it is. -->
 	<header role="toolbar" aria-label="Terminal" tabindex="-1" onmousedown={(e) => connection.typing && e.preventDefault()}>
 		<div class="liquid title">
@@ -120,11 +129,10 @@
 			<h1>{several && full ? paneLabel(tab, active) : tab.name}</h1>
 		</div>
 		<div class="liquid tools">
-			{#if several}
-				<Button variant={enlarged ? "primary" : "ghost"} ariaLabel="Enlarge one pane" ariaPressed={enlarged} onclick={toggleEnlarged}>⤢</Button>
+			{#if several && enlarged}
+				<Button ariaLabel="Show all panes" onclick={() => (enlarged = false)}>⤢</Button>
 			{/if}
 			<Button variant={connection.typing ? "primary" : "ghost"} ariaPressed={connection.typing} onclick={toggleTyping}>Type</Button>
-			{#if full || !upright}
 				<Button variant="ghost" ariaLabel="Smaller text" onclick={() => terminals[active]?.zoom(-1)}>A−</Button>
 				<Button variant="ghost" ariaLabel="Larger text" onclick={() => terminals[active]?.zoom(1)}>A+</Button>
 				<Button
@@ -132,11 +140,18 @@
 					ariaPressed={connection.typing ? connection.fitted(active) : undefined}
 					onclick={() => terminals[active]?.toggleFit()}>Fit</Button
 				>
-			{/if}
 		</div>
 	</header>
+	{/if}
 	{#if connection.typing}
-		<TypingKeys bind:this={keys} send={(data) => terminals[active]?.send(data)} modes={() => terminals[active]!.modes()} />
+		<TypingKeys
+			bind:this={keys}
+			bind:draft
+			{compose}
+			target={paneLabel(tab, active)}
+			send={(data) => terminals[active]?.send(data)}
+			modes={() => terminals[active]!.modes()}
+		/>
 	{/if}
 </div>
 
@@ -168,6 +183,25 @@
 
 	.typing .area.full {
 		--clear-bottom: calc(var(--bar-height) + env(safe-area-inset-bottom));
+	}
+
+	/* The row of keys sits closer to the edge here. */
+	.compose .area {
+		bottom: calc(var(--bar-height) - var(--space-1) + env(safe-area-inset-bottom));
+	}
+
+	.compose .area.full {
+		bottom: 0;
+		--clear-bottom: calc(var(--bar-height) - var(--space-1) + env(safe-area-inset-bottom));
+	}
+
+	/* Too little to let text run on beneath the keys, and all of it would lie
+	   on the page's light, where coloured text is hard to read. */
+	.short .area.full {
+		background: var(--color-background);
+		bottom: calc(var(--bar-height) - var(--space-2) + env(safe-area-inset-bottom));
+		--clear-top: var(--space-1);
+		--clear-bottom: 0px;
 	}
 
 	.place {

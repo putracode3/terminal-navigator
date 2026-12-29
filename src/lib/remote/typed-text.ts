@@ -7,7 +7,7 @@
  *  keyboards report Backspace only when there is something to delete. */
 export const EMPTY = " ";
 
-const BACKSPACE = "\x7f";
+export const BACKSPACE = "\x7f";
 /** Shorter than this, a word being typed is still there to be corrected. */
 const MAX_LENGTH = 200;
 

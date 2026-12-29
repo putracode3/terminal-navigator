@@ -20,7 +20,7 @@
 
 	function open(next: RemoteTab, session: string | null) {
 		gone = false;
-		shown = { tab: next.id, session, enlarged: session !== null && upright };
+		shown = { tab: next.id, session, enlarged: shown?.tab === next.id && shown.enlarged };
 		if (upright) menuOpen = false;
 	}
 	connection.onOpened = (opened) => open(opened, null);
@@ -44,7 +44,6 @@
 			const now = !screen.orientation?.type.startsWith("landscape");
 			if (now === upright) return;
 			upright = now;
-			if (shown) shown.enlarged = false;
 			menuOpen = false;
 		};
 		turned();
@@ -77,7 +76,7 @@
 
 <svelte:head>
 	<link rel="manifest" href="/remote.webmanifest" />
-	<meta name="theme-color" content="#0D0F14" />
+	<meta name="theme-color" content="#0D0F14" /><!-- token-exempt: --ink-950; browsers do not accept var() here -->
 </svelte:head>
 
 <main>
@@ -87,7 +86,7 @@
 	{#if tab && shown}
 		<div class="open">
 			<RemoteDrawer bind:open={menuOpen} docked={!upright}>
-				<RemoteList {connection} current={{ tab: tab.id, session: shown.enlarged ? shown.session : null }} onOpen={open} />
+				<RemoteList {connection} current={{ tab: tab.id, session: shown.session }} onOpen={open} />
 			</RemoteDrawer>
 			{#key tab.id}
 				<RemoteWorkspace
