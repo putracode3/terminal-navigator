@@ -1,0 +1,76 @@
+# ADR-0019: Remote access from a phone: a web page served over Tailscale, with per-device pairing
+
+- **Status:** proposed. **No code may be written for this until the author accepts it** (it would give remote control of a shell).
+- **Date:** 2026-12-29
+- **Drivers:** FR-24 (draft), NFR-3 (no transmission of project data), NFR-6 (well-documented libraries), NFR-7, CON-1, CON-4
+
+## Context
+
+The author wants to use this app's terminals from an Android phone, "possibly with an APK". Today nothing in the app listens on a network.
+
+What exists and matters:
+
+- A shell session belongs to `pty_manager`, whose output goes to exactly one receiver, the desktop window. A second viewer needs output delivered to several receivers.
+- The screen contents live only in the desktop's xterm.js. The backend keeps no scrollback to show a phone that connects later.
+- A pty has one size. A phone is much narrower than a desktop pane.
+- Closing the app ends every shell (ADR-0007, ADR-0015), so remote use needs the computer awake and the app open.
+- The author's computer already runs Tailscale. The Android SDK and JDK 17 are installed; the NDK and the Rust Android targets, which a Tauri APK needs, are not.
+
+## Options considered
+
+### How the phone reaches the computer
+
+- **A: Tailscale.** The app listens on `127.0.0.1` only and `tailscale serve` publishes it inside the user's tailnet, with a valid HTTPS certificate. Works at home and away, nothing is open to the local network or the internet, and the encryption is not ours to get wrong. Needs the Tailscale app on the phone, and a one-time permission to run `tailscale serve`.
+- **B: Listen on the local network.** No Tailscale needed, but works only on the same Wi-Fi, everyone on it can reach the port, and we must supply the encryption: a self-signed certificate that browsers warn about, or an APK that pins it.
+- **C: A relay server.** Works everywhere, but needs a server to run and trust. Conflicts with NFR-3 and CON-4.
+- **D: SSH.** Mature, but the phone would open new shells instead of this app's panes, and this computer has no SSH server.
+
+### What runs on the phone
+
+- **E: A web page** the app serves itself, installable on the home screen. Reuses xterm.js and the design tokens. One thing to build and update; the page always matches the app's version.
+- **F: An APK** (Tauri Android). Needs the NDK (several GB), signing, and installing each update by hand. Gains: notifications while closed, and certificate pinning if B were chosen.
+
+## Proposed decision
+
+**A and E first. F later, only if notifications on the phone turn out to be worth it;** it could wrap the same page.
+
+Security rules, all required for the first version:
+
+1. **Off by default.** While off, no socket exists. While on, the Title Bar shows it, with the number of connected devices.
+2. **Loopback only.** The listener binds to `127.0.0.1`, never to another address. `tailscale funnel`, which would publish to the internet, is never used, and requests marked as coming through it are refused.
+3. **Being in the tailnet is not permission.** A tailnet can be shared with other people and machines. Each phone must be paired: the desktop shows a QR code with a one-time secret, valid for 2 minutes, and the user confirms the device's name on the desktop.
+4. A paired device holds a random 256-bit token in a `Secure`, `HttpOnly`, `SameSite=Strict` cookie. The computer stores only its hash. Devices are listed in Settings and can be removed, which also disconnects them at once.
+5. WebSocket requests with a foreign `Origin` or an unexpected `Host` are refused, so that a web page opened on the phone or the computer cannot reach the terminal.
+6. Pairing attempts are limited, and refused attempts are shown on the desktop.
+7. **View only until unlocked.** A phone starts out reading. Typing is switched on per connection with a button, and ends after 10 minutes without input.
+8. The phone gets pane contents, tab names and project names. Setup commands and notes, which can hold secrets, are not sent.
+9. A `security-auditor` pass is part of the feature, not a follow-up.
+
+How it works:
+
+- New module `remote_access` (HTTP and WebSocket server, pairing, device list). It depends on `pty_manager`; nothing depends on it.
+- `pty_manager` delivers output to several receivers. A slow phone is disconnected rather than allowed to slow the desktop.
+- On connecting, the phone gets a snapshot of the pane taken from the desktop's xterm.js (`@xterm/addon-serialize`), then live output.
+- **Size:** the phone shows the desktop's grid, with zoom and pan. "Fit to phone" resizes the pane while the phone is connected and restores it afterwards.
+- A row of keys the phone keyboard lacks: Esc, Tab, Ctrl, arrows.
+
+## Delivery
+
+| Step | Result | Can stop here? |
+|---|---|---|
+| 1 | Output to several receivers, snapshots. No network code | yes |
+| 2 | Server, pairing, view only | yes: watching a build from the phone |
+| 3 | Typing, key row, fit to phone; security audit | yes: the complete feature |
+| 4 | Optional APK with notifications (builds on FR-22) | — |
+
+## Consequences
+
+- The app gains a network-facing part, its largest security surface so far, and must keep up with advisories for the HTTP stack.
+- Without Tailscale the feature is unavailable. If that proves wrong for the author, option B can be added behind the same pairing, with an APK for certificate pinning.
+- The computer must be awake with the app open.
+
+## Questions for the author
+
+1. Tailscale (home and away), or local Wi-Fi only with an APK?
+2. A web page on the home screen first, or is an APK a must?
+3. Is typing from the phone needed, or is watching enough?

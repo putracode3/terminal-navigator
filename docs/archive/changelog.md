@@ -6,6 +6,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.32 | 2026-12-22 | FR-13 (no new FR): two more rebindable shortcuts per direct product request — toggle the Active-terminals filter (Alt+Shift+A) and clear the project search text (Ctrl+Shift+F; filters and focus unchanged). Design v3.25, architecture v1.32. |
 | 1.31 | 2026-12-20 | FR-19: removed the "Restored" pane-header chip acceptance criterion per direct product request (design v3.23). Layout restore behaviour is unchanged. |
 | 1.30 | 2026-12-20 | Title Bar search (sits with FR-11 sidebar behaviour; no new FR): choosing a result with Enter or click now moves keyboard focus into the active terminal pane; search matching documented as case-insensitive (design v3.21). Tests: `focus-active-terminal.test.ts` (3), `TitleBar.test.ts` (+2). |
 | 1.29 | 2026-12-19 | Sidebar filtering extended per direct product request (no new FR; sits with FR-11/FR-01 sidebar behaviour): the active-only filter becomes a **filter menu** of combinable (AND) filters — *Active projects*, *Invalid path* (folder missing on disk), *Git changes* (uncommitted changes to tracked files) — plus a search result count ("3/24") and match highlighting. Session-only state. "Git changes" is the first feature that runs `git` (ADR-0016); unknown status (not a repo / no git / timeout) never matches. Routed via ui-ux-designer (design v3.18) + system-architect (ADR-0016) in the same change-set. |
