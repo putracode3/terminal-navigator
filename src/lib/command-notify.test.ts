@@ -14,6 +14,8 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ isFocused }) }));
 vi.mock("$lib/api", async (original) => ({ ...(await original<object>()), showNotification: notifyMock }));
+const refreshGitSoon = vi.hoisted(() => vi.fn());
+vi.mock("$lib/project-git", () => ({ refreshGitSoon }));
 vi.mock("$lib/focus-active-terminal", () => ({ focusActiveTerminal: focusTerminal }));
 
 import { formatDuration, startCommandNotifications } from "./command-notify";
@@ -54,6 +56,12 @@ describe("command-finished — FR-22", () => {
 		isFocused.mockResolvedValue(false);
 		await finish(shown);
 		expect(notifyMock).toHaveBeenCalledOnce();
+	});
+
+	it("has the project's git status read again, also with notifications off", async () => {
+		settingsStore.notifyCommandFinished = false;
+		await finish(hidden);
+		expect(refreshGitSoon).toHaveBeenCalledWith(hidden);
 	});
 
 	it("stays quiet when switched off, and for a pane that is already closed", async () => {

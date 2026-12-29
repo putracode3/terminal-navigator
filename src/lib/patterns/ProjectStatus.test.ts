@@ -3,17 +3,20 @@ import { render } from "@testing-library/svelte";
 
 const pathExistsMock = vi.fn();
 const getGitDirtyMock = vi.fn();
+const getGitBranchMock = vi.fn();
 vi.mock("$lib/api", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("$lib/api")>();
 	return {
 		...actual,
 		pathExists: (...args: unknown[]) => pathExistsMock(...args),
 		getGitDirty: (...args: unknown[]) => getGitDirtyMock(...args),
+		getGitBranch: (...args: unknown[]) => getGitBranchMock(...args),
 	};
 });
 
 import ProjectStatus from "./ProjectStatus.svelte";
 import { appStore } from "$lib/stores/app.svelte";
+import { terminalStore } from "$lib/stores/terminal.svelte";
 import type { ProjectDto, SidebarEntryDto } from "$lib/api";
 
 const flush = () => new Promise((r) => setTimeout(r, 10));
@@ -27,6 +30,10 @@ beforeEach(() => {
 	pathExistsMock.mockResolvedValue(true);
 	getGitDirtyMock.mockReset();
 	getGitDirtyMock.mockResolvedValue(false);
+	getGitBranchMock.mockReset();
+	getGitBranchMock.mockResolvedValue(null);
+	terminalStore.tabs = [];
+	appStore.projectBranches = {};
 	appStore.clearFilters();
 	appStore.invalidProjectIds = new Set();
 	appStore.dirtyProjectIds = new Set();
@@ -110,5 +117,65 @@ describe("ProjectStatus (v3.18)", () => {
 		release(false);
 		await flush();
 		expect([...appStore.dirtyProjectIds]).toEqual([]);
+	});
+});
+
+describe("git status in the list (v3.34)", () => {
+	const two = () => [entry({ id: "a", path: "/a" }), entry({ id: "b", path: "/b" })];
+
+	it("reads every project's branch without running git", async () => {
+		getGitBranchMock.mockImplementation(async (path: string) => (path === "/a" ? "main" : null));
+		appStore.entries = two();
+		render(ProjectStatus);
+		await flush();
+		expect(appStore.projectBranches).toEqual({ a: "main" });
+		expect(getGitDirtyMock).not.toHaveBeenCalled();
+	});
+
+	it("checks for changes only where a terminal is open, and drops the mark when it closes", async () => {
+		getGitDirtyMock.mockResolvedValue(true);
+		appStore.entries = two();
+		terminalStore.openTab("a", "a", "/a");
+		render(ProjectStatus);
+		await flush();
+		expect(getGitDirtyMock.mock.calls).toEqual([["/a"]]);
+		expect([...appStore.dirtyProjectIds]).toEqual(["a"]);
+		expect(appStore.dirtyChecking).toBe(false);
+
+		terminalStore.tabs = [];
+		await flush();
+		expect([...appStore.dirtyProjectIds]).toEqual([]);
+	});
+
+	it("goes back to the open projects when the filter is switched off", async () => {
+		getGitDirtyMock.mockResolvedValue(true);
+		appStore.entries = two();
+		terminalStore.openTab("a", "a", "/a");
+		appStore.sidebarFilters.dirty = true;
+		render(ProjectStatus);
+		await flush();
+		expect([...appStore.dirtyProjectIds].sort()).toEqual(["a", "b"]);
+		appStore.sidebarFilters.dirty = false;
+		await flush();
+		expect([...appStore.dirtyProjectIds]).toEqual(["a"]);
+	});
+
+	it("reads again when the window gets the focus and when another tab is shown", async () => {
+		appStore.entries = two();
+		const first = terminalStore.openTab("a", "a", "/a");
+		terminalStore.openTab("b", "b", "/b");
+		render(ProjectStatus);
+		await flush();
+		getGitDirtyMock.mockClear();
+		getGitBranchMock.mockClear();
+
+		window.dispatchEvent(new Event("focus"));
+		await flush();
+		expect(getGitBranchMock).toHaveBeenCalledTimes(2);
+		expect(getGitDirtyMock).toHaveBeenCalledTimes(2);
+
+		getGitDirtyMock.mockClear();
+		terminalStore.setActiveTab(first.id);
+		await vi.waitFor(() => expect(getGitDirtyMock.mock.calls).toEqual([["/a"]]), { timeout: 3000 });
 	});
 });

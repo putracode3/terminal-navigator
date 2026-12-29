@@ -402,6 +402,8 @@
 		activeTabId={terminalStore.activeTabId}
 		invalid={appStore.invalidProjectIds.has(project.id)}
 		highlight={appStore.search}
+		branch={appStore.projectBranches[project.id]}
+		dirty={appStore.dirtyProjectIds.has(project.id)}
 		onOpen={() => onOpenProject(project)}
 		onForceNewTab={() => onForceNewTab(project)}
 		onSwitchSession={(tabId) => terminalStore.setActiveTab(tabId)}

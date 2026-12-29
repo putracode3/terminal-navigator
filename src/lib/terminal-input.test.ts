@@ -4,6 +4,8 @@ import type { Terminal as XtermTerminal } from "@xterm/xterm";
 
 const writeTerminalMock = vi.fn();
 vi.mock("$lib/api", () => ({ writeTerminal: (...args: unknown[]) => writeTerminalMock(...args) }));
+const refreshGitSoon = vi.hoisted(() => vi.fn());
+vi.mock("$lib/project-git", () => ({ refreshGitSoon }));
 
 import { adaptInput, queueWrite, sendInput, trackTypedInput } from "./terminal-input";
 import { __resetTerminalRegistryForTests, registerTerminalHandle, type TerminalHandle } from "./terminal-registry";
@@ -49,6 +51,17 @@ describe("trackTypedInput", () => {
 		expect(trackTypedInput({} as XtermTerminal)()).toBe(false);
 		expect(warn).toHaveBeenCalled();
 		warn.mockRestore();
+	});
+});
+
+describe("queueWrite", () => {
+	it("has the project's git status read again after Enter only", () => {
+		register("a");
+		refreshGitSoon.mockClear();
+		queueWrite("a", "git commit");
+		expect(refreshGitSoon).not.toHaveBeenCalled();
+		queueWrite("a", "\r");
+		expect(refreshGitSoon.mock.calls).toEqual([["a"]]);
 	});
 });
 

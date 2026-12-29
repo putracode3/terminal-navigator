@@ -619,3 +619,20 @@ describe("SidebarProjectListItem — search match highlight (v3.14)", () => {
 		expect(b.container.querySelector(".name mark")).toBeNull();
 	});
 });
+
+describe("git status (v3.34)", () => {
+	it("shows the branch, and marks uncommitted changes in text and for screen readers", async () => {
+		const { rerender } = render(SidebarProjectListItem, { props: baseProps({ branch: "main" }) });
+		expect(screen.getByTitle("main")).toHaveTextContent(/^main$/);
+
+		await rerender(baseProps({ branch: "main", dirty: true }));
+		expect(screen.getByTitle("main (uncommitted changes)")).toHaveTextContent(/^main\*$/);
+		expect(screen.getByLabelText("my-project, /home/user/my-project, branch main, uncommitted changes")).toBeInTheDocument();
+	});
+
+	it("shows nothing for a project without a branch", () => {
+		const { container } = render(SidebarProjectListItem, { props: baseProps({ dirty: true }) });
+		expect(container.querySelector(".git")).toBeNull();
+		expect(screen.getByLabelText("my-project, /home/user/my-project")).toBeInTheDocument();
+	});
+});

@@ -50,3 +50,11 @@ The audit reproduced five ways to have a program run despite layer 1, all becaus
 - **The config check** inspects every `[` outside comment lines, and also refuses `[lfs]`, `partialClone` and `promisor` settings.
 
 **Consequences:** partial clones, paths whose parent folder contains a `:`, and repositories with a local `[lfs]` section are now "unknown" too. The list of refused settings is still a deny-list; the residual risk above stands.
+
+## Amendment — 2026-12-29 (FR-25)
+
+Replaces layer 8. The sidebar now marks projects with uncommitted changes, so the probe also runs while the filter is off, but **only for projects with an open terminal**: there the user has already chosen to work in that folder, usually with `git` itself. Every other project is still probed only while the filter is on.
+
+- **When:** a project's terminal opens, its tab is shown, 800 ms after Enter in it (once for a burst), after a finished command (ADR-0018), and for all open projects when the window gets the focus. No timer and no file watcher.
+- **Cost:** at most one `git status` per project and burst; passes keep the limit of 4 at a time.
+- Rejected: marking every project all the time. It would run `git` in folders the user has not opened, for a mark on rows they are not working in.

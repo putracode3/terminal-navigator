@@ -1,6 +1,6 @@
 # Design System — Terminal Navigator
 
-> Version 3.33 · 2026-12-29 · Status: approved
+> Version 3.34 · 2026-12-29 · Status: approved
 > Files: design.md (this file, rules & rationale) · tokens.css / tokens.json (values) · components.md (component specs)
 > Source docs: docs/prd-terminal-navigator.md (v1.28) · docs/backend/architecture.md (v1.27)
 
@@ -578,8 +578,8 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 | Version | Date | Change |
 |---|---|---|
 | 3.23 | 2026-12-20 | REMOVE per direct product request: the pane header's **"Restored" chip** (v3.8, FR-19) is gone, along with its runtime `restored` flag. Session restore itself is unchanged; a restored pane's header looks like any other. PRD FR-19 criterion amended in the same change-set. |
+| 3.34 | 2026-12-29 | Git branch and `*` for uncommitted changes on the project rows (components.md → Sidebar Project List Item). No new token. |
 | 3.33 | 2026-12-29 | Liquid glass for the phone's page (§4.8, components.md → Remote access). New tokens `--liquid-*`. |
 | 3.32 | 2026-12-29 | FR-24 "fit to phone": Fit as a toggle while typing, "Sized for your phone · Restore" in the pane (components.md → Remote access). No new tokens. |
 | 3.31 | 2026-12-29 | FR-24 typing: "Type" toggle and key row on the phone's page (components.md → Remote access). No new tokens. |
 | 3.30 | 2026-12-29 | EVOLVE for PRD FR-24: Settings group **Remote access**, Title Bar indicator, pairing question and the phone's page (components.md → Remote access). New tokens `--color-qr-background`, `--color-qr-code`. |
-| 3.29 | 2026-12-29 | EVOLVE for PRD FR-23: Split Pane Container gains a **synced** pane state and header button, using the existing `--color-warning`. No new token. |

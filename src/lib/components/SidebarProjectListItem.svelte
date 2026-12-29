@@ -31,6 +31,8 @@
 		sidebarDragKind = null,
 		onSidebarDrop,
 		nested = false,
+		branch,
+		dirty = false,
 	}: {
 		project: ProjectDto;
 		/** This project's open sessions, in creation order. */
@@ -70,6 +72,10 @@
 		onSidebarDrop?: (band: SidebarDropBand) => void;
 		/** v3.24: this row is a folder member — draws the tree branch tick. */
 		nested?: boolean;
+		/** v3.34: the project's git branch, if it has one. */
+		branch?: string;
+		/** v3.34: known to have uncommitted changes. Unknown is not dirty. */
+		dirty?: boolean;
 	} = $props();
 
 	let menuOpen = $state(false);
@@ -222,7 +228,9 @@
 	role={mode === "grouped" ? undefined : "button"}
 	tabindex={mode === "grouped" ? -1 : 0}
 	draggable={draggable}
-	aria-label={`${project.name}, ${project.path}`}
+	aria-label={[project.name, project.path, branch && `branch ${branch}`, branch && dirty && "uncommitted changes"]
+		.filter(Boolean)
+		.join(", ")}
 	onclick={handleClick}
 	onkeydown={(e) => e.key === "Enter" && handleClick()}
 	oncontextmenu={handleContextMenu}
@@ -241,6 +249,11 @@
 		</div>
 		{#if showInvalidMessage}<div class="invalid-message">This path no longer exists on disk.</div>{/if}
 	</div>
+	{#if branch}
+		<div class="git" title={dirty ? `${branch} (uncommitted changes)` : branch}>
+			<span class="git-branch">{branch}</span>{#if dirty}<span class="git-dirty">*</span>{/if}
+		</div>
+	{/if}
 	<!-- components.md v2.4: an inline close affordance for the one-session
 	     case, mirroring what `Sidebar Session Sub-item` already gives every
 	     session in grouped mode. Deliberately not shown in grouped mode —
@@ -392,7 +405,7 @@
 	}
 
 	.text {
-		flex: 1;
+		flex: 1 1 auto;
 		min-width: 0;
 	}
 
@@ -403,6 +416,29 @@
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
+	}
+
+	/* v3.34. A long name takes the space first, down to a few letters of the
+	   branch. */
+	.git {
+		display: flex;
+		justify-content: flex-end;
+		flex: 0 1000 auto;
+		min-width: var(--space-12);
+		max-width: 50%;
+		font-size: var(--text-xs);
+		color: var(--color-text-muted);
+	}
+
+	.git-branch {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.git-dirty {
+		font-weight: var(--weight-semibold);
+		color: var(--color-text);
 	}
 
 	/* v3.14: search match. A translucent primary wash plus a heavier weight, so

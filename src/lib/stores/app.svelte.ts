@@ -91,8 +91,11 @@ class AppStore {
 	 *  Sidebar's path check (it already ran it for the invalid-row styling),
 	 *  read by the filter and the Title Bar's result count. */
 	invalidProjectIds = $state<Set<string>>(new Set());
-	/** v3.18: project ids with uncommitted git changes — only maintained while
-	 *  the `dirty` filter is on (it costs a `git` process per repo). */
+	/** v3.34: git branch by project id; projects without one are absent. */
+	projectBranches = $state<Record<string, string>>({});
+	/** v3.18: project ids with uncommitted git changes. Finding out costs a
+	 *  `git` process per repo, so it covers every project only while the
+	 *  `dirty` filter is on, and otherwise those with an open terminal. */
 	dirtyProjectIds = $state<Set<string>>(new Set());
 	/** True while a dirty-status pass is in flight. */
 	dirtyChecking = $state(false);

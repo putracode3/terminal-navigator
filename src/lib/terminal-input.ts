@@ -3,6 +3,7 @@
 // synchronized input is on (FR-23).
 import type { Terminal } from "@xterm/xterm";
 import { writeTerminal } from "$lib/api";
+import { refreshGitSoon } from "$lib/project-git";
 import { getTerminalHandle } from "$lib/terminal-registry";
 
 /** Serializes a write onto the session's write queue. The queue is shared by
@@ -12,6 +13,8 @@ import { getTerminalHandle } from "$lib/terminal-registry";
 export function queueWrite(sessionId: string, data: string): void {
 	const handle = getTerminalHandle(sessionId);
 	if (!handle) return;
+	// Enter may start a command that changes the git status.
+	if (data.includes("\r")) refreshGitSoon(sessionId);
 	handle.writeQueue = handle.writeQueue
 		.then(() => writeTerminal(sessionId, data))
 		.catch((err) => console.error(`writeTerminal(${sessionId}) failed:`, err));

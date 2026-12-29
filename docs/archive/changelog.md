@@ -6,6 +6,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.37 | 2026-12-29 | Drafted **FR-24 (Use the Terminals From a Phone)** with ADR-0019, both waiting for the author's approval. |
 | 1.36 | 2026-12-29 | Added **FR-23 (Type Into Several Panes at Once)** from the §4.3 backlog. |
 | 1.35 | 2026-12-29 | Added **FR-22 (Notification When a Long Command Finishes)** from the §4.3 backlog. Backlog gains "Remote access from Android" (author request). |
 | 1.34 | 2026-12-29 | Added **FR-21 (Configurable Scrollback Length)** from the §4.3 backlog. The default rises from 1,000 to 5,000 lines. |
@@ -51,6 +52,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.39 | 2026-12-29 | Feature (FR-22, ADR-0018): new module `notifier` (§5.6c), `pty_manager::finished_commands`, frontend `command_notify`, command `show_notification`, setting `notify_command_finished`. `zbus` becomes a direct dependency (already in the tree). |
 | 1.38 | 2026-12-29 | Feature (FR-21): `settings_store` gains `scrollback_lines` (§5.6), applied live by `terminal_view`. No new module, IPC command or ADR. |
 | 1.37 | 2026-12-28 | Feature (FR-20): find in terminal, frontend-only. New dependency `@xterm/addon-search` 0.16.0 (MIT, same publisher and release line as the other xterm addons); registry extended to 23 actions (§5.6) with `terminal.find`. No new module, IPC command or ADR. |
 | 1.36 | 2026-12-22 | Security audit v1.15 (L11): `session_store` limits total panes (256) and file size (1 MiB, regular files only) and writes `session.json` 0600; `get_session` is `async`. |
@@ -95,6 +97,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 3.29 | 2026-12-29 | EVOLVE for PRD FR-23: Split Pane Container gains a **synced** pane state and header button, using the existing `--color-warning`. No new token. |
 | 3.28 | 2026-12-29 | EVOLVE for PRD FR-22: Settings Panel gains a **Notifications** group (Segmented Control, On / Off). No new component or token. |
 | 3.27 | 2026-12-29 | EVOLVE for PRD FR-21: Settings Panel gains a **Scrollback** group (Segmented Control, three lengths). No new component or token. |
 | 3.26 | 2026-12-28 | EVOLVE for PRD FR-20: new **Find Bar** component (components.md) and §4.5b, match highlight and selection colours for terminal presets. Fixes selected text being invisible on light presets. No new app-chrome tokens. |
@@ -149,6 +152,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.54 | 2026-12-29 | FR-24 viewing from a phone: 30 new Rust and 31 new Vitest tests. The server tests were written together with the code, so seven rules were broken on purpose instead (Host, internet, Origin, token, snapshot overlap, removal, switching off): each was caught. New charter §5.1e, run with a stand-in for Tailscale and emulated touch; it found four defects, all fixed: no touch scrolling, a QR code without its light background, a removed phone keeping its last screen, and a scan ignored while the page was already open. **Step 6, a real phone through a real tailnet, is still to do.** |
 | 1.53 | 2026-12-29 | FR-23 synchronized input: 18 new Vitest tests, all failed first; registry count tests now expect 24. Checked in the release build with three panes, one running `cat -v`: typing, history (arrow key), a two-line paste and a cursor-position query (`ESC[6n`, whose reply must not reach the other panes). |
 | 1.52 | 2026-12-29 | FR-22 command-finished notifications: 12 Rust and 11 Vitest tests; new manual charter §5.1d, run in a nested GNOME Shell. |
 | 1.51 | 2026-12-29 | FR-21 scrollback length: 2 Rust and 7 Vitest tests, all failed first. Checked in the release build: the first of 12,000 lines is found at 20,000, and switching to 1,000 trims the open terminal. Also fixed a flaky test, `held_output_keeps_its_order_and_is_not_duplicated`: it slept a fixed 1.6 s and failed when a loaded machine started the shell late; it now waits for the output (6 of 6 passes with every core busy). |

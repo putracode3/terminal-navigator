@@ -5,6 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { errorMessage, showNotification } from "$lib/api";
 import { focusActiveTerminal } from "$lib/focus-active-terminal";
+import { refreshGitSoon } from "$lib/project-git";
 import { settingsStore } from "$lib/stores/settings.svelte";
 import { terminalStore, type TabState } from "$lib/stores/terminal.svelte";
 
@@ -26,6 +27,7 @@ function tabOf(sessionId: string): TabState | undefined {
 }
 
 async function onCommandFinished({ sessionId, command, seconds }: CommandFinished): Promise<void> {
+	refreshGitSoon(sessionId);
 	if (!settingsStore.notifyCommandFinished) return;
 	const tab = tabOf(sessionId);
 	if (!tab) return;
