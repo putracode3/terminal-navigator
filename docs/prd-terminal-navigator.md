@@ -408,10 +408,12 @@ Aplikasi desktop (Rust + Tauri) yang berfungsi sebagai **project launcher + term
   - [x] One notification when a program out of sight needs the user, finishes or fails; the Notifications setting turns it off
   - [x] The notification never shows the program's own message, which may contain a command
   - [x] The status goes when the program ends or is killed
+  - [x] The phone's list of terminals (FR-24) shows it too, without the program's message; "done" and "failed" go once that terminal has been opened on the phone
+  - [ ] Checked on a real phone
 - **Out of scope:** programs that do not support the protocol
 
 ### 4.3 Future Backlog
-- Program status (FR-28) on the phone's page
+- ~~Program status (FR-28) on the phone's page~~ — shipped
 - Notifications that programs send themselves (OSC 9 and 777), for those without OSC 7501
 - ~~Search/filter across project list~~ — shipped (Title Bar search, v1.29)
 - ~~Configurable scrollback length~~ — shipped as FR-21
@@ -546,8 +548,8 @@ User wants a properly installed package from the start (not just running from so
 Older entries: [`docs/archive/changelog.md`](archive/changelog.md). Keep about the five newest here.
 | Version | Date | Change |
 |---|---|---|
+| 1.46 | 2026-12-29 | FR-28: status on the phone's page. |
 | 1.45 | 2026-12-29 | Added FR-28 (see which terminal needs you); two ideas in the backlog. |
 | 1.44 | 2026-12-29 | Added FR-27 (ask before closing a terminal with a running program); Q4 resolved. |
 | 1.43 | 2026-12-29 | Added FR-26 (show from anywhere, one running copy), from the backlog, which is now empty. |
 | 1.42 | 2026-12-29 | Added and shipped FR-25 (git status in the project list), from the backlog. |
-| 1.41 | 2026-12-29 | Liquid glass style for the phone's page shipped. |

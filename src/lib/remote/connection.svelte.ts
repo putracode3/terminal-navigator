@@ -1,9 +1,13 @@
 // FR-24: the phone's side of remote access. Runs in the phone's browser, not
 // in the app: no Tauri API here.
 
+import type { ProgramState } from "$lib/program-status";
+
 export interface RemotePane {
 	session: string;
 	folder: string;
+	/** What its program says it is doing (FR-28). */
+	status?: ProgramState;
 }
 
 export interface RemoteTab {
@@ -59,6 +63,22 @@ export class RemoteConnection {
 	/** The terminal has, or is about to get, the size this phone asked for. */
 	get fitted(): boolean {
 		return this.typing && this.sizes.length > 0;
+	}
+
+	/** Terminals whose "done" or "failed" has been seen on this phone. The
+	 *  computer keeps saying it until someone looks at them there. */
+	private seen = $state.raw<string[]>([]);
+
+	statusOf(pane: RemotePane): ProgramState | undefined {
+		return this.seen.includes(pane.session) ? undefined : pane.status;
+	}
+
+	private noteSeen(): void {
+		const over = this.tabs
+			.flatMap((tab) => tab.panes)
+			.filter(({ status }) => status === "done" || status === "error")
+			.map((pane) => pane.session);
+		this.seen = over.filter((session) => session === this.session || this.seen.includes(session));
 	}
 
 	private socket: WebSocket | null = null;
@@ -157,6 +177,7 @@ export class RemoteConnection {
 	private receive(message: Message): void {
 		if (message.type === "workspace") {
 			this.tabs = message.tabs;
+			this.noteSeen();
 			return;
 		}
 		if (message.type === "typing") {
@@ -192,6 +213,7 @@ export class RemoteConnection {
 	view(session: string, screen: Screen): void {
 		this.session = session;
 		this.screen = screen;
+		this.noteSeen();
 		this.request(session);
 	}
 

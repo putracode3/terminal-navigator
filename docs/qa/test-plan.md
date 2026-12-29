@@ -1,5 +1,5 @@
 # Test Plan — Terminal Navigator
-> Version 1.62 · 2026-12-29 · Mode context: program status (FR-28); ask before closing (FR-27); show from anywhere (FR-26); git status in the project list (FR-25); remote access (FR-24); synchronized input (FR-23); command-finished notifications (FR-22); scrollback length (FR-21); find in terminal (FR-20); session file hardening (audit L11); git pre-flight bypasses (audit M4); pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
+> Version 1.63 · 2026-12-29 · Mode context: program status (FR-28); ask before closing (FR-27); show from anywhere (FR-26); git status in the project list (FR-25); remote access (FR-24); synchronized input (FR-23); command-finished notifications (FR-22); scrollback length (FR-21); find in terminal (FR-20); session file hardening (audit L11); git pre-flight bypasses (audit M4); pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
 > Runner: `cargo test` (Rust, src-tauri) · Vitest (frontend, src) · CI: none yet (personal project, manual builds — see docs/ops/runbook.md §2 for the pre-flight gate that stands in for CI today)
 > Oracles: docs/prd-terminal-navigator.md (FR acceptance criteria) · docs/backend/architecture.md §9 (documented risks) · current behavior where neither specifies
 
@@ -331,6 +331,8 @@ Run Claude Code in one project and look at another. While it works: a dot. When 
 
 Passed 2026-12-29 with Claude Code 2.1.358 in a release build under Xephyr, against a fake local API (`ANTHROPIC_BASE_URL`, empty `CLAUDE_CONFIG_DIR`), so without an account. **Not checked:** the real desktop notification, the light theme, a collapsed folder in the app.
 
+Phone's list: seen in desktop Chrome with a stand-in server, **not yet on a phone**. Before testing remote access, look for the daily app's own `tailscale serve` with `pgrep -af "tailscale serve"`: `tailscale serve status` does not list it, and the phone then shows the real terminals.
+
 ### 5.2 WebGL renderer fallback — RESOLVED 2026-07-21, superseded by this charter
 
 **Original goal:** confirm the `try/catch` around `WebglAddon` construction (`TerminalPane.svelte`) actually results in a usable (if less optimal) terminal when WebGL is unavailable — architecture.md §9 risk 2 flagged this as unverified.
@@ -371,8 +373,8 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 
 | Version | Date | Change |
 |---|---|---|
+| 1.63 | 2026-12-29 | FR-28 on the phone: 2 Vitest tests, 1 Rust test extended. |
 | 1.62 | 2026-12-29 | FR-28: 30 Vitest tests; new charter §5.1h. |
 | 1.61 | 2026-12-29 | FR-27: 4 Rust and 11 Vitest tests; new charter §5.1g. |
 | 1.60 | 2026-12-29 | FR-26: 3 Rust tests (written together with the code) and 2 Vitest tests (failed first); new charter §5.1f. |
 | 1.59 | 2026-12-29 | FR-25: 12 Vitest tests; those of `ProjectStatus` and `project-git` failed first, the other 4 were written together with the code. |
-| 1.58 | 2026-12-29 | Liquid glass on the phone's page: style only, no new unit tests; list, question, terminal, typing and fit photographed. Found and fixed: with the keyboard open, a shrunken terminal kept its old height and the cursor ended up at the top. |

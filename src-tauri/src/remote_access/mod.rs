@@ -30,6 +30,9 @@ use tailscale::Published;
 pub struct RemotePane {
     pub session: String,
     pub folder: String,
+    /// What its program says it is doing (FR-28). Never the program's message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

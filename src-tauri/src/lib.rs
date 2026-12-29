@@ -85,6 +85,7 @@ pub fn run() {
                 pty_manager: PtyManager::new(),
                 session_file: data_dir.join("session.json"),
                 session_latest: Mutex::new(None),
+                program_states: Mutex::default(),
             });
             app.manage(Notifier::default());
             app.manage(close_guard::CloseGuard::default());
@@ -157,6 +158,7 @@ pub fn run() {
             commands::close_terminal,
             commands::running_commands,
             commands::answer_close,
+            commands::set_program_states,
             commands::export_config,
             commands::import_config,
             commands::path_exists,

@@ -13,6 +13,9 @@
 		if (connection.phase === "unpaired") open = null;
 	});
 
+	/** Working needs a word here: the row has nothing else to say it with. */
+	const STATUS = { blocked: "needs you", error: "failed", done: "done", working: "working", idle: "" };
+
 	const label = (tab: RemoteTab, pane: RemotePane, index: number) =>
 		tab.panes.length > 1 ? `${index + 1}. ${pane.folder}` : pane.folder;
 
@@ -77,12 +80,14 @@
 					<h2>{tab.name}</h2>
 					<div class="liquid panes">
 					{#each tab.panes as pane, index (pane.session)}
+						{@const status = connection.statusOf(pane)}
 						<button
 							type="button"
 							class="pane"
 							onclick={() => (open = { session: pane.session, title: `${tab.name}: ${label(tab, pane, index)}` })}
 						>
-							<span>{label(tab, pane, index)}</span>
+							<span class="name">{label(tab, pane, index)}</span>
+							{#if status && STATUS[status]}<span class="status {status}">{STATUS[status]}</span>{/if}
 							<span class="more" aria-hidden="true">›</span>
 						</button>
 					{/each}
@@ -205,6 +210,41 @@
 		outline: var(--border-width-md) solid var(--color-text);
 		outline-offset: calc(var(--border-width-md) * -2);
 		border-radius: var(--liquid-radius);
+	}
+
+	.name {
+		flex: 1;
+		min-width: 0;
+	}
+
+	/* On glass only --color-text is legible everywhere (design.md §4.8), so
+	   the dot has the colour. */
+	.status {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		flex: none;
+		font-size: var(--text-sm);
+	}
+
+	.status::before {
+		content: "";
+		width: var(--space-2);
+		height: var(--space-2);
+		border-radius: var(--radius-full);
+		background: var(--color-primary);
+	}
+
+	.blocked {
+		font-weight: var(--weight-semibold);
+	}
+
+	.blocked::before {
+		background: var(--color-warning);
+	}
+
+	.error::before {
+		background: var(--color-danger);
 	}
 
 	.more {

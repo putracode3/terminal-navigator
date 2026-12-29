@@ -566,6 +566,7 @@ Match and current-match colours belong to the terminal preset, not to app chrome
 - With several sessions each sub-item shows its own. A collapsed folder shows the most urgent of its members, but not "working".
 - Always words, never colour alone; the row's accessible name includes them. The program's own message is the tooltip.
 - Nothing moves or blinks.
+- **On the phone's list (v3.38):** the same words, plus "working", at `--text-sm` in `--color-text` before the ›, with a `--space-2` dot in front that has the colour (`--color-warning`, `--color-danger`, else `--color-primary`): on glass only `--color-text` is used for text (design.md §4.8). "needs you" is semibold.
 
 ## Modal / Dialog
 

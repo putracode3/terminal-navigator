@@ -178,6 +178,11 @@ export function runningCommands(sessionIds: string[]): Promise<string[]> {
 	return invoke("running_commands", { sessionIds });
 }
 
+/** FR-28: what the programs say they are doing, by session, for the phone. */
+export function setProgramStates(states: Record<string, string>): Promise<void> {
+	return invoke("set_program_states", { states });
+}
+
 /** FR-27: the user's answer to the backend's `close-blocked` event. */
 export function answerClose(close: boolean): Promise<void> {
 	return invoke("answer_close", { close });

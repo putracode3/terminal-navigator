@@ -3,7 +3,7 @@
 // elsewhere.
 import type { Terminal } from "@xterm/xterm";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { errorMessage, runningCommands, showNotification } from "$lib/api";
+import { errorMessage, runningCommands, setProgramStates, showNotification } from "$lib/api";
 import { applyReport, mostUrgent, SUPPORTED, wantsAttention, type StatusRecord } from "$lib/program-status";
 import { settingsStore } from "$lib/stores/settings.svelte";
 import { sessionIdsOf, terminalStore, type TabState } from "$lib/stores/terminal.svelte";
@@ -39,6 +39,8 @@ class ProgramStatus {
 	#pending = new Map<string, Pending>();
 	#notifiedAt = new Map<string, number>();
 	#goneCheck: ReturnType<typeof setInterval> | undefined;
+	/** The states last passed to the backend. */
+	#passedOn = "{}";
 
 	/** The most urgent status in these terminals. */
 	of(sessionIds: string[]): StatusRecord | undefined {
@@ -84,6 +86,16 @@ class ProgramStatus {
 		this.#records = records.length ? { ...others, [sessionId]: records } : others;
 		this.#scheduleTelling(sessionId);
 		this.#watchForGone();
+		this.#passOn();
+	}
+
+	/** To the phone's page (FR-24): the states only, never a message. */
+	#passOn(): void {
+		const states = Object.fromEntries(Object.entries(this.#records).map(([id, records]) => [id, mostUrgent(records)!.state]));
+		const passed = JSON.stringify(states);
+		if (passed === this.#passedOn) return;
+		this.#passedOn = passed;
+		setProgramStates(states).catch((err) => console.error("passing on program states failed:", errorMessage(err)));
 	}
 
 	#scheduleTelling(sessionId: string): void {
@@ -152,6 +164,7 @@ class ProgramStatus {
 		this.#pending.clear();
 		this.#notifiedAt.clear();
 		this.#records = {};
+		this.#passedOn = "{}";
 	}
 }
 

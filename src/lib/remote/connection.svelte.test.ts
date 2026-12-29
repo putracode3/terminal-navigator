@@ -247,3 +247,31 @@ describe("typing", () => {
 		expect(socket().sent.at(-1)).toEqual({ type: "fit", size: null });
 	});
 });
+
+it("no longer shows done for a terminal looked at here, until it is done again (FR-28)", async () => {
+	await connection.start(null);
+	socket().opens();
+	const says = (status?: string) =>
+		socket().says({ type: "workspace", tabs: [{ name: "api", panes: [{ session: "a", folder: "api", status }] }] });
+	const shown = () => connection.statusOf(connection.tabs[0].panes[0]);
+
+	says("done");
+	expect(shown()).toBe("done");
+	connection.view("a", screen());
+	connection.leave();
+	expect(shown()).toBeUndefined();
+	says("working");
+	expect(shown()).toBe("working");
+	says("done");
+	expect(shown()).toBe("done");
+
+	says("blocked");
+	connection.view("a", screen());
+	connection.leave();
+	expect(shown()).toBe("blocked");
+	// It finishes while being looked at.
+	connection.view("a", screen());
+	says("done");
+	connection.leave();
+	expect(shown()).toBeUndefined();
+});

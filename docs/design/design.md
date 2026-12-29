@@ -1,6 +1,6 @@
 # Design System — Terminal Navigator
 
-> Version 3.37 · 2026-12-29 · Status: approved
+> Version 3.38 · 2026-12-29 · Status: approved
 > Files: design.md (this file, rules & rationale) · tokens.css / tokens.json (values) · components.md (component specs)
 > Source docs: docs/prd-terminal-navigator.md (v1.28) · docs/backend/architecture.md (v1.27)
 
@@ -578,8 +578,8 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 | Version | Date | Change |
 |---|---|---|
 | 3.23 | 2026-12-20 | REMOVE per direct product request: the pane header's **"Restored" chip** (v3.8, FR-19) is gone, along with its runtime `restored` flag. Session restore itself is unchanged; a restored pane's header looks like any other. PRD FR-19 criterion amended in the same change-set. |
+| 3.38 | 2026-12-29 | Program status in the phone's list (components.md → Program status). No new token. |
 | 3.37 | 2026-12-29 | Program status on sidebar rows and collapsed folders (components.md → Program status). No new token. |
 | 3.36 | 2026-12-29 | Close confirmation, and focus stays in a dialog when its backdrop is pressed (components.md → Modal / Dialog). No new token. |
 | 3.35 | 2026-12-29 | Settings: "Show from anywhere" (components.md → Settings Panel). No new token. |
 | 3.34 | 2026-12-29 | Git branch and `*` for uncommitted changes on the project rows (components.md → Sidebar Project List Item). No new token. |
-| 3.33 | 2026-12-29 | Liquid glass for the phone's page (§4.8, components.md → Remote access). New tokens `--liquid-*`. |

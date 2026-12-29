@@ -32,7 +32,7 @@ impl RemoteHost for Host {
     fn workspace(&self) -> Vec<RemoteTab> {
         vec![RemoteTab {
             name: "Home".into(),
-            panes: vec![RemotePane { session: self.1.to_string(), folder: "mty".into() }],
+            panes: vec![RemotePane { session: self.1.to_string(), folder: "mty".into(), status: None }],
         }]
     }
     fn watch(&self, session: Uuid, viewer: Viewer) -> bool {

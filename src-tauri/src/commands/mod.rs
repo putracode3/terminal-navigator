@@ -2,6 +2,7 @@
 //! each command only shapes DTOs and delegates to `project_store` — no
 //! business logic lives here.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -44,6 +45,9 @@ pub struct AppState {
     /// Also the lock that serialises writes to the file.
     pub session_file: PathBuf,
     pub session_latest: Mutex<Option<SessionLayout>>,
+    /// FR-28: what the program in each terminal says it is doing, by session
+    /// id, for the phone. Terminals without such a program are not in it.
+    pub program_states: Mutex<HashMap<String, String>>,
 }
 
 fn parse_uuid(raw: &str) -> Result<Uuid, AppError> {
@@ -788,11 +792,19 @@ pub fn show_notification(
         .map_err(|e| AppError { kind: "io", message: format!("Could not show a notification: {e}") })
 }
 
+/// FR-28: replaces what is known about the programs' states. Not `async`, so
+/// that two calls cannot overtake each other.
+#[tauri::command]
+pub fn set_program_states(states: HashMap<String, String>, state: State<AppState>) {
+    *state.program_states.lock().unwrap() = states;
+}
+
 /// FR-24: what the phone sees, taken from the layout the frontend last sent.
-fn remote_workspace(layout: &SessionLayout) -> Vec<RemoteTab> {
+fn remote_workspace(layout: &SessionLayout, states: &HashMap<String, String>) -> Vec<RemoteTab> {
     let pane = |(session, cwd): (&str, &str)| RemotePane {
         session: session.to_string(),
         folder: std::path::Path::new(cwd).file_name().map_or(cwd.into(), |n| n.to_string_lossy().into_owned()),
+        status: states.get(session).cloned(),
     };
     layout
         .tabs
@@ -823,7 +835,8 @@ impl RemoteHost for AppRemoteHost {
     fn workspace(&self) -> Vec<RemoteTab> {
         let state = self.0.state::<AppState>();
         let latest = state.session_latest.lock().unwrap();
-        latest.as_ref().map(remote_workspace).unwrap_or_default()
+        let states = state.program_states.lock().unwrap();
+        latest.as_ref().map(|layout| remote_workspace(layout, &states)).unwrap_or_default()
     }
 
     fn watch(&self, session: Uuid, viewer: Viewer) -> bool {
@@ -933,10 +946,11 @@ mod tests {
                 ]}}]
         }))
         .unwrap();
+        let states = HashMap::from([("two".to_string(), "blocked".to_string()), ("gone".to_string(), "done".to_string())]);
         assert_eq!(
-            serde_json::to_value(remote_workspace(&layout)).unwrap(),
+            serde_json::to_value(remote_workspace(&layout, &states)).unwrap(),
             serde_json::json!([{ "name": "Shop", "panes": [
-                { "session": "one", "folder": "shop" }, { "session": "two", "folder": "/" }] }])
+                { "session": "one", "folder": "shop" }, { "session": "two", "folder": "/", "status": "blocked" }] }])
         );
     }
 

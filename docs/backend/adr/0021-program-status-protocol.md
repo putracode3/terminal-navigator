@@ -11,11 +11,11 @@ Coding agents work for minutes and then wait for the user. FR-22 only notices a 
 3. Hooks in each agent's configuration. Something to set up per agent, and changes files that are not ours.
 
 ## Decision
-Option 1, handled in the frontend, where xterm.js already parses the output. Nothing in the backend changes.
+Option 1, handled in the frontend, where xterm.js already parses the output. The backend only passes the states on to the phone's page.
 
 ## Rules
 - A report is untrusted. Limits, control characters and invisible characters are handled as the specification says (`program-status.ts`). The only answer ever written back is the fixed support string.
-- **A desktop notification never shows the program's message.** Claude Code's holds the whole command it asks about, and a notification can be on the lock screen. The message is only in the sidebar's tooltip.
+- **A desktop notification never shows the program's message.** Claude Code's holds the whole command it asks about, and a notification can be on the lock screen. The message is only in the sidebar's tooltip, and is not sent to the phone.
 - A notification comes after the state has lasted 1 second, and at most every 10 seconds per terminal.
 - "done" and "error" end when the user looks at the terminal. "working" and "blocked" end when no program runs there any more (asked every 2 seconds, only while there is such a status), at a shell prompt marked with OSC 133, or on a full reset.
 

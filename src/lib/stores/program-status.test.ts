@@ -1,13 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { Terminal } from "@xterm/xterm";
 
-const { isFocused, showNotification, runningCommands } = vi.hoisted(() => ({
+const { isFocused, showNotification, runningCommands, setProgramStates } = vi.hoisted(() => ({
+	setProgramStates: vi.fn(),
 	isFocused: vi.fn(),
 	showNotification: vi.fn(),
 	runningCommands: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ isFocused }) }));
-vi.mock("$lib/api", async (original) => ({ ...(await original<object>()), showNotification, runningCommands }));
+vi.mock("$lib/api", async (original) => ({ ...(await original<object>()), showNotification, runningCommands, setProgramStates }));
 
 import { programStatus } from "./program-status.svelte";
 import { settingsStore } from "./settings.svelte";
@@ -22,6 +23,7 @@ beforeEach(() => {
 	isFocused.mockReset().mockResolvedValue(true);
 	showNotification.mockReset().mockResolvedValue(undefined);
 	runningCommands.mockReset().mockResolvedValue(["claude"]);
+	setProgramStates.mockReset().mockResolvedValue(undefined);
 	settingsStore.notifyCommandFinished = true;
 	terminalStore.tabs = [];
 	programStatus.reset();
@@ -131,4 +133,16 @@ describe("how long a status is shown", () => {
 		expect(state(hidden)).toBe("done");
 		expect(runningCommands).not.toHaveBeenCalled();
 	});
+});
+
+it("passes only the states on for the phone, and only when they change", () => {
+	programStatus.report(hidden, "state=working:msg=c2VjcmV0");
+	programStatus.report(hidden, "state=working:progress=5");
+	programStatus.report(shown, "state=blocked:kind=auth");
+	programStatus.report(hidden, "state=clear");
+	expect(setProgramStates.mock.calls).toEqual([
+		[{ [hidden]: "working" }],
+		[{ [hidden]: "working", [shown]: "blocked" }],
+		[{ [shown]: "blocked" }],
+	]);
 });
