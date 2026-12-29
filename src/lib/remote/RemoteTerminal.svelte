@@ -347,6 +347,12 @@
 		width: calc(var(--space-1) * 11);
 	}
 
+	/* Beside --text-xs, the full size of Icon.svelte outweighs the name. */
+	.caption .tool :global(svg) {
+		width: var(--space-4);
+		height: var(--space-4);
+	}
+
 	/* 44px to touch, reaching a little into the terminal. */
 	.tool::after {
 		content: "";
