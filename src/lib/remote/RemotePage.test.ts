@@ -20,7 +20,7 @@ vi.mock("@xterm/xterm", () => ({
 }));
 
 let paired = 401;
-const fetchMock = vi.fn(async (path: string, _init?: RequestInit) => ({ status: path === "/api/me" ? paired : 401, ok: false }));
+const fetchMock = vi.fn(async (path: string, _init?: RequestInit) => ({ status: path === "/api/me" ? paired : 401, ok: false, headers: new Headers() }));
 
 class FakeSocket {
 	static OPEN = 1;

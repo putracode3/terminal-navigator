@@ -28,14 +28,16 @@ class FakeSocket {
 	}
 }
 
+let page = "one";
 const answers: Record<string, number> = {};
 const fetchMock = vi.fn(async (path: string, _init?: RequestInit) => {
 	if (!answers[path]) throw new TypeError("network");
-	return { status: answers[path], ok: answers[path] < 300 };
+	return { status: answers[path], ok: answers[path] < 300, headers: new Headers({ "x-page": page }) };
 });
 const screen = () => ({ reset: vi.fn(), write: vi.fn(), resize: vi.fn() }) satisfies Screen;
 const socket = () => FakeSocket.all.at(-1)!;
 
+const reload = vi.fn();
 let connection: RemoteConnection;
 
 beforeEach(() => {
@@ -46,7 +48,9 @@ beforeEach(() => {
 	FakeSocket.all = [];
 	answers["/api/me"] = 204;
 	answers["/api/pair"] = 204;
-	connection = new RemoteConnection();
+	page = "one";
+	reload.mockClear();
+	connection = new RemoteConnection(reload);
 });
 
 afterEach(() => {
@@ -119,6 +123,22 @@ describe("connecting", () => {
 		socket().opens();
 		expect(FakeSocket.all).toHaveLength(2);
 		expect(socket().sent).toEqual([{ type: "view", sessions: ["a"] }]);
+	});
+
+	it("loads the page again when the computer has a newer one", async () => {
+		await connection.start(null);
+		socket().opens();
+		socket().close();
+		await vi.advanceTimersByTimeAsync(1000);
+		socket().opens();
+		expect(reload).not.toHaveBeenCalled();
+
+		page = "two";
+		socket().close();
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(reload).toHaveBeenCalledOnce();
+		// The old page may not understand the new app any more.
+		expect(FakeSocket.all).toHaveLength(2);
 	});
 
 	it("notices on reconnecting that it was removed", async () => {

@@ -6,6 +6,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.44 | 2026-12-29 | Added FR-27 (ask before closing a terminal with a running program); Q4 resolved. |
 | 1.43 | 2026-12-29 | Added FR-26 (show from anywhere, one running copy), from the backlog, which is now empty. |
 | 1.42 | 2026-12-29 | Added and shipped FR-25 (git status in the project list), from the backlog. |
 | 1.41 | 2026-12-29 | Liquid glass style for the phone's page shipped. |
@@ -58,6 +59,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.45 | 2026-12-29 | Feature (FR-26, ADR-0020): new module `single_instance` (§5.6e), command line argument `--toggle`. No new dependency or IPC command. |
 | 1.44 | 2026-12-29 | Feature (FR-25): git status in the project list, frontend-only. New module `project_git` (§5.7); ADR-0016 amended: `git` also runs for projects with an open terminal. No new IPC command. |
 | 1.43 | 2026-12-29 | Feature (FR-24, ADR-0019 step 3): "fit to phone". Message `fit`, event `remote-fit`, `RemoteHost::fit`. A drop guard per connection gives the size back. |
 | 1.42 | 2026-12-29 | Feature (FR-24, ADR-0019 step 3): typing from the phone. Messages `unlock`, `lock`, `input`, `typing`; `RemoteHost::type_into`. |
@@ -169,6 +171,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.61 | 2026-12-29 | FR-27: 4 Rust and 11 Vitest tests; new charter §5.1g. |
 | 1.60 | 2026-12-29 | FR-26: 3 Rust tests (written together with the code) and 2 Vitest tests (failed first); new charter §5.1f. |
 | 1.59 | 2026-12-29 | FR-25: 12 Vitest tests; those of `ProjectStatus` and `project-git` failed first, the other 4 were written together with the code. |
 | 1.58 | 2026-12-29 | Liquid glass on the phone's page: style only, no new unit tests; list, question, terminal, typing and fit photographed. Found and fixed: with the keyboard open, a shrunken terminal kept its old height and the cursor ended up at the top. |

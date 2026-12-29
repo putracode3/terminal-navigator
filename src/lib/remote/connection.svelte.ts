@@ -96,6 +96,13 @@ export class RemoteConnection {
 		this.seen = over.filter((session) => this.visible.includes(session) || this.seen.includes(session));
 	}
 
+	/** The computer's page when this one was loaded. A tab stays open while the
+	 *  app is updated, and would go on with the old page. */
+	private page: string | null = null;
+	private outdated = false;
+
+	constructor(private readonly reload = () => location.reload()) {}
+
 	private socket: WebSocket | null = null;
 	private screens = new Map<string, Screen>();
 	/** What the computer was last asked for. */
@@ -129,9 +136,12 @@ export class RemoteConnection {
 	}
 
 	private async paired(): Promise<boolean> {
-		const { status } = await fetch("/api/me");
+		const { status, headers } = await fetch("/api/me");
 		if (status === 401) return false;
 		if (status !== 204) throw new Error(`unexpected answer ${status}`);
+		const page = headers.get("x-page");
+		this.page ??= page;
+		this.outdated = page !== this.page;
 		return true;
 	}
 
@@ -142,8 +152,9 @@ export class RemoteConnection {
 		this.busy = true;
 		clearTimeout(this.timer);
 		try {
-			if (await this.paired()) this.openSocket();
-			else this.forget();
+			if (!(await this.paired())) this.forget();
+			else if (this.outdated) this.reload();
+			else this.openSocket();
 		} catch {
 			this.retryLater();
 		} finally {

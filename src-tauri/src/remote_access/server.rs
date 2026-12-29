@@ -33,6 +33,8 @@ const COOKIE_MAX_AGE_SECS: u32 = 365 * 24 * 60 * 60;
 /// Set by Tailscale on requests that came from the internet.
 const FUNNEL_HEADER: &str = "tailscale-funnel-request";
 const LOGIN_HEADER: &str = "tailscale-user-login";
+/// Which page this app serves; a phone that has another one loads it again.
+const PAGE_HEADER: &str = "x-page";
 
 /// Open connections at a time, paired or not. Each costs a file descriptor,
 /// of which the app's terminals need several.
@@ -184,8 +186,10 @@ async fn code(State(run): State<Run>, Path(path): Path<String>) -> Response {
     asset(&run, &format!("/_app/{path}"))
 }
 
+const INDEX: &str = "/index.html";
+
 async fn page(State(run): State<Run>) -> Response {
-    let Some(Asset { bytes, .. }) = run.shared.host.asset("/index.html") else {
+    let Some(Asset { bytes, .. }) = run.shared.host.asset(INDEX) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let html = String::from_utf8_lossy(&bytes).into_owned();
@@ -224,11 +228,18 @@ fn authenticate(run: &Run, headers: &HeaderMap) -> Option<Uuid> {
     run.shared.devices.lock().unwrap().authenticate(token)
 }
 
-async fn me(State(run): State<Run>, headers: HeaderMap) -> StatusCode {
-    match authenticate(&run, &headers) {
-        Some(_) => StatusCode::NO_CONTENT,
-        None => StatusCode::UNAUTHORIZED,
+async fn me(State(run): State<Run>, headers: HeaderMap) -> Response {
+    if authenticate(&run, &headers).is_none() {
+        return StatusCode::UNAUTHORIZED.into_response();
     }
+    let id = run.shared.host.asset(INDEX).map(|page| page_id(&page.bytes)).unwrap_or_default();
+    (StatusCode::NO_CONTENT, [(PAGE_HEADER, id)]).into_response()
+}
+
+/// The page names its scripts by their contents, so it differs with every
+/// build in which anything of the frontend does.
+fn page_id(page: &[u8]) -> String {
+    STANDARD.encode(Sha256::digest(page))
 }
 
 #[derive(Deserialize)]

@@ -420,6 +420,7 @@ Aplikasi desktop (Rust + Tauri) yang berfungsi sebagai **project launcher + term
   - [x] On its side with the keyboard open, about five lines of the terminal stay visible above one row with a field that shows what is written, the extra keys and Send. Enter or Send sends it; Tab and arrows send what is written first
   - [x] Projects without a terminal are listed. One tap opens a terminal on the computer, setup commands included, but only while Type is on; the computer enforces this
   - [x] What is typed goes to the pane with the bright frame only, and typing locks if that pane is closed on the computer
+  - [x] A page left open on the phone loads itself again when it reconnects to an updated app
   - [x] The phone gets names of projects and sidebar folders, never paths, setup commands or notes
   - [ ] Checked on a real phone
 - **Out of scope:** splitting, closing and rearranging panes from the phone
@@ -560,8 +561,8 @@ User wants a properly installed package from the start (not just running from so
 Older entries: [`docs/archive/changelog.md`](archive/changelog.md). Keep about the five newest here.
 | Version | Date | Change |
 |---|---|---|
+| 1.49 | 2026-12-29 | FR-29: the phone's page follows an update of the app by itself. |
 | 1.48 | 2026-12-29 | FR-29 after first use: the split stays until one pane is enlarged on request; writing first, then sending, on a phone on its side. |
 | 1.47 | 2026-12-29 | Added FR-29 (split panes, drawer and closed projects on the phone). |
 | 1.46 | 2026-12-29 | FR-28: status on the phone's page. |
 | 1.45 | 2026-12-29 | Added FR-28 (see which terminal needs you); two ideas in the backlog. |
-| 1.44 | 2026-12-29 | Added FR-27 (ask before closing a terminal with a running program); Q4 resolved. |

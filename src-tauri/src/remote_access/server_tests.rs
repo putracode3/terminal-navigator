@@ -240,6 +240,18 @@ async fn an_unpaired_phone_gets_the_page_but_nothing_else() {
 }
 
 #[tokio::test]
+async fn a_paired_phone_hears_which_page_is_current() {
+    let f = Fixture::new().await;
+    assert!(!f.get("/api/me").await.contains(PAGE_HEADER));
+    let token = f.paired();
+    let head = format!("GET /api/me HTTP/1.1\r\nHost: {AUTHORITY}\r\nCookie: {COOKIE}={token}");
+    let answer = f.request(&head, "").await;
+    assert!(answer.starts_with("HTTP/1.1 204"));
+    assert!(answer.contains(&format!("{PAGE_HEADER}: {}", page_id(PAGE.as_bytes()))));
+    assert_ne!(page_id(PAGE.as_bytes()), page_id(b"another build"));
+}
+
+#[tokio::test]
 async fn the_page_may_run_only_its_own_scripts() {
     let f = Fixture::new().await;
     let page = f.get("/remote").await;
