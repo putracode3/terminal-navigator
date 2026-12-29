@@ -6,6 +6,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.38 | 2026-12-29 | **FR-24** approved by the author; viewing from a phone built (ADR-0019 steps 1 and 2). |
 | 1.37 | 2026-12-29 | Drafted **FR-24 (Use the Terminals From a Phone)** with ADR-0019, both waiting for the author's approval. |
 | 1.36 | 2026-12-29 | Added **FR-23 (Type Into Several Panes at Once)** from the §4.3 backlog. |
 | 1.35 | 2026-12-29 | Added **FR-22 (Notification When a Long Command Finishes)** from the §4.3 backlog. Backlog gains "Remote access from Android" (author request). |
@@ -52,6 +53,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.40 | 2026-12-29 | Feature (FR-23): synchronized input, frontend-only. New module `terminal_input` (§5.7); registry extended to 24 actions (`terminal.syncInput`). No new IPC command or ADR. |
 | 1.39 | 2026-12-29 | Feature (FR-22, ADR-0018): new module `notifier` (§5.6c), `pty_manager::finished_commands`, frontend `command_notify`, command `show_notification`, setting `notify_command_finished`. `zbus` becomes a direct dependency (already in the tree). |
 | 1.38 | 2026-12-29 | Feature (FR-21): `settings_store` gains `scrollback_lines` (§5.6), applied live by `terminal_view`. No new module, IPC command or ADR. |
 | 1.37 | 2026-12-28 | Feature (FR-20): find in terminal, frontend-only. New dependency `@xterm/addon-search` 0.16.0 (MIT, same publisher and release line as the other xterm addons); registry extended to 23 actions (§5.6) with `terminal.find`. No new module, IPC command or ADR. |
@@ -97,6 +99,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 3.30 | 2026-12-29 | EVOLVE for PRD FR-24: Settings group **Remote access**, Title Bar indicator, pairing question and the phone's page (components.md → Remote access). New tokens `--color-qr-background`, `--color-qr-code`. |
 | 3.29 | 2026-12-29 | EVOLVE for PRD FR-23: Split Pane Container gains a **synced** pane state and header button, using the existing `--color-warning`. No new token. |
 | 3.28 | 2026-12-29 | EVOLVE for PRD FR-22: Settings Panel gains a **Notifications** group (Segmented Control, On / Off). No new component or token. |
 | 3.27 | 2026-12-29 | EVOLVE for PRD FR-21: Settings Panel gains a **Scrollback** group (Segmented Control, three lengths). No new component or token. |
@@ -152,6 +155,7 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.55 | 2026-12-29 | Audit of FR-24: 4 Rust tests, all failed first (connection limit, unfinished request, 60 days unused, policy on every answer). Charter §5.1e step 6 run on a real phone; §5.1d step 2 repeated after the `zbus` update. |
 | 1.54 | 2026-12-29 | FR-24 viewing from a phone: 30 new Rust and 31 new Vitest tests. The server tests were written together with the code, so seven rules were broken on purpose instead (Host, internet, Origin, token, snapshot overlap, removal, switching off): each was caught. New charter §5.1e, run with a stand-in for Tailscale and emulated touch; it found four defects, all fixed: no touch scrolling, a QR code without its light background, a removed phone keeping its last screen, and a scan ignored while the page was already open. **Step 6, a real phone through a real tailnet, is still to do.** |
 | 1.53 | 2026-12-29 | FR-23 synchronized input: 18 new Vitest tests, all failed first; registry count tests now expect 24. Checked in the release build with three panes, one running `cat -v`: typing, history (arrow key), a two-line paste and a cursor-position query (`ESC[6n`, whose reply must not reach the other panes). |
 | 1.52 | 2026-12-29 | FR-22 command-finished notifications: 12 Rust and 11 Vitest tests; new manual charter §5.1d, run in a nested GNOME Shell. |

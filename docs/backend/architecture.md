@@ -1,6 +1,6 @@
 # System Architecture — Terminal Navigator
 
-> Version 1.44 · 2026-12-29 · Status: approved
+> Version 1.45 · 2026-12-29 · Status: approved
 > Package: architecture.md (this file) · adr/ (decision records)
 > Downstream: db-schema-designer → §5 (optional/light-touch — see note) · backend-implementer → all · design-implementer → §5.7 + §7 (frontend structure)
 > Source PRD: docs/prd-terminal-navigator.md (v1.29)
@@ -157,6 +157,10 @@ graph TB
 - **Rule:** whether a phone may type is decided in `server` (`Typing`), never by the page.
 - **Rule:** setup commands and notes must never enter `RemoteTab` / `RemotePane`.
 
+### 5.6e single_instance *(new, FR-26, ADR-0020)*
+
+- Owns the app's session bus name, hands a second start over to the running copy, and brings the window to the front. Runs first in `run()`, before Tauri; `serve` gets the window in `setup`. Release builds only.
+
 ### 5.7 Frontend modules (Svelte, webview)
 - **remote** *(new, FR-24)* — `src/lib/remote/` and the `/remote` route: the page the phone opens. It runs in the phone's browser, so it must not call Tauri. On the desktop side, `remote-snapshot.ts` serialises a pane and `stores/remote.svelte.ts` mirrors the backend's status.
 - **project_git** *(new, FR-25)* — `project-git.ts` updates one project's branch and change mark (`appStore.projectBranches`, `dirtyProjectIds`) 800 ms after Enter in its terminal, after a finished command, and when its tab is shown. `ProjectStatus.svelte` does the passes over the list: at launch, when the projects or the open ones change, and on window focus.
@@ -282,8 +286,8 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 
 | Version | Date | Change |
 |---|---|---|
+| 1.45 | 2026-12-29 | Feature (FR-26, ADR-0020): new module `single_instance` (§5.6e), command line argument `--toggle`. No new dependency or IPC command. |
 | 1.44 | 2026-12-29 | Feature (FR-25): git status in the project list, frontend-only. New module `project_git` (§5.7); ADR-0016 amended: `git` also runs for projects with an open terminal. No new IPC command. |
 | 1.43 | 2026-12-29 | Feature (FR-24, ADR-0019 step 3): "fit to phone". Message `fit`, event `remote-fit`, `RemoteHost::fit`. A drop guard per connection gives the size back. |
 | 1.42 | 2026-12-29 | Feature (FR-24, ADR-0019 step 3): typing from the phone. Messages `unlock`, `lock`, `input`, `typing`; `RemoteHost::type_into`. |
 | 1.41 | 2026-12-29 | Feature (FR-24, ADR-0019 steps 1 and 2): new module `remote_access` (§5.6d), `pty_manager::watch`, frontend `remote`. The app can now listen on a network port, on loopback only. New direct dependencies: `axum`, `tokio`, `sha2`, `base64`, `qrcode`, `libc`, `@xterm/addon-serialize`. |
-| 1.40 | 2026-12-29 | Feature (FR-23): synchronized input, frontend-only. New module `terminal_input` (§5.7); registry extended to 24 actions (`terminal.syncInput`). No new IPC command or ADR. |

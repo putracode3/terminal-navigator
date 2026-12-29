@@ -4,6 +4,7 @@
 	// autosave per-control. Master password change removed (ADR-0014) — no
 	// master password left to change.
 	import { save as saveDialog, open as openDialog } from "@tauri-apps/plugin-dialog";
+	import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 	import Modal from "$lib/components/Modal.svelte";
 	import Input from "$lib/components/Input.svelte";
 	import Button from "$lib/components/Button.svelte";
@@ -19,6 +20,20 @@
 	import { exportConfig, importConfig, errorMessage } from "$lib/api";
 
 	let { open, onClose }: { open: boolean; onClose: () => void } = $props();
+
+	/** FR-26: what a shortcut of the desktop has to run (ADR-0020). */
+	const TOGGLE_COMMAND = "terminal-navigator --toggle";
+	let commandCopied = $state(false);
+	async function copyToggleCommand() {
+		settingsError = "";
+		try {
+			await writeText(TOGGLE_COMMAND);
+			commandCopied = true;
+			setTimeout(() => (commandCopied = false), 2000);
+		} catch (e) {
+			settingsError = errorMessage(e);
+		}
+	}
 
 	let themeGridEl: HTMLDivElement | undefined = $state();
 
@@ -322,6 +337,19 @@
 		</section>
 
 		<section>
+			<h3>Show from anywhere</h3>
+			<!-- FR-26 / components.md v3.35. -->
+			<p class="hint">
+				One key to show this window from any application, or hide it again. Your desktop has to own that key: in GNOME, open
+				Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts, and add one with this command.
+			</p>
+			<div class="command-row">
+				<code>{TOGGLE_COMMAND}</code>
+				<Button variant="secondary" size="sm" onclick={copyToggleCommand}>{commandCopied ? "Copied" : "Copy command"}</Button>
+			</div>
+		</section>
+
+		<section>
 			<h3>Sidebar position</h3>
 			<SegmentedControl
 				options={sidebarPositionOptions}
@@ -504,6 +532,21 @@
 		margin: 0;
 		color: var(--color-danger);
 		font-size: var(--text-xs);
+	}
+
+	.command-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-2);
+	}
+
+	code {
+		min-width: 0;
+		overflow-wrap: anywhere;
+		font-family: var(--font-family-mono);
+		font-size: var(--text-xs);
+		color: var(--color-text);
 	}
 
 	/* v2.8 Data group — relocated from Sidebar.svelte's footer verbatim. */

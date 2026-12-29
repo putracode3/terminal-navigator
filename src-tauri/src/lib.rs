@@ -10,6 +10,7 @@ mod pty_manager;
 mod remote_access;
 mod session_store;
 mod settings_store;
+mod single_instance;
 mod webkit_env;
 
 use std::sync::Mutex;
@@ -20,17 +21,31 @@ use commands::AppState;
 use notifier::Notifier;
 use pty_manager::PtyManager;
 use remote_access::RemoteAccess;
+use single_instance::{Request, Start};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Before anything starts a thread or WebKit initializes — see the module.
     webkit_env::apply();
 
+    // Development builds may run next to the installed app.
+    let (sender, requests) = std::sync::mpsc::channel();
+    let mut instance = None;
+    if !cfg!(debug_assertions) {
+        let request = Request::from_args(std::env::args());
+        match zbus::blocking::connection::Builder::session().and_then(|bus| single_instance::start(bus, request, sender)) {
+            Ok(Start::First(connection)) => instance = Some((connection, requests)),
+            Ok(Start::HandedOver) => return,
+            // Without a bus the app still works, just without this feature.
+            Err(e) => eprintln!("warning: could not look for a running copy: {e}"),
+        }
+    }
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .setup(|app| {
+        .setup(move |app| {
             let data_dir = app
                 .path()
                 .app_data_dir()
@@ -99,6 +114,10 @@ pub fn run() {
             // the window hidden, so if this fails the app would otherwise hang
             // with no window and no explanation. Fail loudly instead.
             window.show().expect("failed to show the main window");
+
+            if let Some((connection, requests)) = instance.take() {
+                single_instance::serve(window, connection, requests);
+            }
 
             Ok(())
         })

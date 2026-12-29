@@ -21,6 +21,9 @@ vi.mock("$lib/api", async (importOriginal) => {
 	};
 });
 
+const writeTextMock = vi.fn();
+vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: (text: string) => writeTextMock(text) }));
+
 import SettingsModal from "./SettingsModal.svelte";
 import { settingsStore } from "$lib/stores/settings.svelte";
 import { appStore } from "$lib/stores/app.svelte";
@@ -216,6 +219,24 @@ describe("SettingsModal — Notifications group (FR-22, components.md v3.28)", (
 		await fireEvent.click(within(group).getByRole("radio", { name: "Off" }));
 
 		await waitFor(() => expect(saveSettingsMock).toHaveBeenCalledWith(expect.objectContaining({ notifyCommandFinished: false })));
+	});
+});
+
+describe("SettingsModal — Show from anywhere (FR-26, components.md v3.35)", () => {
+	it("copies the command for the desktop's own shortcut, and says so", async () => {
+		writeTextMock.mockReset().mockResolvedValue(undefined);
+		render(SettingsModal, { props: { open: true, onClose: vi.fn() } });
+		await fireEvent.click(screen.getByRole("button", { name: "Copy command" }));
+		expect(writeTextMock).toHaveBeenCalledWith("terminal-navigator --toggle");
+		expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
+	});
+
+	it("shows why copying failed", async () => {
+		writeTextMock.mockReset().mockRejectedValue(new Error("no clipboard"));
+		render(SettingsModal, { props: { open: true, onClose: vi.fn() } });
+		await fireEvent.click(screen.getByRole("button", { name: "Copy command" }));
+		expect(await screen.findByText(/no clipboard/)).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Copied" })).toBeNull();
 	});
 });
 
