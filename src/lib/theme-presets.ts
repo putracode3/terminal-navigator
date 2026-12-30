@@ -276,11 +276,17 @@ export function getThemePreset(id: string, resolved: ResolvedTheme = "dark"): Th
  *  TerminalPane.svelte is required too: emptying the theme is not sufficient
  *  on its own, because xterm still sets a background on its own elements.
  *
+ *  **Why alpha 0 of the preset's own colour, not of black.** xterm still uses
+ *  the RGB: it is the answer when a program asks for the background (OSC 11,
+ *  how Claude Code's "auto" theme tells light from dark), and the colour of
+ *  reversed text. Black made light presets report "dark" and drew reversed
+ *  text black on near-black.
+ *
  *  Returns the theme unchanged at transparency 0, so the opaque default path
  *  is byte-identical to pre-FR-15 behaviour. */
 export function withWindowTransparency(theme: ITheme, transparency: number): ITheme {
-	if (transparency <= 0) return theme;
-	return { ...theme, background: "rgba(0, 0, 0, 0)" };
+	if (transparency <= 0 || !theme.background) return theme;
+	return { ...theme, background: hexToRgba(theme.background, 0) };
 }
 
 /** FR-15: the colour the pane paints behind a transparent terminal — the

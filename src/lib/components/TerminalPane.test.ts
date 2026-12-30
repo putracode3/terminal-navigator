@@ -25,7 +25,7 @@ const termInstance = {
 	_core: { coreService: { onUserInput: (cb: () => void) => (userInputCallback = cb) } },
 	loadAddon: vi.fn(),
 	open: openMock,
-	parser: { registerOscHandler: vi.fn(), registerEscHandler: vi.fn() },
+	parser: { registerOscHandler: vi.fn(), registerEscHandler: vi.fn(), registerCsiHandler: vi.fn() },
 	onData: vi.fn((cb: (data: string) => void) => {
 		onDataCallback = cb;
 	}),
@@ -126,6 +126,7 @@ vi.mock("$lib/api", () => ({
 	resizeTerminal: (...args: unknown[]) => resizeTerminalMock(...args),
 	writeTerminal: (...args: unknown[]) => writeTerminalMock(...args),
 	attachTerminal: (...args: unknown[]) => attachTerminalMock(...args),
+	runningCommands: async () => ["claude"],
 }));
 
 const preserveSoftWrapOnEraseMock = vi.fn().mockReturnValue(true);
@@ -512,6 +513,21 @@ describe("TerminalPane — App Default follows the chrome theme (design.md §4.5
 
 		expect(termInstance.options.theme).toMatchObject({ background: "#F3F4F7" });
 		expect(Terminal).toHaveBeenCalledTimes(1); // same instance — not recreated
+	});
+
+	it("tells a running program that asked (mode 2031) that the terminal turned light", async () => {
+		settingsStore.themePreset = "app-default";
+		settingsStore.themeMode = "dark";
+		termInstance.parser.registerCsiHandler.mockClear();
+		render(TerminalPane, { sessionId: "s1", onFocus: vi.fn(), onExit: vi.fn() });
+		await vi.runAllTimersAsync();
+		const setMode = termInstance.parser.registerCsiHandler.mock.calls.find(([id]) => id.final === "h")![1];
+		setMode([2031]);
+
+		settingsStore.themeMode = "light";
+		await vi.runAllTimersAsync();
+
+		expect(writeTerminalMock).toHaveBeenCalledWith("s1", "\x1b[?997;2n");
 	});
 
 	/** design.md §8: only App Default follows the theme. A named palette is

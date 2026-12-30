@@ -12,7 +12,7 @@
 	import { SearchAddon } from "@xterm/addon-search";
 	import "@xterm/xterm/css/xterm.css";
 	import { openUrl } from "@tauri-apps/plugin-opener";
-	import { resizeTerminal, attachTerminal } from "$lib/api";
+	import { resizeTerminal, attachTerminal, runningCommands } from "$lib/api";
 	import { queueWrite, sendInput, trackTypedInput } from "$lib/terminal-input";
 	import { programStatus } from "$lib/stores/program-status.svelte";
 	import { terminalStore } from "$lib/stores/terminal.svelte";
@@ -22,6 +22,7 @@
 	// may be "system"). This is the single resolution point for terminal
 	// content — no other component branches on theme.
 	import { themeStore } from "$lib/stores/theme.svelte";
+	import { trackColorScheme } from "$lib/terminal-color-scheme";
 	import { matchesCombo } from "$lib/keybindings";
 	import { joinWrappedParagraphs } from "$lib/copy-paragraph";
 	import { FIND_HIGHLIGHT_LIMIT, searchDecorations, type FindResult } from "$lib/terminal-find";
@@ -210,6 +211,12 @@
 				// to a microtask: it fires from inside xterm's parser, and
 				// resizing the terminal from within a parse would be re-entrant.
 				onScreenChange: () => queueMicrotask(() => newHandle.reportResize()),
+				// Reads the stores, not this mount: it lives as long as the session.
+				colorsChanged: trackColorScheme(newTerm, {
+					background: () => getThemePreset(settingsStore.themePreset, themeStore.resolved).theme.background!,
+					reply: (data) => queueWrite(sessionId, data),
+					programRuns: async () => (await runningCommands([sessionId])).length > 0,
+				}),
 			};
 			handle = newHandle;
 			registerTerminalHandle(sessionId, handle);
@@ -486,6 +493,8 @@
 		// in xterm 6.0.0 (see withWindowTransparency's note). The alpha lives
 		// on .pane below, not in the xterm theme.
 		term.options.theme = withWindowTransparency(preset.theme, transparency);
+		// After the new theme: a program that is told asks for the colour at once.
+		handle?.colorsChanged().catch((err) => console.error("telling programs about the colours failed:", err));
 	});
 	/** Copies the current selection. `asParagraph` re-joins text a program
 	 *  hard-wrapped itself (copy-paragraph.ts) — the normal copy never does. */

@@ -78,6 +78,8 @@ export interface TerminalHandle {
 	 *  *current* `<TerminalPane>` updates its padding (design v3.4) and
 	 *  refits. */
 	onScreenChange: () => void;
+	/** Tells programs when the terminal turned dark or light. */
+	colorsChanged: () => Promise<void>;
 }
 
 const registry = new Map<string, TerminalHandle>();

@@ -32,7 +32,7 @@ vi.mock("@xterm/xterm", () => ({
 		const inst: FakeTerm = {
 			loadAddon: vi.fn(),
 			open: vi.fn(),
-			parser: { registerOscHandler: vi.fn(), registerEscHandler: vi.fn() },
+			parser: { registerOscHandler: vi.fn(), registerEscHandler: vi.fn(), registerCsiHandler: vi.fn() },
 			onData: vi.fn(),
 			onKey: vi.fn(),
 			dispose: vi.fn(),

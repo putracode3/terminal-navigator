@@ -1,6 +1,6 @@
 # Design System — Terminal Navigator
 
-> Version 3.48 · 2026-12-30 · Status: approved
+> Version 3.49 · 2026-12-30 · Status: approved
 > Files: design.md (this file, rules & rationale) · tokens.css / tokens.json (values) · components.md (component specs)
 > Source docs: docs/prd-terminal-navigator.md (v1.28) · docs/backend/architecture.md (v1.27)
 
@@ -168,6 +168,8 @@ Until v2.6 every preset was dark, justified as "extending the app's dark-only st
 **The persisted value does not change shape.** ADR-0009's model — the backend stores only a preset *id* string — is untouched: the id stays `"app-default"` in both themes, and the frontend resolves which variant to hand `xterm.js` at render time, exactly as it already resolves `data-theme` itself. Do not persist `"app-default-light"` as a separate id; that would make the stored setting theme-dependent and break the round-trip when the user switches chrome themes.
 
 **Why this specific coupling, and not full independence.** It is what keeps §4.6's accepted-risk argument true. That argument (below, and in §7) is bounded partly by "a bright terminal backdrop requires the user to actively choose something unusual." Under full independence, picking Light chrome would strand the user on a dark terminal until they *also* changed the preset — so the common fix would be picking a light preset, making bright backdrops ordinary under *both* chrome themes and invalidating the bound. With App Default following the theme, the light-chrome user is already served automatically, and running a light terminal under **dark** chrome stays what it was: a deliberate, unusual combination. The coupling buys back the exact precondition the contrast math depends on.
+
+**Programs with their own colours (v3.49).** A preset only sets the background, the default text and the 16 ANSI colours. Programs such as Claude Code mostly use fixed colours made for one kind of background, so on the other kind their text is pale (1.3–2.2:1 for Claude Code's dark theme on `#F3F4F7`). We do not recolour their output; we tell them what they are on. The terminal answers a question for its background (OSC 11) with the preset's colour, also in a transparent window, and reports dark or light when asked (mode 996) and when it changes (mode 2031). Dark or light follows the preset's background, not the chrome theme. Claude Code follows this with its theme set to "auto".
 
 **Light preset color values** (the two manual ones are the published upstream palettes, unmodified; App Default Light is derived from §4.1a's light tokens the same way App Default Dark is derived from §4.1's dark ones):
 
@@ -370,7 +372,7 @@ The corrected rule: **the window scrim is owned by exactly one surface for any g
 
 The working shape, verified by the same measurement (stdev 127.49 — indistinguishable from the bare backdrop):
 
-1. The xterm theme background is set **fully transparent** (`rgba(0, 0, 0, 0)`) so xterm paints nothing.
+1. The xterm theme background is set **fully transparent** so xterm paints nothing: the preset's own colour at alpha 0, never black at alpha 0 (v3.49). xterm still uses the RGB, to answer OSC 11 and to draw reversed text.
 2. `.xterm`, `.xterm-viewport` and `.xterm-screen` are forced `background-color: transparent` — emptying the theme alone is not sufficient, because xterm still sets a background on its own elements.
 3. The **pane element behind the terminal** paints the preset's colour at the scrim alpha. This is what keeps §4.5's theme presets legible as themselves: each preset still shows its own background colour, now translucent.
 
@@ -579,6 +581,7 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 
 | Version | Date | Change |
 |---|---|---|
+| 3.49 | 2026-12-30 | Programs learn the terminal's real background and when it turns dark or light (§4.5a, §4.7). No new token. |
 | 3.48 | 2026-12-30 | Choosing, copying and pasting text on the phone (components.md → Remote access). No new token. |
 | 3.47 | 2026-12-29 | The computer's files on the phone (components.md → Remote access → Files). No new token. |
 | 3.46 | 2026-12-29 | The phone held upright: a toggle between all panes on one screen and the column that scrolls (components.md → Remote access). No new token. |

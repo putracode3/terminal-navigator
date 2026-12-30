@@ -120,7 +120,7 @@ describe("withWindowTransparency() — FR-15", () => {
 	 *  must now be fully transparent — the alpha belongs on the pane. */
 	it("empties the terminal background entirely — a translucent one is flattened opaque by xterm", () => {
 		const result = withWindowTransparency(getThemePreset("app-default").theme, 1);
-		expect(result.background).toBe("rgba(0, 0, 0, 0)");
+		expect(result.background).toBe("rgba(13, 15, 20, 0)");
 	});
 
 	it("never mutates the preset — PRD Q9 keeps palettes opaque", () => {
