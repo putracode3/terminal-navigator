@@ -380,4 +380,139 @@ describe("the terminals (FR-29)", () => {
 		await screen.findByText("Not open");
 		expect(screen.queryByText(/was closed on the computer/)).toBeNull();
 	});
+
+	describe("files (FR-30)", () => {
+		const entry = (name: string, folder = false, size = 5) => ({ name, folder, size, modified: 0 });
+		/** Answers the newest request of this type. */
+		const answer = async (type: string, message: object) => {
+			await waitFor(() => expect(sent(type).at(-1)?.request).toBeDefined());
+			const { request } = sent(type).at(-1)!;
+			FakeSocket.last.onmessage({ data: JSON.stringify({ ...message, request }) });
+		};
+		const shows = (path: string, entries: object[], more = 0) =>
+			answer("browse", { type: "folder", path, parent: path.slice(0, path.lastIndexOf("/")) || null, entries, more });
+
+		async function opened(name = "Files") {
+			await connected();
+			await fireEvent.click(button(name));
+		}
+
+		it("shows nothing until Type is on, and nothing after it locks", async () => {
+			await opened();
+			expect(sent("browse")).toEqual([]);
+			await fireEvent.click(within(screen.getByRole("dialog", { name: "Files" })).getByRole("button", { name: "Type" }));
+			await shows("/home/me", [entry("code", true), entry("a.txt")]);
+			expect(sent("browse")).toEqual([expect.objectContaining({ place: "home", hidden: false })]);
+			await waitFor(() => expect(button(/^a\.txt/)).toHaveTextContent("5 B"));
+			FakeSocket.last.onmessage({ data: '{"type":"typing","on":false}' });
+			await waitFor(() => expect(screen.queryByText("a.txt")).toBeNull());
+			expect(screen.queryByText("/home/me")).toBeNull();
+		});
+
+		it("begins where a terminal is, goes into folders and up again", async () => {
+			await connected();
+			await fireEvent.click(button("Type"));
+			await fireEvent.click(button("Files of Shop"));
+			await shows("/home/me", [entry("code", true)], 3);
+			expect(sent("browse")[0].place).toEqual({ pane: "web" });
+			await screen.findByText("3 more are not shown.");
+			await fireEvent.click(button(/^code/));
+			expect(sent("browse")[1].place).toEqual({ folder: "/home/me/code" });
+			await shows("/home/me/code", []);
+			await screen.findByText("This folder is empty.");
+			await fireEvent.click(button("Folder above"));
+			expect(sent("browse")[2].place).toEqual({ folder: "/home/me" });
+			await answer("browse", { type: "failed", reason: "denied" });
+			expect(await screen.findByRole("alert")).toHaveTextContent("Your computer does not allow this.");
+			await fireEvent.click(button("Show hidden files"));
+			expect(sent("browse")[3]).toMatchObject({ place: { folder: "/home/me" }, hidden: true });
+			expect(sent("browse")).toHaveLength(4);
+		});
+
+		it("shows an image before it is downloaded", async () => {
+			const clicked = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+			await connected();
+			await fireEvent.click(button("Type"));
+			await fireEvent.click(button("Files"));
+			await shows("/", [entry("cat.png"), entry("notes.txt")]);
+			await fireEvent.click(await screen.findByRole("button", { name: /^cat\.png/ }));
+			expect(sent("download")[0].path).toBe("/cat.png");
+			await answer("download", { type: "ticket", ticket: "t1" });
+			expect(await screen.findByRole("img")).toHaveAttribute("src", "/api/download/t1");
+			await fireEvent.click(button("Download"));
+			expect(sent("download")).toHaveLength(2);
+			await answer("download", { type: "ticket", ticket: "t2" });
+			await waitFor(() => expect(clicked).toHaveBeenCalledOnce());
+			expect((clicked.mock.contexts[0] as HTMLAnchorElement).getAttribute("href")).toBe("/api/download/t2");
+			await fireEvent.click(button("Back to the folder"));
+			await fireEvent.click(button(/^notes\.txt/));
+			expect(sent("download")).toHaveLength(2);
+			clicked.mockRestore();
+		});
+
+		it("uploads files one after the other and says what became of each", async () => {
+			const requests: FakeRequest[] = [];
+			class FakeRequest {
+				upload = { onprogress: (_: object) => {} };
+				status = 0;
+				responseText = "";
+				url = "";
+				body: unknown;
+				onload = () => {};
+				onerror = () => {};
+				onabort = () => {};
+				open(_: string, url: string) {
+					this.url = url;
+				}
+				send(body: unknown) {
+					this.body = body;
+					requests.push(this);
+				}
+				abort() {
+					this.onabort();
+				}
+				ends(status: number, text = "") {
+					Object.assign(this, { status, responseText: text });
+					this.onload();
+				}
+			}
+			vi.stubGlobal("XMLHttpRequest", FakeRequest);
+			await connected();
+			await fireEvent.click(button("Type"));
+			await fireEvent.click(button("Files"));
+			await shows("/home/me", []);
+			const files = ["a.txt", "b.txt", "c.txt"].map((name) => new File(["12345"], name));
+			await waitFor(() => expect(button("Upload")).toBeEnabled());
+			await fireEvent.change(screen.getByLabelText("Files to upload"), { target: { files } });
+			expect(sent("upload")).toEqual([expect.objectContaining({ folder: "/home/me", name: "a.txt", size: 5 })]);
+			await answer("upload", { type: "ticket", ticket: "t1" });
+			await waitFor(() => expect(requests).toHaveLength(1));
+			expect([requests[0].url, requests[0].body]).toEqual(["/api/upload/t1", files[0]]);
+			requests[0].upload.onprogress({ loaded: 3 });
+			await waitFor(() => expect(screen.getByRole("progressbar", { name: "Uploading a.txt" })).toHaveAttribute("value", "3"));
+
+			// Its name was taken, and the folder is read again.
+			requests[0].ends(200, '{"name":"a (1).txt"}');
+			await screen.findByText("a (1).txt");
+			await waitFor(() => expect(sent("browse")).toHaveLength(2));
+
+			await waitFor(() => expect(sent("upload")).toHaveLength(2));
+			await answer("upload", { type: "ticket", ticket: "t2" });
+			await waitFor(() => expect(requests).toHaveLength(2));
+			requests[1].ends(507);
+			await screen.findByText("There is not enough room on your computer.");
+
+			await waitFor(() => expect(sent("upload")).toHaveLength(3));
+			await answer("upload", { type: "ticket", ticket: "t3" });
+			await waitFor(() => expect(requests).toHaveLength(3));
+			const abort = vi.spyOn(requests[2], "abort");
+			await fireEvent.click(button("Cancel c.txt"));
+			expect(abort).toHaveBeenCalledOnce();
+			expect(screen.queryByText("c.txt")).toBeNull();
+
+			await fireEvent.click(button("Try b.txt again"));
+			await waitFor(() => expect(sent("upload")).toHaveLength(4));
+			expect(sent("upload")[3].name).toBe("b.txt");
+		});
+	});
 });

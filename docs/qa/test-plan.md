@@ -1,5 +1,5 @@
 # Test Plan — Terminal Navigator
-> Version 1.71 · 2026-12-29 · Mode context: program status (FR-28); ask before closing (FR-27); show from anywhere (FR-26); git status in the project list (FR-25); remote access (FR-24); synchronized input (FR-23); command-finished notifications (FR-22); scrollback length (FR-21); find in terminal (FR-20); session file hardening (audit L11); git pre-flight bypasses (audit M4); pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
+> Version 1.72 · 2026-12-29 · Mode context: files on the phone (FR-30); program status (FR-28); ask before closing (FR-27); show from anywhere (FR-26); git status in the project list (FR-25); remote access (FR-24); synchronized input (FR-23); command-finished notifications (FR-22); scrollback length (FR-21); find in terminal (FR-20); session file hardening (audit L11); git pre-flight bypasses (audit M4); pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
 > Runner: `cargo test` (Rust, src-tauri) · Vitest (frontend, src) · CI: none yet (personal project, manual builds — see docs/ops/runbook.md §2 for the pre-flight gate that stands in for CI today)
 > Oracles: docs/prd-terminal-navigator.md (FR acceptance criteria) · docs/backend/architecture.md §9 (documented risks) · current behavior where neither specifies
 
@@ -344,6 +344,12 @@ Compact or scrolling, same way against the production build at 393px and 360px (
 
 **Not checked, needs a real phone:** the compact view with the real keyboard; that "+" opens or keeps the keyboard; turning it, the real keyboard's height and its Enter key in the field, Back closing the drawer, scrolling the column by a caption, also with the keyboard open.
 
+### 5.1j Files on the phone (FR-30)
+
+Checked in a release build with its own `HOME`, D-Bus session and Xephyr, a stand-in `tailscale` (§5.1e) and Chrome emulating a phone at 393×750 with real taps: nothing before Type; hidden files; image preview; downloading 5 MB and an `.html` file, which is saved and not shown; uploading 30 MB and a small file, then the small one again as "name (1)"; the copies are identical byte for byte. A device can be paired beforehand by writing the hash of a token of your own into the test `HOME`'s `remote.json`. Also a begin in the folder a shell went to with `cd`, both orientations, cancelling a 30 MB upload halfway (nothing left) and a folder without write access. Found this way and fixed: a scrollbar covered the path, and the path stopped before its end. Changed after it: a refusal (no room, no access) comes before the file is sent, as a browser may lose the answer to a large upload.
+
+**Not checked, needs a real phone:** where Android puts the download; choosing photos, and whether the connection survives the file chooser; Back from a file to its folder; a file of several GB on mobile data.
+
 ### 5.1h Program status charter (FR-28)
 Run Claude Code in one project and look at another. While it works: a dot. When it has answered: "done", which goes on opening that terminal. When it asks for permission: "needs you". Kill it: the mark goes within 2 seconds.
 
@@ -391,6 +397,7 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 
 | Version | Date | Change |
 |---|---|---|
+| 1.72 | 2026-12-29 | Files on the phone (FR-30): 15 Rust and 12 Vitest tests; new charter §5.1j. |
 | 1.71 | 2026-12-29 | Compact or scrolling panes on the phone: 4 new Vitest tests, §5.1i. |
 | 1.70 | 2026-12-29 | Closing a session from the phone: 3 new Vitest and 1 Rust test, §5.1i. |
 | 1.69 | 2026-12-29 | Panes that scroll on the phone: 6 new Vitest tests, §5.1i. |

@@ -421,3 +421,36 @@ it("gives only one terminal the phone's size", async () => {
 	leave();
 	expect(connection.fitted("b")).toBe(true);
 });
+
+describe("files (FR-30)", () => {
+	beforeEach(async () => {
+		await connection.start(null);
+		socket().opens();
+	});
+
+	it("asks for nothing while typing is locked", async () => {
+		await expect(connection.browse("home", false)).rejects.toMatchObject({ reason: "locked" });
+		expect(socket().sent).toEqual([]);
+	});
+
+	it("gives each request its own answer", async () => {
+		connection.setTyping(true);
+		const [first, second] = [connection.downloadAddress("/a"), connection.uploadTicket("/", { name: "b", size: 1 })];
+		const [a, b] = socket().sent.slice(-2) as { request: number }[];
+		socket().says({ type: "ticket", request: b.request, ticket: "tb" });
+		socket().says({ type: "ticket", request: a.request, ticket: "ta" });
+		expect(await Promise.all([first, second])).toEqual(["/api/download/ta", "tb"]);
+	});
+
+	it.each([
+		["locked", () => socket().says({ type: "typing", on: false })],
+		["offline", () => socket().close()],
+		["failed", () => vi.advanceTimersByTime(15_000)],
+	])("does not wait for ever: %s", async (reason, happens) => {
+		connection.setTyping(true);
+		const asked = connection.browse("home", false);
+		const failed = expect(asked).rejects.toMatchObject({ reason });
+		happens();
+		await failed;
+	});
+});

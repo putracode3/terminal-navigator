@@ -3,6 +3,7 @@
 
 import { untrack } from "svelte";
 import type { ProgramState } from "$lib/program-status";
+import { FilesError, type Failure, type Listing, type Place } from "./files.svelte";
 import { panesOf, type RemotePane, type RemoteTab } from "./layout";
 
 export interface RemoteProject {
@@ -15,6 +16,9 @@ export interface RemoteProject {
 type Message =
 	| { type: "workspace"; tabs: RemoteTab[]; projects: RemoteProject[] }
 	| { type: "typing"; on: boolean }
+	| ({ type: "folder"; request: number } & Listing)
+	| { type: "ticket"; request: number; ticket: string }
+	| { type: "failed"; request: number; reason: Failure }
 	| { type: "snapshot"; session: string; rows: number; cols: number; data: string }
 	| { type: "output"; session: string; data: string }
 	| { type: "resized"; session: string; rows: number; cols: number }
@@ -44,6 +48,9 @@ const MAX_INPUT = 8000;
 /** The computer needs up to two seconds to tell about a new terminal. */
 export const OPENING_MS = 10_000;
 
+/** The computer gives its disk five seconds. */
+const FILES_MS = 15_000;
+
 const RETRY_MS = [1000, 2000, 5000, 10000];
 
 export class RemoteConnection {
@@ -61,6 +68,10 @@ export class RemoteConnection {
 	 *  before, and whether that failed. */
 	adding = $state.raw<{ session: string; before: string[]; failed: boolean } | null>(null);
 	private addingTimer: ReturnType<typeof setTimeout> | undefined;
+
+	/** Requests about files the computer has not answered yet. */
+	private waiting = new Map<number, { resolve: (answer: unknown) => void; reject: (reason: FilesError) => void }>();
+	private requests = 0;
 
 	/** What this phone asked for is there: a tab, or a new pane in one. */
 	onOpened: ((tab: RemoteTab, session: string | null) => void) | undefined;
@@ -206,6 +217,7 @@ export class RemoteConnection {
 			if (this.socket !== socket) return;
 			this.socket = null;
 			this.typing = false;
+			this.giveUp("offline");
 			this.retryLater();
 		};
 	}
@@ -252,7 +264,16 @@ export class RemoteConnection {
 		}
 		if (message.type === "typing") {
 			this.typing = message.on;
-			if (!message.on) this.unsize();
+			if (!message.on) {
+				this.unsize();
+				this.giveUp("locked");
+			}
+			return;
+		}
+		if (message.type === "folder" || message.type === "ticket" || message.type === "failed") {
+			const waiting = this.waiting.get(message.request);
+			if (message.type === "failed") waiting?.reject(new FilesError(message.reason));
+			else waiting?.resolve(message.type === "ticket" ? message.ticket : message);
 			return;
 		}
 		const { session } = message;
@@ -366,6 +387,41 @@ export class RemoteConnection {
 		this.send({ type: "closetab", tab: tab.id });
 	}
 
+	private request<T>(message: object): Promise<T> {
+		if (this.phase !== "connected") return Promise.reject(new FilesError("offline"));
+		if (!this.typing) return Promise.reject(new FilesError("locked"));
+		const request = this.requests++;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		return new Promise<unknown>((resolve, reject) => {
+			this.waiting.set(request, { resolve, reject });
+			timer = setTimeout(() => reject(new FilesError("failed")), FILES_MS);
+			this.send({ ...message, request });
+		}).finally(() => {
+			clearTimeout(timer);
+			this.waiting.delete(request);
+		}) as Promise<T>;
+	}
+
+	private giveUp(reason: Failure): void {
+		for (const { reject } of this.waiting.values()) reject(new FilesError(reason));
+	}
+
+	/** What is in a folder of the computer. As everything about files, only
+	 *  while typing is on, which the computer checks too. */
+	browse(place: Place, hidden: boolean): Promise<Listing> {
+		return this.request({ type: "browse", place, hidden });
+	}
+
+	/** Where this file can be fetched, for a minute. */
+	async downloadAddress(path: string): Promise<string> {
+		return `/api/download/${await this.request<string>({ type: "download", path })}`;
+	}
+
+	/** For sending one file, within a minute. */
+	uploadTicket(folder: string, { name, size }: { name: string; size: number }): Promise<string> {
+		return this.request({ type: "upload", folder, name, size });
+	}
+
 	input(session: string, data: string): void {
 		if (!this.typing) return;
 		for (let start = 0; start < data.length; ) {
@@ -381,6 +437,7 @@ export class RemoteConnection {
 		clearTimeout(this.timer);
 		clearTimeout(this.openingTimer);
 		clearTimeout(this.addingTimer);
+		this.giveUp("offline");
 		const socket = this.socket;
 		this.socket = null;
 		socket?.close();

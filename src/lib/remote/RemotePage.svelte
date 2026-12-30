@@ -4,12 +4,17 @@
 	import "./liquid.css";
 	import Button from "$lib/components/Button.svelte";
 	import RemoteDrawer from "./RemoteDrawer.svelte";
+	import RemoteFiles from "./RemoteFiles.svelte";
 	import RemoteList from "./RemoteList.svelte";
 	import RemoteWorkspace from "./RemoteWorkspace.svelte";
 	import { RemoteConnection } from "./connection.svelte";
+	import { Uploads, type Place } from "./files.svelte";
 	import { panesOf, type RemoteTab } from "./layout";
 
 	const connection = new RemoteConnection();
+	const uploads = new Uploads(connection);
+	/** Where the files on screen begin; `null` while there are none. */
+	let files = $state.raw<Place | null>(null);
 	/** The tab on screen, the pane chosen in it, and whether it is alone. */
 	let shown = $state<{ tab: string; session: string | null; enlarged: boolean } | null>(null);
 	const tab = $derived(connection.tabs.find(({ id }) => id === shown?.tab));
@@ -33,6 +38,11 @@
 		try {
 			localStorage.setItem(COMPACT, on ? "1" : "0");
 		} catch {}
+	}
+
+	function showFiles(place: Place) {
+		if (upright) menuOpen = false;
+		files = place;
 	}
 
 	function open(next: RemoteTab, session: string | null) {
@@ -98,6 +108,7 @@
 		return () => {
 			window.removeEventListener("hashchange", begin);
 			document.removeEventListener("visibilitychange", wake);
+			uploads.stop();
 			connection.stop();
 		};
 	});
@@ -115,7 +126,7 @@
 	{#if tab && shown}
 		<div class="open">
 			<RemoteDrawer bind:open={menuOpen} docked={!upright}>
-				<RemoteList {connection} current={{ tab: tab.id, session: shown.session }} onOpen={open} />
+				<RemoteList {connection} current={{ tab: tab.id, session: shown.session }} onOpen={open} onFiles={showFiles} uploading={uploads.busy} />
 			</RemoteDrawer>
 			{#key tab.id}
 				<RemoteWorkspace
@@ -153,7 +164,7 @@
 		<div class="list">
 			<h1>Terminals</h1>
 			{#if gone}<p role="status">The terminal you were looking at was closed on the computer.</p>{/if}
-			<RemoteList {connection} onOpen={open} glass />
+			<RemoteList {connection} onOpen={open} onFiles={showFiles} uploading={uploads.busy} glass />
 		</div>
 	{:else if connection.phase === "connected"}
 		<div class="liquid message"><p>No terminals are open on your computer.</p></div>
@@ -163,6 +174,9 @@
 			<p>Check that it is awake, that Terminal Navigator is open with remote access on, and that Tailscale is connected on both.</p>
 			<Button variant="secondary" onclick={() => connection.connect()}>Try now</Button>
 		</div>
+	{/if}
+	{#if files && connection.phase !== "unpaired"}
+		<RemoteFiles {connection} {uploads} start={files} onClose={() => (files = null)} />
 	{/if}
 </main>
 

@@ -6,13 +6,17 @@
 	import RemoteClose from "./RemoteClose.svelte";
 	import RemoteStatus from "./RemoteStatus.svelte";
 	import type { RemoteConnection } from "./connection.svelte";
+	import type { Place } from "./files.svelte";
 	import { paneLabel, panesOf, type RemoteTab } from "./layout";
 
-	let { connection, current, onOpen, glass = false }: {
+	let { connection, current, onOpen, onFiles, uploading = false, glass = false }: {
 		connection: RemoteConnection;
 		/** What is on screen; without `session`, the first pane of the tab. */
 		current?: { tab: string; session: string | null };
 		onOpen: (tab: RemoteTab, session: string | null) => void;
+		onFiles: (place: Place) => void;
+		/** Files are on their way to the computer. */
+		uploading?: boolean;
 		/** Each group is a piece of glass of its own. */
 		glass?: boolean;
 	} = $props();
@@ -41,6 +45,12 @@
 	<section>
 		<div class="heading">
 			<h2>{tab.name}</h2>
+			<button
+				type="button"
+				class="close"
+				aria-label="Files of {tab.name}"
+				onclick={() => onFiles({ pane: (here && current?.session) || panes[0].session })}><Icon name="folder" /></button
+			>
 			{#if connection.typing}
 				<button type="button" class="close" aria-label="Close session {tab.name}" onclick={() => (asked = tab.id)}><Icon name="close" /></button>
 			{/if}
@@ -57,6 +67,17 @@
 		</div>
 	</section>
 {/each}
+
+<section>
+	<div class="heading"><h2>Computer</h2></div>
+	<div class="group" class:liquid={glass}>
+		<button type="button" class="row" onclick={() => onFiles("home")}>
+			<Icon name="folder" />
+			<span class="name">Files</span>
+			{#if uploading}<span role="status">Uploading…</span>{/if}
+		</button>
+	</div>
+</section>
 
 {#if closed.length > 0}
 	<section>
@@ -128,18 +149,25 @@
 		justify-content: space-between;
 	}
 
+	.heading h2 {
+		flex: 1;
+	}
+
 	.close {
 		display: grid;
 		flex: none;
 		place-items: center;
 		width: calc(var(--space-1) * 11);
 		height: calc(var(--space-1) * 11);
-		margin-right: var(--space-2);
 		padding: 0;
 		border: 0;
 		border-radius: var(--radius-full);
 		background: transparent;
 		color: var(--color-text);
+	}
+
+	.close:last-child {
+		margin-right: var(--space-2);
 	}
 
 	.close:active {

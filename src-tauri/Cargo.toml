@@ -38,16 +38,18 @@ zbus = "5"
 # Remote access from a phone (ADR-0019). tokio, sha2 and libc were already in
 # the tree through tauri and aes-gcm/argon2.
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "ws"] }
-tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }
+# Bodies of files sent and received (FR-30). Already in the tree through axum.
+futures-util = { version = "0.3", default-features = false }
 sha2 = "0.10"
 base64 = "0.22"
 qrcode = { version = "0.14", default-features = false }
 libc = "0.2"
 
 [dev-dependencies]
-tokio = { version = "1", features = ["rt-multi-thread", "io-util"] }
+tokio = { version = "1", features = ["rt-multi-thread"] }
 tokio-tungstenite = "0.29"
-futures-util = "0.3"
+futures-util = { version = "0.3", features = ["sink"] }
 tempfile = "3"
 
 # Strip debug symbols from the release binary: 18.2 MB -> 11.7 MB, no extra

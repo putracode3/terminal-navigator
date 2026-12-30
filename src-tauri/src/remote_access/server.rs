@@ -3,11 +3,13 @@
 //! device's token.
 
 use std::io;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
+use axum::body::{Body, Bytes};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{FromRequest, Path, Request, State};
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
@@ -17,13 +19,15 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use futures_util::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{broadcast, mpsc, watch, OwnedSemaphorePermit, Semaphore};
 use uuid::Uuid;
 
+use super::files::{self, Incoming, Place, Transfer};
 use super::{pairing, Asset, RemoteWorkspace, Shared, Snapshot};
 use crate::pty_manager::ViewerEvent;
 
@@ -53,6 +57,11 @@ const MAX_MESSAGE_BYTES: usize = 64 * 1024;
 const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(5);
 const RESYNC_PAUSE: Duration = Duration::from_millis(500);
+/// For the disk to answer, which one on the network may never do.
+const FILES_TIMEOUT: Duration = Duration::from_secs(5);
+/// Without a byte for this long, a transfer is given up.
+const TRANSFER_SILENCE: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 60_000 });
+const CHUNK_BYTES: usize = 64 * 1024;
 const TICK: Duration = Duration::from_secs(1);
 const PING_EVERY: Duration = Duration::from_secs(15);
 const SILENCE_LIMIT: Duration = Duration::from_secs(45);
@@ -140,6 +149,8 @@ fn router(run: Run) -> Router {
         .route("/api/me", get(me))
         .route("/api/pair", post(pair))
         .route("/api/ws", get(connect))
+        .route("/api/download/{ticket}", get(download))
+        .route("/api/upload/{ticket}", post(upload))
         .layer(axum::extract::DefaultBodyLimit::max(MAX_MESSAGE_BYTES))
         .layer(middleware::from_fn_with_state(run.clone(), guard))
         .with_state(run)
@@ -318,6 +329,130 @@ fn device_name(headers: &HeaderMap) -> String {
     }
 }
 
+/// Until this phone may not have files any more, however far a transfer is.
+async fn cut_off(run: Run, removed: broadcast::Receiver<Uuid>, device: Uuid) {
+    tokio::select! {
+        _ = stopped(run.stop) => {}
+        _ = was_removed(removed, device) => {}
+    }
+}
+
+/// FR-30. The ticket says which file; `talk` issued it while typing was on.
+async fn download(State(run): State<Run>, Path(ticket): Path<Uuid>, headers: HeaderMap) -> Response {
+    // Subscribed before the check, so a removal in between is not missed.
+    let removed = run.shared.removed.subscribe();
+    let Some(device) = authenticate(&run, &headers) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let transfer = run.shared.tickets.lock().unwrap().redeem(ticket, device, Instant::now());
+    let Some(Transfer::Download(path)) = transfer else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let (mime, disposition) = (files::mime(&path), files::disposition(&path));
+    let Some(Ok((file, size))) = on_disk(move || files::open(&path)).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let (tx, mut rx) = mpsc::channel(1);
+    tokio::spawn(async move {
+        tokio::select! {
+            _ = cut_off(run, removed, device) => {}
+            _ = read_into(tokio::fs::File::from_std(file).take(size), tx) => {}
+        }
+    });
+    // Ending before `size` bytes breaks the connection off, so the phone does
+    // not take part of a file for all of it.
+    let body = Body::from_stream(stream::poll_fn(move |cx| rx.poll_recv(cx)));
+    let headers = [
+        (header::CONTENT_TYPE, mime.to_string()),
+        (header::CONTENT_LENGTH, size.to_string()),
+        (header::CONTENT_DISPOSITION, disposition),
+    ];
+    (headers, body).into_response()
+}
+
+async fn read_into(mut file: impl AsyncRead + Unpin, tx: mpsc::Sender<io::Result<Bytes>>) {
+    loop {
+        let mut chunk = Vec::with_capacity(CHUNK_BYTES);
+        let read = file.read_buf(&mut chunk).await;
+        if matches!(read, Ok(0)) {
+            return;
+        }
+        let failed = read.is_err();
+        let sent = tx.send_timeout(read.map(|_| Bytes::from(chunk)), TRANSFER_SILENCE).await;
+        if failed || sent.is_err() {
+            return;
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct Uploaded {
+    /// Another than asked for if that was taken.
+    name: String,
+}
+
+async fn upload(State(run): State<Run>, Path(ticket): Path<Uuid>, headers: HeaderMap, body: Body) -> Response {
+    let removed = run.shared.removed.subscribe();
+    let Some(device) = authenticate(&run, &headers) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let transfer = run.shared.tickets.lock().unwrap().redeem(ticket, device, Instant::now());
+    let Some(Transfer::Upload { folder, name }) = transfer else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let size = headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok());
+    let Some(size) = size else {
+        return StatusCode::LENGTH_REQUIRED.into_response();
+    };
+    let created = on_disk(move || {
+        files::can_receive(&folder, size)?;
+        Incoming::create(&folder, &name)
+    });
+    let received = async {
+        let (incoming, file) = created.await.unwrap_or_else(|| Err(io::ErrorKind::TimedOut.into()))?;
+        receive(body, tokio::fs::File::from_std(file), size).await?;
+        Ok(incoming.finish())
+    };
+    tokio::select! {
+        result = received => match result {
+            Ok(name) => Json(Uploaded { name }).into_response(),
+            Err(e) => upload_error(&e).into_response(),
+        },
+        _ = cut_off(run.clone(), removed, device) => StatusCode::FORBIDDEN.into_response(),
+    }
+}
+
+fn upload_error(e: &io::Error) -> StatusCode {
+    match e.kind() {
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => StatusCode::INSUFFICIENT_STORAGE,
+        io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => StatusCode::FORBIDDEN,
+        io::ErrorKind::NotFound => StatusCode::NOT_FOUND,
+        io::ErrorKind::TimedOut => StatusCode::REQUEST_TIMEOUT,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
+
+async fn receive(body: Body, mut file: tokio::fs::File, size: u64) -> io::Result<()> {
+    let mut body = body.into_data_stream();
+    let mut received = 0;
+    while let Some(chunk) = tokio::time::timeout(TRANSFER_SILENCE, body.next()).await.map_err(|_| io::ErrorKind::TimedOut)? {
+        let chunk = chunk.map_err(io::Error::other)?;
+        received += chunk.len() as u64;
+        file.write_all(&chunk).await?;
+    }
+    if received != size {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    // Only now is it certain that the disk took everything.
+    file.flush().await?;
+    file.sync_all().await
+}
+
+/// `None` if the disk did not answer in time.
+async fn on_disk<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    tokio::time::timeout(FILES_TIMEOUT, tokio::task::spawn_blocking(work)).await.ok()?.ok()
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 enum FromPhone {
@@ -338,6 +473,12 @@ enum FromPhone {
     Close { session: Uuid },
     /// Closes a tab with all its terminals; it need not be on screen.
     CloseTab { tab: String },
+    /// What is in a folder. The answer carries the same `request`.
+    Browse { request: u32, place: Place, hidden: bool },
+    /// Asks for a ticket to fetch this file.
+    Download { request: u32, path: PathBuf },
+    /// Asks for a ticket to send a file with this name into the folder.
+    Upload { request: u32, folder: PathBuf, name: String, size: u64 },
 }
 
 #[derive(Serialize)]
@@ -353,6 +494,10 @@ enum ToPhone<'a> {
     Unavailable { session: Uuid },
     /// Whether input from this phone is accepted now.
     Typing { on: bool },
+    Folder { request: u32, #[serde(flatten)] listing: files::Listing },
+    Ticket { request: u32, ticket: Uuid },
+    /// Nothing came of a request about files.
+    Failed { request: u32, reason: &'static str },
 }
 
 async fn connect(State(run): State<Run>, headers: HeaderMap, upgrade: WebSocketUpgrade) -> Response {
@@ -370,7 +515,7 @@ async fn connect(State(run): State<Run>, headers: HeaderMap, upgrade: WebSocketU
             tokio::select! {
                 _ = stopped(run.stop.clone()) => {}
                 _ = was_removed(removed, device) => {}
-                _ = talk(&run.shared, socket) => {}
+                _ = talk(&run.shared, device, socket) => {}
             }
         })
 }
@@ -478,7 +623,46 @@ impl Typing {
     }
 }
 
-async fn talk(shared: &Shared, mut socket: WebSocket) -> Result<(), ()> {
+fn reason(e: &io::Error) -> &'static str {
+    match e.kind() {
+        io::ErrorKind::PermissionDenied => "denied",
+        io::ErrorKind::NotFound => "missing",
+        io::ErrorKind::StorageFull => "full",
+        _ => "failed",
+    }
+}
+
+async fn folder(shared: &Shared, request: u32, place: Place, hidden: bool) -> ToPhone<'static> {
+    let Some(path) = shared.host.folder(&place) else {
+        return ToPhone::Failed { request, reason: "missing" };
+    };
+    match on_disk(move || files::list(&path, hidden)).await {
+        Some(Ok(listing)) => ToPhone::Folder { request, listing },
+        Some(Err(e)) => ToPhone::Failed { request, reason: reason(&e) },
+        None => ToPhone::Failed { request, reason: "failed" },
+    }
+}
+
+/// `check` tries first whether it can work: a browser says little about a
+/// failed download, and may miss the answer to a large upload.
+async fn ticket(
+    shared: &Shared,
+    device: Uuid,
+    request: u32,
+    transfer: Transfer,
+    check: impl FnOnce() -> io::Result<()> + Send + 'static,
+) -> ToPhone<'static> {
+    match on_disk(check).await {
+        Some(Ok(())) => {
+            let ticket = shared.tickets.lock().unwrap().issue(device, transfer, Instant::now());
+            ToPhone::Ticket { request, ticket }
+        }
+        Some(Err(e)) => ToPhone::Failed { request, reason: reason(&e) },
+        None => ToPhone::Failed { request, reason: "failed" },
+    }
+}
+
+async fn talk(shared: &Shared, device: Uuid, mut socket: WebSocket) -> Result<(), ()> {
     let mut typing = Typing::default();
     // Only while typing is unlocked: it changes the desktop's terminal.
     let mut fitted: Option<Fitted> = None;
@@ -511,6 +695,7 @@ async fn talk(shared: &Shared, mut socket: WebSocket) -> Result<(), ()> {
                         Ok(FromPhone::Lock) => {
                             typing = Typing::default();
                             fitted = None;
+                            shared.tickets.lock().unwrap().revoke(device);
                             tell(&mut socket, ToPhone::Typing { on: false }).await?;
                         }
                         Ok(FromPhone::Input { session, data }) if typing.allowed() => {
@@ -542,6 +727,29 @@ async fn talk(shared: &Shared, mut socket: WebSocket) -> Result<(), ()> {
                                 shared.host.close_tab(&tab);
                             }
                         }
+                        Ok(FromPhone::Browse { request, place, hidden }) if typing.allowed() => {
+                            typing = Typing(Some(Instant::now()));
+                            let answer = folder(shared, request, place, hidden).await;
+                            tell(&mut socket, answer).await?;
+                        }
+                        Ok(FromPhone::Download { request, path }) if typing.allowed() => {
+                            typing = Typing(Some(Instant::now()));
+                            let transfer = Transfer::Download(path.clone());
+                            let answer = ticket(shared, device, request, transfer, move || files::open(&path).map(|_| ())).await;
+                            tell(&mut socket, answer).await?;
+                        }
+                        Ok(FromPhone::Upload { request, folder, name, size }) if typing.allowed() => {
+                            typing = Typing(Some(Instant::now()));
+                            let transfer = Transfer::Upload { folder: folder.clone(), name: name.clone() };
+                            let check = move || {
+                                if !files::is_file_name(&name) {
+                                    return Err(io::ErrorKind::InvalidInput.into());
+                                }
+                                files::can_receive(&folder, size)
+                            };
+                            let answer = ticket(shared, device, request, transfer, check).await;
+                            tell(&mut socket, answer).await?;
+                        }
                         Ok(FromPhone::Fit { session, size: None }) => {
                             if fitted.as_ref().is_some_and(|f| f.1 == session) {
                                 fitted = None;
@@ -564,7 +772,10 @@ async fn talk(shared: &Shared, mut socket: WebSocket) -> Result<(), ()> {
                             | FromPhone::Start { .. }
                             | FromPhone::Split { .. }
                             | FromPhone::Close { .. }
-                            | FromPhone::CloseTab { .. },
+                            | FromPhone::CloseTab { .. }
+                            | FromPhone::Browse { .. }
+                            | FromPhone::Download { .. }
+                            | FromPhone::Upload { .. },
                         ) => {
                             typing = Typing::default();
                             fitted = None;
@@ -606,6 +817,7 @@ async fn talk(shared: &Shared, mut socket: WebSocket) -> Result<(), ()> {
                 if typing.expired() {
                     typing = Typing::default();
                     fitted = None;
+                    shared.tickets.lock().unwrap().revoke(device);
                     tell(&mut socket, ToPhone::Typing { on: false }).await?;
                 }
                 let workspace = shared.host.workspace();

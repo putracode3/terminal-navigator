@@ -30,6 +30,8 @@ struct Desktop {
     split: Mutex<Vec<Uuid>>,
     closed: Mutex<Vec<Uuid>>,
     closed_tabs: Mutex<Vec<String>>,
+    /// Where the fixture's terminal is.
+    folder: Mutex<Option<std::path::PathBuf>>,
 }
 
 struct Host(Arc<Desktop>, Uuid);
@@ -61,6 +63,13 @@ impl RemoteHost for Host {
     }
     fn request_snapshot(&self, request: Uuid, _session: Uuid) {
         self.0.requests.lock().unwrap().push(request);
+    }
+    fn folder(&self, place: &Place) -> Option<std::path::PathBuf> {
+        match place {
+            Place::Folder(path) => Some(path.clone()),
+            Place::Pane(session) if *session != self.1 => None,
+            _ => self.0.folder.lock().unwrap().clone(),
+        }
     }
     fn changed(&self) {}
     fn fit(&self, session: Uuid, size: Option<(u16, u16)>) {
@@ -660,4 +669,176 @@ async fn asking_for_too_many_terminals_ends_the_connection() {
     let mut phone = f.viewing("$ ", 0).await;
     view_all(&mut phone, &vec![Uuid::new_v4(); MAX_VIEWED + 1]).await;
     assert_disconnected(&mut phone).await;
+}
+
+/// A phone with Type on, its token and a folder of the computer.
+async fn with_files(f: &Fixture) -> (Phone, String, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    *f.desktop.folder.lock().unwrap() = Some(dir.path().into());
+    let token = f.paired();
+    let mut phone = f.connect_as(&token, ORIGIN).await.unwrap();
+    assert_eq!(next(&mut phone).await["type"], "workspace");
+    say(&mut phone, r#"{"type":"unlock"}"#).await;
+    assert_eq!(next(&mut phone).await["on"], true);
+    (phone, token, dir)
+}
+
+async fn ask(phone: &mut Phone, message: serde_json::Value) -> serde_json::Value {
+    say(phone, &message.to_string()).await;
+    next(phone).await
+}
+
+async fn ticket_for(phone: &mut Phone, message: serde_json::Value) -> String {
+    let answer = ask(phone, message).await;
+    answer["ticket"].as_str().unwrap_or_else(|| panic!("no ticket: {answer}")).to_string()
+}
+
+fn download_head(ticket: &str, token: &str) -> String {
+    format!("GET /api/download/{ticket} HTTP/1.1\r\nHost: {AUTHORITY}\r\nCookie: {COOKIE}={token}")
+}
+
+fn upload_head(ticket: &str, token: &str) -> String {
+    format!("POST /api/upload/{ticket} HTTP/1.1\r\nHost: {AUTHORITY}\r\nOrigin: {ORIGIN}\r\nCookie: {COOKIE}={token}")
+}
+
+fn count(dir: &tempfile::TempDir) -> usize {
+    std::fs::read_dir(dir.path()).unwrap().count()
+}
+
+#[tokio::test]
+async fn a_phone_gets_nothing_about_files_before_unlocking() {
+    let f = Fixture::new().await;
+    let mut phone = f.phone().await;
+    assert_eq!(next(&mut phone).await["type"], "workspace");
+    for message in [
+        serde_json::json!({"type": "browse", "request": 1, "place": "home", "hidden": false}),
+        serde_json::json!({"type": "download", "request": 1, "path": "/etc/hostname"}),
+        serde_json::json!({"type": "upload", "request": 1, "folder": "/tmp", "name": "a", "size": 1}),
+    ] {
+        assert_eq!(ask(&mut phone, message).await, serde_json::json!({"type": "typing", "on": false}));
+    }
+}
+
+#[tokio::test]
+async fn a_phone_looks_through_folders() {
+    let f = Fixture::new().await;
+    let (mut phone, _, dir) = with_files(&f).await;
+    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    std::fs::write(dir.path().join("sub/a.txt"), "123").unwrap();
+    for place in [serde_json::json!("home"), serde_json::json!({"pane": f.session})] {
+        let answer = ask(&mut phone, serde_json::json!({"type": "browse", "request": 7, "place": place, "hidden": false})).await;
+        assert_eq!((&answer["type"], &answer["request"]), (&"folder".into(), &7.into()));
+        assert_eq!(answer["path"], dir.path().to_str().unwrap());
+        assert_eq!((&answer["entries"][0]["name"], &answer["entries"][0]["folder"]), (&"sub".into(), &true.into()));
+    }
+    let sub = dir.path().join("sub");
+    let answer = ask(&mut phone, serde_json::json!({"type": "browse", "request": 8, "place": {"folder": sub}, "hidden": false})).await;
+    assert_eq!((&answer["entries"][0]["name"], &answer["entries"][0]["size"]), (&"a.txt".into(), &3.into()));
+    for place in [serde_json::json!({"folder": "/does/not/exist"}), serde_json::json!({"pane": Uuid::new_v4()})] {
+        let answer = ask(&mut phone, serde_json::json!({"type": "browse", "request": 9, "place": place, "hidden": false})).await;
+        assert_eq!(answer, serde_json::json!({"type": "failed", "request": 9, "reason": "missing"}));
+    }
+}
+
+#[tokio::test]
+async fn a_file_is_downloaded_only_by_the_phone_that_asked() {
+    let f = Fixture::new().await;
+    let (mut phone, token, dir) = with_files(&f).await;
+    let path = dir.path().join("a page.html");
+    std::fs::write(&path, "x".repeat(300_000)).unwrap();
+    let ticket = ticket_for(&mut phone, serde_json::json!({"type": "download", "request": 1, "path": path})).await;
+    let answer = f.request(&download_head(&ticket, &token), "").await;
+    let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+    assert!(head.starts_with("HTTP/1.1 200"));
+    assert!(head.contains("content-disposition: attachment; filename*=UTF-8''a%20page.html"), "{head}");
+    assert!(head.contains("content-type: application/octet-stream") && head.contains("default-src 'none'"), "{head}");
+    assert_eq!(body, "x".repeat(300_000));
+
+    assert!(f.request(&download_head(&ticket, "wrong"), "").await.starts_with("HTTP/1.1 401"));
+    assert!(f.request(&download_head(&ticket, &f.paired()), "").await.starts_with("HTTP/1.1 404"));
+    assert!(f.request(&upload_head(&ticket, &token), "a").await.starts_with("HTTP/1.1 404"), "not for the other direction");
+    let answer = ask(&mut phone, serde_json::json!({"type": "download", "request": 2, "path": dir.path()})).await;
+    assert_eq!(answer["type"], "failed", "a folder is not a file");
+}
+
+#[tokio::test]
+async fn locking_takes_tickets_back() {
+    let f = Fixture::new().await;
+    let (mut phone, token, dir) = with_files(&f).await;
+    let ticket = ticket_for(&mut phone, serde_json::json!({"type": "upload", "request": 1, "folder": dir.path(), "name": "a", "size": 1})).await;
+    ask(&mut phone, serde_json::json!({"type": "lock"})).await;
+    assert!(f.request(&upload_head(&ticket, &token), "a").await.starts_with("HTTP/1.1 404"));
+    assert_eq!(count(&dir), 0);
+}
+
+#[tokio::test]
+async fn an_uploaded_file_arrives_whole_and_replaces_nothing() {
+    let f = Fixture::new().await;
+    let (mut phone, token, dir) = with_files(&f).await;
+    std::fs::write(dir.path().join("a.txt"), "old").unwrap();
+    let message = serde_json::json!({"type": "upload", "request": 1, "folder": dir.path(), "name": "a.txt", "size": 1});
+    let ticket = ticket_for(&mut phone, message.clone()).await;
+    let foreign = upload_head(&ticket, &token).replace(ORIGIN, "https://evil.example");
+    assert!(f.request(&foreign, "x").await.starts_with("HTTP/1.1 403"));
+    // More than a message of the WebSocket may have.
+    let body = "y".repeat(3 * MAX_MESSAGE_BYTES);
+    let answer = f.request(&upload_head(&ticket, &token), &body).await;
+    assert!(answer.starts_with("HTTP/1.1 200") && answer.ends_with(r#"{"name":"a (1).txt"}"#), "{answer}");
+    assert_eq!(std::fs::read_to_string(dir.path().join("a (1).txt")).unwrap(), body);
+    assert_eq!(std::fs::read_to_string(dir.path().join("a.txt")).unwrap(), "old");
+    assert!(f.request(&upload_head(&ticket, &token), "again").await.starts_with("HTTP/1.1 404"));
+    let answer = ask(&mut phone, serde_json::json!({"type": "upload", "request": 2, "folder": dir.path(), "name": "../a", "size": 1})).await;
+    assert_eq!(answer["type"], "failed");
+    let message = serde_json::json!({"type": "upload", "request": 3, "folder": dir.path(), "name": "a", "size": u64::MAX});
+    assert_eq!(ask(&mut phone, message).await["reason"], "full");
+}
+
+/// Sends the head of an upload and the first of its 1000 bytes.
+async fn begun_upload(f: &Fixture, phone: &mut Phone, token: &str, dir: &tempfile::TempDir) -> TcpStream {
+    let ticket = ticket_for(phone, serde_json::json!({"type": "upload", "request": 1, "folder": dir.path(), "name": "a", "size": 1})).await;
+    let mut stream = TcpStream::connect(("127.0.0.1", f.port)).await.unwrap();
+    let head = format!("{}\r\nContent-Length: 1000\r\n\r\nx", upload_head(&ticket, token));
+    stream.write_all(head.as_bytes()).await.unwrap();
+    eventually(|| (count(dir) == 1).then_some(())).await;
+    stream
+}
+
+#[tokio::test]
+async fn an_upload_that_does_not_end_leaves_nothing() {
+    let f = Fixture::new().await;
+    let (mut phone, token, dir) = with_files(&f).await;
+    // Hung up, gone silent, and the phone removed on the computer.
+    drop(begun_upload(&f, &mut phone, &token, &dir).await);
+    eventually(|| (count(&dir) == 0).then_some(())).await;
+    let mut silent = begun_upload(&f, &mut phone, &token, &dir).await;
+    let mut answer = [0; 12];
+    silent.read_exact(&mut answer).await.unwrap();
+    assert_eq!(&answer, b"HTTP/1.1 408");
+    assert_eq!(count(&dir), 0);
+    let mut removed = begun_upload(&f, &mut phone, &token, &dir).await;
+    let id = f.shared.devices.lock().unwrap().list()[0].id;
+    f.shared.removed.send(id).unwrap();
+    removed.read_exact(&mut answer).await.unwrap();
+    assert_eq!(&answer, b"HTTP/1.1 403");
+    assert_eq!(count(&dir), 0);
+}
+
+#[tokio::test]
+async fn switching_off_ends_a_download() {
+    let mut f = Fixture::new().await;
+    let (mut phone, token, dir) = with_files(&f).await;
+    let path = dir.path().join("big");
+    // Without content on the disk, and more than any buffer on the way holds.
+    std::fs::File::create(&path).unwrap().set_len(1 << 30).unwrap();
+    let ticket = ticket_for(&mut phone, serde_json::json!({"type": "download", "request": 1, "path": path})).await;
+    let mut stream = TcpStream::connect(("127.0.0.1", f.port)).await.unwrap();
+    stream.write_all(format!("{}\r\n\r\n", download_head(&ticket, &token)).as_bytes()).await.unwrap();
+    stream.read_exact(&mut [0; 100_000]).await.unwrap();
+    f.stop.take();
+    let mut rest = 0;
+    let mut buffer = vec![0; 1 << 20];
+    while let Ok(n @ 1..) = stream.read(&mut buffer).await {
+        rest += n;
+    }
+    assert!(rest < 1 << 29, "{rest}");
 }

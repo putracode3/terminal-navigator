@@ -18,7 +18,7 @@ use crate::notifier::Notifier;
 use crate::project_store::{Folder, MoveDestination, Project, ProjectInput, ProjectStore, SidebarEntry};
 use crate::pty_manager::{PtyManager, Viewer};
 use crate::remote_access::{
-    Asset, PairingOffer, RemoteAccess, RemoteHost, RemoteLayout, RemotePane, RemoteProject, RemoteTab, RemoteWorkspace, Snapshot, Status,
+    Asset, PairingOffer, Place, RemoteAccess, RemoteHost, RemoteLayout, RemotePane, RemoteProject, RemoteTab, RemoteWorkspace, Snapshot, Status,
 };
 use crate::session_store::{self, PaneLayout, SessionLayout, TabLayout};
 use crate::settings_store::{self, Settings, SidebarPosition, ThemeMode};
@@ -906,6 +906,14 @@ impl RemoteHost for AppRemoteHost {
     fn fit(&self, session: Uuid, size: Option<(u16, u16)>) {
         // The pane decides its terminal's size, so it has to know.
         let _ = self.0.emit("remote-fit", PhoneSize { session_id: session.to_string(), size });
+    }
+
+    fn folder(&self, place: &Place) -> Option<PathBuf> {
+        match place {
+            Place::Home => self.0.path().home_dir().ok(),
+            Place::Pane(session) => self.0.state::<AppState>().pty_manager.live_cwd(*session),
+            Place::Folder(path) => Some(path.clone()),
+        }
     }
 
     fn changed(&self) {

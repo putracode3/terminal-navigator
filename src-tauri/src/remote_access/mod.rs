@@ -5,6 +5,7 @@
 //! the module can be tested against a real server without a Tauri window.
 
 mod devices;
+mod files;
 mod pairing;
 mod secret;
 mod server;
@@ -22,6 +23,7 @@ use uuid::Uuid;
 use crate::pty_manager::Viewer;
 use crate::session_store::SplitDirection;
 use devices::Devices;
+pub use files::Place;
 use pairing::Pairing;
 use tailscale::Published;
 
@@ -104,6 +106,8 @@ pub trait RemoteHost: Send + Sync + 'static {
     /// Gives the terminal this many rows and columns instead of its pane's;
     /// `None` gives it back to the pane.
     fn fit(&self, session: Uuid, size: Option<(u16, u16)>);
+    /// The folder behind a place, if there is one.
+    fn folder(&self, place: &Place) -> Option<PathBuf>;
     /// `status()` may be different now.
     fn changed(&self);
     /// A file of the built frontend.
@@ -118,6 +122,7 @@ pub struct Shared {
     /// One entry per connection.
     connected: Mutex<Vec<Uuid>>,
     snapshots: Mutex<HashMap<Uuid, oneshot::Sender<Snapshot>>>,
+    tickets: Mutex<files::Tickets>,
 }
 
 impl Shared {
@@ -129,6 +134,7 @@ impl Shared {
             removed: broadcast::channel(16).0,
             connected: Mutex::default(),
             snapshots: Mutex::default(),
+            tickets: Mutex::default(),
         }
     }
 
