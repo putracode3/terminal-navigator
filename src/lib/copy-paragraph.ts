@@ -5,8 +5,8 @@
 // those programs emit each wrapped row as its own terminal row, so xterm has
 // no `isWrapped` flag to join on — plain `getSelection()` (and Tilix) copy
 // them with a newline at every row end. The terminal can't tell a real Enter
-// from a wrap, so this guesses; it's only ever behind its own shortcut/menu
-// item, never the normal copy.
+// from a wrap, so this guesses; it's only ever behind its own shortcut,
+// never the normal copy.
 //
 // Rules: strip the indent common to all lines; blank lines stay as paragraph
 // breaks; a line starts a new line (isn't joined) when it opens a list item,

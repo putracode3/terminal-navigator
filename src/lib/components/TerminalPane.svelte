@@ -599,12 +599,7 @@
 			term?.focus();
 		};
 		menuItems = [
-			...(hasSelection
-				? [
-						{ label: "Copy", onSelect: act(() => copySelection(false)) },
-						{ label: "Copy as paragraph", onSelect: act(() => copySelection(true)) },
-					]
-				: []),
+			...(hasSelection ? [{ label: "Copy", onSelect: act(() => copySelection(false)) }] : []),
 			{ label: "Paste", onSelect: act(pasteClipboard) },
 			{ label: "Find…", onSelect: act(openFind) },
 			...(onToggleSync

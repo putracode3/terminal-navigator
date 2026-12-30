@@ -317,7 +317,7 @@ describe("TerminalPane — initial-resize gating (regression: keystrokes typed r
 	});
 });
 
-describe("TerminalPane — Copy as paragraph (shortcut + right-click menu)", () => {
+describe("TerminalPane — Copy as paragraph (shortcut) and the right-click menu", () => {
 	const WRAPPED = "  baris satu yang\n  lanjutannya di sini";
 	const JOINED = "baris satu yang lanjutannya di sini";
 
@@ -340,14 +340,15 @@ describe("TerminalPane — Copy as paragraph (shortcut + right-click menu)", () 
 		expect(writeTextMock).toHaveBeenCalledWith(WRAPPED);
 	});
 
-	it("right-click with a selection offers Copy / Copy as paragraph / Paste; Copy as paragraph joins", async () => {
+	it("right-click with a selection offers Copy and Paste, and Copy keeps the lines as they are", async () => {
 		getSelectionMock.mockReturnValue(WRAPPED);
 		const { container } = render(TerminalPane, { sessionId: "s1", onFocus: vi.fn(), onExit: vi.fn() });
 		await fireEvent.contextMenu(container.querySelector(".pane")!);
 		expect(screen.getByRole("menuitem", { name: "Copy" })).toBeTruthy();
 		expect(screen.getByRole("menuitem", { name: "Paste" })).toBeTruthy();
-		await fireEvent.click(screen.getByRole("menuitem", { name: "Copy as paragraph" }));
-		expect(writeTextMock).toHaveBeenCalledWith(JOINED);
+		expect(screen.queryByRole("menuitem", { name: "Copy as paragraph" })).toBeNull();
+		await fireEvent.click(screen.getByRole("menuitem", { name: "Copy" }));
+		expect(writeTextMock).toHaveBeenCalledWith(WRAPPED);
 	});
 
 	it("returns keyboard focus to the terminal after a menu item is chosen (the menu's button unmounts, which would otherwise leave focus on <body>)", async () => {
@@ -363,7 +364,7 @@ describe("TerminalPane — Copy as paragraph (shortcut + right-click menu)", () 
 		getSelectionMock.mockReturnValue("");
 		const { container } = render(TerminalPane, { sessionId: "s1", onFocus: vi.fn(), onExit: vi.fn() });
 		await fireEvent.contextMenu(container.querySelector(".pane")!);
-		expect(screen.queryByRole("menuitem", { name: "Copy as paragraph" })).toBeNull();
+		expect(screen.queryByRole("menuitem", { name: "Copy" })).toBeNull();
 		expect(screen.getByRole("menuitem", { name: "Paste" })).toBeTruthy();
 	});
 
