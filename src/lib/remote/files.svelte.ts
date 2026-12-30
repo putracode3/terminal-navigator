@@ -35,6 +35,10 @@ export const pathIn = (folder: string, name: string) => (folder.endsWith("/") ? 
 
 export const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1) || path;
 
+/** For the screen only: characters that are not seen or turn the text around
+ *  could make a name look like another. */
+export const shown = (name: string) => name.replace(/[\p{Cc}\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]/gu, "\ufffd");
+
 export function sizeText(bytes: number): string {
 	let [size, unit] = [bytes, 0];
 	while (size >= 1000 && unit < 4) [size, unit] = [size / 1000, unit + 1];
@@ -70,8 +74,15 @@ export class Uploads {
 
 	constructor(private readonly connection: RemoteConnection) {}
 
-	get busy(): boolean {
-		return this.list.some(({ state }) => state === "waiting" || state === "sending");
+	/** What to say about them while the list of files is closed. */
+	get summary(): string | undefined {
+		if (this.list.some(({ state }) => state === "sending")) return "Uploading…";
+		return this.list.some(({ state }) => state === "waiting") ? "Uploads wait for Type" : undefined;
+	}
+
+	/** Typing is on again: goes on with what waited for it. */
+	resume(): void {
+		void this.run();
 	}
 
 	add(folder: string, files: Iterable<File>): void {
@@ -112,6 +123,11 @@ export class Uploads {
 				this.onDone?.(upload.folder);
 			} catch (error) {
 				upload.state = reasonOf(error);
+				// Not begun yet: `resume` goes on with it and those after it.
+				if (upload.state === "locked") {
+					upload.state = "waiting";
+					return;
+				}
 			} finally {
 				this.request = null;
 				this.sending = null;

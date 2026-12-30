@@ -407,9 +407,10 @@ export class RemoteConnection {
 	}
 
 	/** What is in a folder of the computer. As everything about files, only
-	 *  while typing is on, which the computer checks too. */
-	browse(place: Place, hidden: boolean): Promise<Listing> {
-		return this.request({ type: "browse", place, hidden });
+	 *  while typing is on, which the computer checks too. `auto`: not asked
+	 *  for by the user, so it does not keep typing on. */
+	browse(place: Place, hidden: boolean, auto = false): Promise<Listing> {
+		return this.request({ type: "browse", place, hidden, auto });
 	}
 
 	/** Where this file can be fetched, for a minute. */

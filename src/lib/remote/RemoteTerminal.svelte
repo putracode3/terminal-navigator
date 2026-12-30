@@ -1,3 +1,8 @@
+<script lang="ts" module>
+	/** Text is chosen in one terminal at a time. */
+	let clearChosen: (() => void) | undefined;
+</script>
+
 <script lang="ts">
 	// FR-24 — one of the computer's terminals on the phone. It keeps
 	// the computer's grid size; the phone zooms and pans instead.
@@ -7,13 +12,15 @@
 	import Button from "$lib/components/Button.svelte";
 	import { getThemePreset } from "$lib/theme-presets";
 	import type { RemoteConnection } from "./connection.svelte";
+	import SelectionMarks, { type Marks } from "./SelectionMarks.svelte";
+	import { followLongPress, moveEnd, wordAt, type Point, type Range } from "./selection";
 	import { TouchScroll, followTouch } from "./touch-scroll";
 	import { lastUsedRow, reveal } from "./reveal";
 	import Icon from "./Icon.svelte";
 	import RemoteStatus from "./RemoteStatus.svelte";
 	import type { ProgramState } from "$lib/program-status";
 
-	let { connection, session, label, status, framed, grip = false, alone, active, short = false, onTap, onSplit, onEnlarge, onClose }: {
+	let { connection, session, label, status, framed, grip = false, alone, active, short = false, onTap, onPaste, onSplit, onEnlarge, onClose }: {
 		connection: RemoteConnection;
 		session: string;
 		label: string;
@@ -29,6 +36,7 @@
 		/** The keyboard leaves only a few lines. */
 		short?: boolean;
 		onTap: () => void;
+		onPaste: (text: string) => void;
 		onSplit: () => void;
 		onEnlarge: () => void;
 		onClose: () => void;
@@ -41,6 +49,7 @@
 	/** Smallest text when the computer's terminal takes the phone's shape. */
 	const MIN_FITTED_FONT = 12;
 
+	let box: HTMLDivElement;
 	let scroller: HTMLDivElement;
 	let holder: HTMLDivElement;
 	let term = $state.raw<Terminal>();
@@ -50,6 +59,7 @@
 
 	export function send(data: string) {
 		typedAt = performance.now();
+		clearChoice();
 		term?.scrollToBottom();
 		connection.input(session, data);
 	}
@@ -157,6 +167,200 @@
 		setFont(short ? MIN_FIT_FONT : Math.max(MIN_FIT_FONT, Math.floor(size * 2) / 2));
 	}
 
+	// --- Choosing text (FR-31). xterm.js keeps what is chosen, also while new
+	// output moves it; nothing of it is kept here.
+
+	let marks = $state.raw<Marks | null>(null);
+	let note = $state<string | null>(null);
+	/** A finger rested where there is no word: only pasting is offered. */
+	let pasteAt: Point | null = null;
+	let noted: ReturnType<typeof setTimeout> | undefined;
+	let scroll: TouchScroll;
+
+	/** Room for a bar or a handle, and how close to the edge a finger scrolls. */
+	const BAR = 52;
+	const HANDLE = 24;
+	const EDGE = 28;
+	const EDGE_SPEED = 5;
+
+	function clearChoice() {
+		pasteAt = null;
+		note = null;
+		clearTimeout(noted);
+		if (term?.hasSelection()) term.clearSelection();
+		marks = null;
+	}
+
+	function chosen(): Range | null {
+		const position = term?.getSelectionPosition();
+		if (!term || !position) return null;
+		const place = ({ x, y }: Point) => y * term!.cols + x;
+		return { start: place(position.start), end: place(position.end) };
+	}
+
+	function choose({ start, end }: Range) {
+		if (!term) return;
+		const now = chosen();
+		if (now?.start === start && now.end === end) return;
+		term.select(start % term.cols, Math.floor(start / term.cols), end - start);
+	}
+
+	/** The letters' grid as it is on the phone's screen now. */
+	function grid() {
+		const area = holder.querySelector(".xterm-screen")?.getBoundingClientRect();
+		if (!term || !area?.width) return null;
+		return { area, width: area.width / term.cols, height: area.height / term.rows, first: term.buffer.active.viewportY };
+	}
+
+	/** `between`: the gap between two letters that is nearest, for an end. */
+	function placeAt({ x, y }: Point, between: boolean): number | null {
+		const g = grid();
+		if (!term || !g) return null;
+		const within = (value: number, max: number) => Math.min(max, Math.max(0, value));
+		const row = within(Math.floor((y - g.area.top) / g.height), term.rows - 1);
+		const column = (x - g.area.left) / g.width;
+		const col = between ? within(Math.round(column), term.cols) : within(Math.floor(column), term.cols - 1);
+		return (g.first + row) * term.cols + col;
+	}
+
+	/** What the bars floating over the terminal leave free, on the screen. */
+	function free() {
+		const { top, bottom, left, right } = scroller.getBoundingClientRect();
+		const style = getComputedStyle(scroller);
+		return { top: top + (parseFloat(style.paddingTop) || 0), bottom: bottom - (parseFloat(style.paddingBottom) || 0), left, right };
+	}
+
+	function placeMarks() {
+		const range = chosen();
+		const g = grid();
+		if (!g || !term || (!range && !pasteAt)) {
+			marks = null;
+			return;
+		}
+		const frame = box.getBoundingClientRect();
+		const visible = free();
+		/** Below the letters. An end at the end of a line belongs to that line. */
+		const point = (place: number, isEnd: boolean): Point & { seen: boolean } => {
+			let [row, col] = [Math.floor(place / term!.cols), place % term!.cols];
+			if (isEnd && col === 0) [row, col] = [row - 1, term!.cols];
+			const y = g.area.top + (row - g.first + 1) * g.height;
+			const x = g.area.left + col * g.width;
+			// On the last line there would be no room below.
+			const seen = y > visible.top + 1 && y - g.height < visible.bottom - 1 && x >= visible.left - 1 && x <= visible.right + 1;
+			return { x: x - frame.left, y: Math.min(y - frame.top, frame.height - HANDLE), seen };
+		};
+		const [start, end] = range ? [point(range.start, false), point(range.end, true)] : [null, null];
+		const [top, bottom] = [visible.top - frame.top, visible.bottom - frame.top - BAR];
+		const above = (start ? start.y - g.height : pasteAt!.y - frame.top) - BAR - EDGE / 2;
+		const below = (end ? end.y + HANDLE : pasteAt!.y - frame.top) + EDGE / 2;
+		const bar = above >= top ? Math.min(above, bottom) : below <= bottom ? Math.max(below, top) : top;
+		marks = { start: start?.seen ? start : null, end: end?.seen ? end : null, width: frame.width, text: !!range, bar: Math.max(0, bar) };
+	}
+
+	/** Follows a finger, also while it rests at an edge and the text scrolls. */
+	let dragging: { from: Point; to: Point; moved: boolean; frame: number; apply: (at: Point) => void } | null = null;
+
+	function drag(from: Point, apply: (at: Point) => void) {
+		const step = () => {
+			if (!dragging) return;
+			const { to, moved } = dragging;
+			const visible = free();
+			if (moved) {
+				if (to.y < visible.top + EDGE) scroll.by(-EDGE_SPEED);
+				else if (to.y > visible.bottom - EDGE) scroll.by(EDGE_SPEED);
+				if (to.x < visible.left + EDGE / 2) scroller.scrollLeft -= EDGE_SPEED;
+				else if (to.x > visible.right - EDGE / 2) scroller.scrollLeft += EDGE_SPEED;
+				apply(to);
+			}
+			dragging.frame = requestAnimationFrame(step);
+		};
+		drop();
+		dragging = { from, to: from, moved: false, frame: requestAnimationFrame(step), apply };
+	}
+
+	function dragTo(to: Point) {
+		if (!dragging) return;
+		dragging.to = to;
+		dragging.moved ||= Math.hypot(to.x - dragging.from.x, to.y - dragging.from.y) > 4;
+	}
+
+	function drop() {
+		if (dragging) cancelAnimationFrame(dragging.frame);
+		dragging = null;
+	}
+
+	function beginChoice(at: Point) {
+		const place = placeAt(at, false);
+		if (!term || place === null) return;
+		if (clearChosen !== clearChoice) clearChosen?.();
+		clearChosen = clearChoice;
+		clearChoice();
+		const word = wordAt(term.buffer.active, term.cols, place);
+		if (word) {
+			choose(word);
+			drag(at, (to) => {
+				const now = placeAt(to, false);
+				if (now !== null) choose({ start: Math.min(word.start, now), end: Math.max(word.end, now + 1) });
+			});
+		} else if (connection.typing) pasteAt = at;
+		else return;
+		navigator.vibrate?.(10);
+		placeMarks();
+	}
+
+	function grab(which: "start" | "end", at: Point) {
+		const range = chosen();
+		const g = grid();
+		if (!range || !g || !term) return;
+		// The finger holds the handle, not the letters above it.
+		const place = which === "start" ? range.start : range.end;
+		const atLineEnd = which === "end" && place % term.cols === 0;
+		const row = Math.floor(place / term.cols) - (atLineEnd ? 1 : 0);
+		const col = atLineEnd ? term.cols : place % term.cols;
+		const off = { x: at.x - (g.area.left + col * g.width), y: at.y - (g.area.top + (row - g.first + 0.5) * g.height) };
+		let held = which;
+		const letters = (p: Point) => ({ x: p.x - off.x, y: p.y - off.y });
+		drag(letters(at), (to) => {
+			const [now, next] = [chosen(), placeAt(to, true)];
+			if (!now || next === null) return;
+			const moved = moveEnd(now, held, next);
+			held = moved.which;
+			choose(moved.range);
+		});
+		dragHandle = (p) => dragTo(letters(p));
+	}
+	let dragHandle: (to: Point) => void = () => {};
+
+	function say(text: string, then?: () => void) {
+		note = text;
+		clearTimeout(noted);
+		noted = setTimeout(() => (then ? then() : (note = null)), then ? 1000 : 4000);
+	}
+
+	async function copy() {
+		try {
+			await navigator.clipboard.writeText(term!.getSelection());
+			say("Copied", clearChoice);
+		} catch {
+			say("Your browser did not allow copying.");
+		}
+	}
+
+	async function paste() {
+		try {
+			const text = await navigator.clipboard.readText();
+			clearChoice();
+			if (text) onPaste(text);
+		} catch {
+			say("Allow this page to read the clipboard in your browser.");
+		}
+	}
+
+	// Pasting needs Type.
+	$effect(() => {
+		if (!connection.typing && pasteAt) untrack(clearChoice);
+	});
+
 	onMount(() => {
 		const styles = getComputedStyle(document.documentElement);
 		const t = new Terminal({
@@ -171,25 +375,46 @@
 		t.open(holder);
 		// Typing goes through TypingKeys (see typed-text.ts).
 		if (t.textarea) t.textarea.disabled = true;
-		const stopTouch = followTouch(
-			scroller,
-			new TouchScroll({
-				lineHeight: () => (holder.querySelector<HTMLElement>(".xterm-screen")?.offsetHeight ?? 0) / t.rows || 1,
-				scrollLines(lines) {
-					const before = t.buffer.active.viewportY;
-					t.scrollLines(lines);
-					return t.buffer.active.viewportY - before;
-				},
-				scrollBox(pixels) {
-					const before = scroller.scrollTop;
-					scroller.scrollTop += pixels;
-					return scroller.scrollTop - before;
-				},
-			}),
-		);
-		const tapped = () => onTap();
+		/** The finger that is lifted has chosen text; that is not a tap. */
+		let pressed = false;
+		const unpress = () => (pressed = false);
+		scroller.addEventListener("touchstart", unpress, { passive: true });
+		// Before followTouch, see there.
+		const stopPress = followLongPress(scroller, {
+			begin(at) {
+				pressed = true;
+				beginChoice(at);
+			},
+			move: dragTo,
+			end: drop,
+		});
+		scroll = new TouchScroll({
+			lineHeight: () => (holder.querySelector<HTMLElement>(".xterm-screen")?.offsetHeight ?? 0) / t.rows || 1,
+			scrollLines(lines) {
+				const before = t.buffer.active.viewportY;
+				t.scrollLines(lines);
+				return t.buffer.active.viewportY - before;
+			},
+			scrollBox(pixels) {
+				const before = scroller.scrollTop;
+				scroller.scrollTop += pixels;
+				return scroller.scrollTop - before;
+			},
+		});
+		const stopTouch = followTouch(scroller, scroll);
+		const tapped = () => {
+			if (pressed) return;
+			// The first tap only puts the choice away.
+			if (marks) clearChoice();
+			else onTap();
+		};
+		const replace = () => (marks || t.hasSelection()) && placeMarks();
+		const choosing = [t.onSelectionChange(placeMarks), t.onRender(replace)];
 		scroller.addEventListener("click", tapped);
-		const scrolled = () => (atEnd = Math.abs(scroller.scrollTop - end) < 2);
+		const scrolled = () => {
+			atEnd = Math.abs(scroller.scrollTop - end) < 2;
+			replace();
+		};
 		scroller.addEventListener("scroll", scrolled);
 		let frame: number | undefined;
 		const following = t.onWriteParsed(() => {
@@ -204,6 +429,7 @@
 		let settled: ReturnType<typeof setTimeout> | undefined;
 		let width = scroller.clientWidth;
 		const resized = new ResizeObserver(() => {
+			replace();
 			// Turned, enlarged or moved: a different place needs a different size.
 			if (scroller.clientWidth !== width) {
 				width = scroller.clientWidth;
@@ -234,6 +460,12 @@
 		});
 		return () => {
 			stopTouch();
+			stopPress();
+			drop();
+			clearTimeout(noted);
+			if (clearChosen === clearChoice) clearChosen = undefined;
+			scroller.removeEventListener("touchstart", unpress);
+			for (const listener of choosing) listener.dispose();
 			scroller.removeEventListener("click", tapped);
 			scroller.removeEventListener("scroll", scrolled);
 			following.dispose();
@@ -273,10 +505,22 @@
 			{/if}
 		</div>
 	{/if}
-	<div class="box">
+	<div class="box" bind:this={box}>
 		<div class="scroller" bind:this={scroller}>
 			<div class="holder" bind:this={holder}></div>
 		</div>
+		{#if marks}
+			<SelectionMarks
+				{marks}
+				{note}
+				canPaste={connection.typing}
+				onGrab={grab}
+				onDrag={(to) => dragHandle(to)}
+				onDrop={drop}
+				onCopy={copy}
+				onPaste={paste}
+			/>
+		{/if}
 		{#if connection.notices[session]}
 			<div class="liquid notice" role="status">
 				<p>
@@ -402,6 +646,8 @@
 	.scroller {
 		position: absolute;
 		inset: 0;
+		/* xterm.js puts chosen letters on a layer, which must stay below the handles. */
+		isolation: isolate;
 		padding: var(--clear-top, var(--space-1)) var(--space-2) var(--clear-bottom, var(--space-1));
 		overflow: auto;
 		/* Up and down is touch-scroll.ts's. */

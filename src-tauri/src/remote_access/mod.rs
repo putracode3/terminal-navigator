@@ -23,7 +23,7 @@ use uuid::Uuid;
 use crate::pty_manager::Viewer;
 use crate::session_store::SplitDirection;
 use devices::Devices;
-pub use files::Place;
+pub use files::{remove_unfinished, Place};
 use pairing::Pairing;
 use tailscale::Published;
 

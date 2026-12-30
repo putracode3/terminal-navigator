@@ -2,12 +2,11 @@
 //! ask for, and when, is decided in `server`; this is the work itself.
 
 use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::OpenOptions;
 use std::io;
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -18,6 +17,7 @@ pub const TICKET_LIFETIME: Duration = Duration::from_secs(60);
 /// More would be slow to send, and nobody scrolls through them on a phone.
 const MAX_ENTRIES: usize = 1000;
 /// Left free on the computer's disk by an upload.
+#[cfg(unix)]
 const RESERVE: u64 = 200 * 1024 * 1024;
 const MAX_NAME_BYTES: usize = 255;
 
@@ -82,7 +82,11 @@ pub fn open(path: &Path) -> io::Result<(std::fs::File, u64)> {
     if !path.is_absolute() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let file = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path)?;
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
+    let file = options.open(path)?;
     let about = file.metadata()?;
     if !about.is_file() {
         return Err(io::ErrorKind::InvalidInput.into());
@@ -92,59 +96,85 @@ pub fn open(path: &Path) -> io::Result<(std::fs::File, u64)> {
 
 /// A name for one file in the folder, not a way out of it.
 pub fn is_file_name(name: &str) -> bool {
-    !matches!(name, "" | "." | "..") && name.len() <= MAX_NAME_BYTES && !name.contains(['/', '\0'])
+    let mut parts = Path::new(name).components();
+    matches!((parts.next(), parts.next()), (Some(Component::Normal(part)), None) if part == name)
+        && name.len() <= MAX_NAME_BYTES
+        && !name.contains('\0')
 }
 
-/// A file being received. Dropped before `finish`, it is deleted again, so
-/// that no half file stays however the transfer ends.
+/// Parts of files being received now.
+static UNFINISHED: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
+
+/// For when the app closes, which ends transfers without dropping them.
+pub fn remove_unfinished() {
+    for part in UNFINISHED.lock().unwrap().take().unwrap_or_default() {
+        let _ = std::fs::remove_file(part);
+    }
+}
+
+/// A file being received. Until `finish` it has a hidden name of its own, so
+/// that part of a file never looks like all of it; dropped before that, it is
+/// deleted.
 #[derive(Debug)]
 pub struct Incoming {
-    path: PathBuf,
-    finished: bool,
+    part: PathBuf,
+    folder: PathBuf,
+    name: String,
 }
 
 impl Incoming {
-    /// Creates a file with this name, or "name (1)" and so on if that is
-    /// taken. Never opens one that exists.
     pub fn create(folder: &Path, name: &str) -> io::Result<(Self, std::fs::File)> {
         if !folder.is_absolute() || !is_file_name(name) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let (stem, extension) = match name.rfind('.') {
-            Some(dot) if dot > 0 => name.split_at(dot),
-            _ => (name, ""),
-        };
-        for n in 0..1000 {
-            let candidate = if n == 0 { name.to_string() } else { format!("{stem} ({n}){extension}") };
-            let path = folder.join(candidate);
-            match OpenOptions::new().write(true).create_new(true).open(&path) {
-                Ok(file) => return Ok((Self { path, finished: false }, file)),
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(e) => return Err(e),
-            }
-        }
-        Err(io::ErrorKind::AlreadyExists.into())
+        let part = folder.join(format!(".{}.part", Uuid::new_v4()));
+        let file = OpenOptions::new().write(true).create_new(true).open(&part)?;
+        UNFINISHED.lock().unwrap().get_or_insert_default().insert(part.clone());
+        Ok((Self { part, folder: folder.into(), name: name.into() }, file))
     }
 
-    /// Keeps the file and returns the name it got.
-    pub fn finish(mut self) -> String {
-        self.finished = true;
-        self.path.file_name().unwrap_or_default().to_string_lossy().into_owned()
+    /// Gives the file its name, or "name (1)" and so on if that is taken, and
+    /// returns it. Never replaces a file that exists.
+    pub fn finish(self) -> io::Result<String> {
+        let (stem, extension) = match self.name.rfind('.') {
+            Some(dot) if dot > 0 => self.name.split_at(dot),
+            _ => (self.name.as_str(), ""),
+        };
+        for n in 0..1000 {
+            let name = if n == 0 { self.name.clone() } else { format!("{stem} ({n}){extension}") };
+            let path = self.folder.join(&name);
+            // Renaming replaces what is there, so an empty file of our own
+            // takes the name first.
+            match OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(_) => {}
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+            if let Err(e) = std::fs::rename(&self.part, &path) {
+                let _ = std::fs::remove_file(&path);
+                return Err(e);
+            }
+            return Ok(name);
+        }
+        Err(io::ErrorKind::AlreadyExists.into())
     }
 }
 
 impl Drop for Incoming {
     fn drop(&mut self) {
-        if !self.finished {
-            let _ = std::fs::remove_file(&self.path);
+        // Not there any more after `finish`.
+        let _ = std::fs::remove_file(&self.part);
+        if let Some(parts) = UNFINISHED.lock().unwrap().as_mut() {
+            parts.remove(&self.part);
         }
     }
 }
 
 /// Whether a file of this size may and can be put into the folder, with some
 /// room left on the disk.
+#[cfg(unix)]
 pub fn can_receive(folder: &Path, bytes: u64) -> io::Result<()> {
-    let path = std::ffi::CString::new(folder.as_os_str().as_bytes())?;
+    let path = std::ffi::CString::new(std::os::unix::ffi::OsStrExt::as_bytes(folder.as_os_str()))?;
     let mut about = std::mem::MaybeUninit::<libc::statvfs>::uninit();
     // SAFETY: `path` ends with a NUL, and `about` is read only after success.
     let about = unsafe {
@@ -162,6 +192,12 @@ pub fn can_receive(folder: &Path, bytes: u64) -> io::Result<()> {
         return Err(io::ErrorKind::StorageFull.into());
     }
     Ok(())
+}
+
+/// Elsewhere it shows when the file is created or written.
+#[cfg(not(unix))]
+pub fn can_receive(folder: &Path, _bytes: u64) -> io::Result<()> {
+    std::fs::read_dir(folder).map(|_| ())
 }
 
 /// For a preview. Everything else is only ever saved; SVG too, as it can hold
@@ -182,9 +218,9 @@ pub fn mime(path: &Path) -> &'static str {
 /// Makes the browser save the file, never show it as a page of this address.
 pub fn disposition(path: &Path) -> String {
     let mut header = "attachment; filename*=UTF-8''".to_string();
-    for byte in path.file_name().unwrap_or_default().as_bytes() {
-        if byte.is_ascii_alphanumeric() || b"-._~".contains(byte) {
-            header.push(*byte as char);
+    for byte in path.file_name().unwrap_or_default().to_string_lossy().bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            header.push(byte as char);
         } else {
             header.push_str(&format!("%{byte:02X}"));
         }
@@ -201,35 +237,42 @@ pub enum Transfer {
 /// Transfers go over HTTP, but whether they are allowed is known only to the
 /// phone's WebSocket connection. It hands out a ticket for each one.
 #[derive(Default)]
-pub struct Tickets(HashMap<Uuid, (Uuid, Instant, Transfer)>);
+pub struct Tickets(HashMap<Uuid, Ticket>);
+
+struct Ticket {
+    device: Uuid,
+    connection: Uuid,
+    until: Instant,
+    transfer: Transfer,
+}
 
 impl Tickets {
-    pub fn issue(&mut self, device: Uuid, transfer: Transfer, now: Instant) -> Uuid {
-        self.0.retain(|_, (_, until, _)| *until > now);
+    pub fn issue(&mut self, device: Uuid, connection: Uuid, transfer: Transfer, now: Instant) -> Uuid {
+        self.0.retain(|_, t| t.until > now);
         let ticket = Uuid::new_v4();
-        self.0.insert(ticket, (device, now + TICKET_LIFETIME, transfer));
+        self.0.insert(ticket, Ticket { device, connection, until: now + TICKET_LIFETIME, transfer });
         ticket
     }
 
     /// Only for the device it was issued to. An upload only once; a download
     /// may be fetched again, as some browsers do to save it.
     pub fn redeem(&mut self, ticket: Uuid, device: Uuid, now: Instant) -> Option<Transfer> {
-        if !self.0.get(&ticket).is_some_and(|(owner, until, _)| *owner == device && *until > now) {
-            return None;
-        }
-        match &self.0.get(&ticket)?.2 {
+        let transfer = &self.0.get(&ticket).filter(|t| t.device == device && t.until > now)?.transfer;
+        match transfer {
             download @ Transfer::Download(_) => Some(download.clone()),
-            Transfer::Upload { .. } => self.0.remove(&ticket).map(|(_, _, upload)| upload),
+            Transfer::Upload { .. } => self.0.remove(&ticket).map(|t| t.transfer),
         }
     }
 
-    /// The phone was locked: what has not begun may not begin any more.
-    pub fn revoke(&mut self, device: Uuid) {
-        self.0.retain(|_, (owner, _, _)| *owner != device);
+    /// The connection was locked or has ended: what has not begun may not
+    /// begin any more.
+    pub fn revoke(&mut self, connection: Uuid) {
+        self.0.retain(|_, t| t.connection != connection);
     }
 }
 
-#[cfg(test)]
+// They need links, sockets and pipes.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
@@ -280,7 +323,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("a.tar.gz"), "old").unwrap();
         std::os::unix::fs::symlink("elsewhere", dir.path().join("link")).unwrap();
-        let name = |name| Incoming::create(dir.path(), name).unwrap().0.finish();
+        let name = |name| Incoming::create(dir.path(), name).unwrap().0.finish().unwrap();
         assert_eq!(name("a.tar.gz"), "a.tar (1).gz");
         assert_eq!(name("a.tar.gz"), "a.tar (2).gz");
         assert_eq!(name("link"), "link (1)", "not through a link either");
@@ -294,8 +337,23 @@ mod tests {
     #[test]
     fn an_unfinished_file_is_deleted() {
         let dir = tempfile::tempdir().unwrap();
-        drop(Incoming::create(dir.path(), "a").unwrap());
-        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        let names = || -> Vec<_> { std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect() };
+        let (incoming, _) = Incoming::create(dir.path(), "a").unwrap();
+        assert!(names()[0].ends_with(".part") && names().len() == 1, "its name says that it is not all there");
+        drop(incoming);
+        assert!(names().is_empty());
+
+        // The app closes: nothing is dropped any more.
+        let (incoming, _) = Incoming::create(dir.path(), "a").unwrap();
+        let part = incoming.part.clone();
+        std::mem::forget(incoming);
+        // Not `remove_unfinished`: other tests are receiving files too.
+        assert!(UNFINISHED.lock().unwrap().as_ref().unwrap().contains(&part));
+
+        let (gone, _) = Incoming::create(dir.path(), "b").unwrap();
+        std::fs::remove_file(&gone.part).unwrap();
+        assert!(gone.finish().is_err());
+        assert!(!dir.path().join("b").exists(), "nor an empty one");
     }
 
     #[test]
@@ -316,18 +374,20 @@ mod tests {
 
     #[test]
     fn a_ticket_is_for_one_device_and_a_minute() {
-        let (mut tickets, me, now) = (Tickets::default(), Uuid::new_v4(), Instant::now());
+        let (mut tickets, now) = (Tickets::default(), Instant::now());
+        let (me, here) = (Uuid::new_v4(), Uuid::new_v4());
         let transfer = Transfer::Upload { folder: "/a".into(), name: "b".into() };
-        let ticket = tickets.issue(me, transfer.clone(), now);
+        let ticket = tickets.issue(me, here, transfer.clone(), now);
         assert_eq!(tickets.redeem(ticket, Uuid::new_v4(), now), None);
         assert_eq!(tickets.redeem(ticket, me, now), Some(transfer.clone()));
         assert_eq!(tickets.redeem(ticket, me, now), None, "an upload only once");
-        let download = tickets.issue(me, Transfer::Download("/a".into()), now);
+        let download = tickets.issue(me, here, Transfer::Download("/a".into()), now);
         assert!(tickets.redeem(download, me, now).is_some() && tickets.redeem(download, me, now).is_some());
-        let late = tickets.issue(me, transfer.clone(), now);
+        let late = tickets.issue(me, here, transfer.clone(), now);
         assert_eq!(tickets.redeem(late, me, now + TICKET_LIFETIME), None);
-        let revoked = tickets.issue(me, transfer, now);
-        tickets.revoke(me);
+        let [revoked, other] = [here, Uuid::new_v4()].map(|connection| tickets.issue(me, connection, transfer.clone(), now));
+        tickets.revoke(here);
         assert_eq!(tickets.redeem(revoked, me, now), None);
+        assert!(tickets.redeem(other, me, now).is_some(), "the phone's other connections go on");
     }
 }

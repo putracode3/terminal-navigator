@@ -1,6 +1,6 @@
 # System Architecture — Terminal Navigator
 
-> Version 1.53 · 2026-12-29 · Status: approved
+> Version 1.54 · 2026-12-30 · Status: approved
 > Package: architecture.md (this file) · adr/ (decision records)
 > Downstream: db-schema-designer → §5 (optional/light-touch — see note) · backend-implementer → all · design-implementer → §5.7 + §7 (frontend structure)
 > Source PRD: docs/prd-terminal-navigator.md (v1.29)
@@ -163,9 +163,12 @@ graph TB
 
 **Closing a tab (v1.52).** `closetab {tab}` counts only while typing is unlocked and for a tab in the current workspace; it need not be viewed, as the phone's list offers it. It becomes the event `remote-close-tab`, handled by `closeTabForPhone`, also without FR-27's question.
 
-**Files (FR-30, v1.53).** `remote_access/files.rs` lists folders, opens and creates files and keeps the tickets; `server.rs` decides when. Messages, each with a `request` number that the answer repeats, and only while typing is unlocked: `browse {place, hidden}` (`place`: `"home"`, `{pane}` or `{folder}`) → `folder {path, parent, entries, more}`; `download {path}` and `upload {folder, name, size}`, checked first for access and room, → `ticket {ticket}`; or `failed {reason}`. Then `GET /api/download/{ticket}` or `POST /api/upload/{ticket}` with the file as the body, which answers `{name}`.
-- **Rules:** every file is sent as an attachment and only known image types get an image type, so nothing from the disk runs as a page of this address. Uploads use `create_new` and never follow or replace anything; `Incoming` deletes the file unless `finish` is called. Removing the phone or switching remote access off ends running transfers; locking does not. Disk work runs on blocking threads and is given up after 5 seconds, a transfer after 60 seconds without a byte.
+**Files (FR-30, v1.53).** `remote_access/files.rs` lists folders, opens and creates files and keeps the tickets; `server.rs` decides when. Messages, each with a `request` number that the answer repeats, and only while typing is unlocked: `browse {place, hidden, auto}` (`place`: `"home"`, `{pane}` or `{folder}`) → `folder {path, parent, entries, more}`; `download {path}` and `upload {folder, name, size}`, checked first for access and room, → `ticket {ticket}`; or `failed {reason}`. Then `GET /api/download/{ticket}` or `POST /api/upload/{ticket}` with the file as the body, which answers `{name}`.
+- **Rules:** every file is sent as an attachment and only known image types get an image type, so nothing from the disk runs as a page of this address. An upload is written to a hidden `.{uuid}.part` in the same folder; `Incoming::finish` takes a free name with `create_new` and renames over that empty file, so nothing is followed or replaced. Dropped before, it is deleted, and `remove_unfinished` does the same when the app exits, where nothing is dropped any more. Removing the phone or switching remote access off ends running transfers; locking does not. `talk` never waits for the disk: requests run in a `JoinSet` (8 per phone), tickets are issued only when the answer is sent, if typing is still unlocked. Disk work runs on at most 16 blocking threads and is given up after 5 seconds, a transfer after 60 seconds without a byte.
 - On the phone: `files.svelte.ts` (`Uploads`, kept by `RemotePage` so that it outlives the dialog) and `RemoteFiles`.
+- Everything only Unix has is behind `#[cfg(unix)]`: the release workflow builds for Windows too.
+
+**Choosing text (FR-31, v1.54).** Phone only, no new message. `selection.ts` finds words and follows a resting finger; it must be attached before `followTouch`, whose movements it holds back. xterm.js keeps the selection (`select`, `getSelectionPosition`, 0-based although its type says otherwise), so it moves with new output; `RemoteTerminal` places the handles anew on every render. `SelectionMarks` draws them and the bar.
 
 **Updates (v1.50).** `GET /api/me`, which the page asks before every connection, answers a paired phone with `x-page`, a hash of the page this app serves. If it differs from the first one seen, the page loads itself again instead of connecting. So messages may change between builds without support for older pages. Pages from before v1.50 have to be reloaded by hand once.
 
@@ -309,9 +312,8 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 
 | Version | Date | Change |
 |---|---|---|
+| 1.54 | 2026-12-30 | FR-31: choosing text on the phone. FR-30 after review: `.part` files, disk work beside `talk`, `auto`, Windows (§5.6d). |
 | 1.53 | 2026-12-29 | FR-30: folders, downloads and uploads in `remote_access` (§5.6d). |
 | 1.52 | 2026-12-29 | `closetab` from the phone (§5.6d). |
 | 1.51 | 2026-12-29 | `split` and `close` from the phone (§5.6d). |
 | 1.50 | 2026-12-29 | `x-page` on `/api/me`: an open page notices an updated app (§5.6d). |
-| 1.49 | 2026-12-29 | FR-29: several viewed terminals, projects and `start` in `remote_access` (§5.6d). |
-| 1.48 | 2026-12-29 | FR-28 on the phone: command `set_program_states`, optional field `status` per pane in the `workspace` message. |

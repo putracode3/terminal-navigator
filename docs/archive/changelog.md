@@ -6,6 +6,9 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.51 | 2026-12-29 | FR-13: Settings in categories. |
+| 1.50 | 2026-12-29 | FR-29: adding and closing panes from the phone, moved into scope by the author. |
+| 1.49 | 2026-12-29 | FR-29: the phone's page follows an update of the app by itself. |
 | 1.48 | 2026-12-29 | FR-29 after first use: the split stays until one pane is enlarged on request; writing first, then sending, on a phone on its side. |
 | 1.47 | 2026-12-29 | Added FR-29 (split panes, drawer and closed projects on the phone). |
 | 1.46 | 2026-12-29 | FR-28: status on the phone's page. |
@@ -63,6 +66,8 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.49 | 2026-12-29 | FR-29: several viewed terminals, projects and `start` in `remote_access` (§5.6d). |
+| 1.48 | 2026-12-29 | FR-28 on the phone: command `set_program_states`, optional field `status` per pane in the `workspace` message. |
 | 1.47 | 2026-12-29 | Feature (FR-28, ADR-0021): program status in the frontend (§5.6g). No new command, event or dependency. |
 | 1.46 | 2026-12-29 | Feature (FR-27): new module `close_guard` (§5.6f), commands `running_commands` and `answer_close`, event `close-blocked`. SvelteKit's version name is now the app version instead of the build time. |
 | 1.45 | 2026-12-29 | Feature (FR-26, ADR-0020): new module `single_instance` (§5.6e), command line argument `--toggle`. No new dependency or IPC command. |
@@ -116,6 +121,10 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 3.43 | 2026-12-29 | The phone held upright: panes in a column that scrolls, 60% of the screen each (components.md → Remote access). No new token. |
+| 3.42 | 2026-12-29 | Settings in five categories (components.md → Settings Panel). New tokens: `--modal-width-settings`, `--modal-height-settings`, `--settings-categories-width`. |
+| 3.41 | 2026-12-29 | The phone: "+" and "✕" in a pane's caption while Type is on, and the question before closing (components.md → Remote access). No new token. |
+| 3.40 | 2026-12-29 | The phone: the split stays until a pane is enlarged on request; a field to write in on its side (components.md → Remote access). No new token. |
 | 3.39 | 2026-12-29 | FR-29: split panes, drawer and closed projects on the phone (§4.8 rules 7-8, components.md → Remote access). No new token. |
 | 3.38 | 2026-12-29 | Program status in the phone's list (components.md → Program status). No new token. |
 | 3.37 | 2026-12-29 | Program status on sidebar rows and collapsed folders (components.md → Program status). No new token. |
@@ -181,6 +190,9 @@ Older changelog rows of the contract documents, moved here unchanged to keep tho
 
 | Version | Date | Change |
 |---|---|---|
+| 1.68 | 2026-12-29 | Settings categories: 6 new Vitest tests; all five categories, the arrow keys and a 640px window looked at in the real app. Found on the way and fixed: closing Settings while recording a shortcut left every other Rebind button disabled. |
+| 1.67 | 2026-12-29 | Panes added and closed from the phone: 9 Vitest and 1 Rust test, §5.1i. |
+| 1.66 | 2026-12-29 | Reload after an update: 1 Vitest and 1 Rust test, §5.1i. |
 | 1.65 | 2026-12-29 | FR-29: 7 more Vitest tests; second round of §5.1i. |
 | 1.64 | 2026-12-29 | FR-29: 16 Vitest and 4 Rust tests; new charter §5.1i. |
 | 1.63 | 2026-12-29 | FR-28 on the phone: 2 Vitest tests, 1 Rust test extended. |

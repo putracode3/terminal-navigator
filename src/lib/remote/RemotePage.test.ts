@@ -8,9 +8,50 @@ vi.mock("@xterm/xterm", () => ({
 		options = {};
 		rows = 24;
 		cols = 80;
-		buffer = { active: { viewportY: 0, cursorX: 0, cursorY: 0 } };
+		/** One line, "ls /tmp", and an empty one. */
+		buffer = {
+			active: {
+				viewportY: 0,
+				cursorX: 0,
+				cursorY: 0,
+				getLine: (y: number) => ({ isWrapped: false, getCell: (x: number) => ({ getWidth: () => 1, getChars: () => (y === 0 && "ls /tmp"[x]) || "" }) }),
+			},
+		};
+		chosen: { x: number; y: number; length: number } | null = null;
+		changed = () => {};
+		select(x: number, y: number, length: number) {
+			this.chosen = { x, y, length };
+			this.changed();
+		}
+		clearSelection() {
+			this.chosen = null;
+			this.changed();
+		}
+		hasSelection() {
+			return !!this.chosen;
+		}
+		getSelectionPosition() {
+			const { x, y, length } = this.chosen ?? { x: 0, y: 0, length: 0 };
+			return length ? { start: { x, y }, end: { x: x + length, y } } : undefined;
+		}
+		getSelection() {
+			return this.chosen ? "ls /tmp".slice(this.chosen.x, this.chosen.x + this.chosen.length) : "";
+		}
+		onSelectionChange(changed: () => void) {
+			this.changed = changed;
+			return { dispose() {} };
+		}
+		onRender() {
+			return { dispose() {} };
+		}
 		modes = { bracketedPasteMode: false, applicationCursorKeysMode: false };
-		open() {}
+		open(holder: HTMLElement) {
+			const screen = document.createElement("div");
+			screen.className = "xterm-screen";
+			// 10 by 20 px for each letter.
+			screen.getBoundingClientRect = () => new DOMRect(0, 0, 800, 480);
+			holder.append(screen);
+		}
 		onWriteParsed() {
 			return { dispose() {} };
 		}
@@ -381,6 +422,75 @@ describe("the terminals (FR-29)", () => {
 		expect(screen.queryByText(/was closed on the computer/)).toBeNull();
 	});
 
+	describe("copying and pasting (FR-31)", () => {
+		const clipboard = { writeText: vi.fn(async (_: string) => {}), readText: vi.fn(async () => "a\nb") };
+		beforeEach(() => {
+			vi.clearAllMocks();
+			Object.defineProperty(navigator, "clipboard", { value: clipboard, configurable: true });
+			vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 390, 480));
+		});
+		afterEach(() => void vi.restoreAllMocks());
+
+		async function rest(clientX: number, clientY: number) {
+			const scroller = document.querySelector(".only .scroller")!;
+			await fireEvent.touchStart(scroller, { touches: [{ clientX, clientY }] });
+			await new Promise((done) => setTimeout(done, 550));
+			await fireEvent.touchEnd(scroller, { touches: [] });
+			await fireEvent.click(scroller);
+			return scroller;
+		}
+
+		it("copies the word a finger rests on, without Type", async () => {
+			await connected();
+			await fireEvent.click(button(/^docs/));
+			await rest(45, 10);
+			expect(screen.queryByRole("button", { name: "Paste" })).toBeNull();
+			expect(document.querySelectorAll(".handle:not(.away)")).toHaveLength(2);
+			expect(document.querySelector(".handle.start")).toHaveClass("left");
+			await fireEvent.click(button("Copy"));
+			expect(clipboard.writeText).toHaveBeenCalledExactlyOnceWith("/tmp");
+			await screen.findByText("Copied");
+			await waitFor(() => expect(screen.queryByText("Copied")).toBeNull(), { timeout: 2000 });
+		});
+
+		it("puts the choice away with a tap", async () => {
+			await connected();
+			await fireEvent.click(button(/^docs/));
+			const scroller = await rest(5, 10);
+			// To the left of the first column it could not be held.
+			expect(document.querySelector(".handle.start")).not.toHaveClass("left");
+			expect(button("Copy")).toBeInTheDocument();
+			await fireEvent.touchStart(scroller, { touches: [{ clientX: 5, clientY: 10 }] });
+			await fireEvent.touchEnd(scroller, { touches: [] });
+			await fireEvent.click(scroller);
+			expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
+		});
+
+		it("pastes where there is no text, only with Type on", async () => {
+			await connected();
+			await fireEvent.click(button(/^docs/));
+			await rest(45, 200);
+			expect(screen.queryByRole("toolbar", { name: "Chosen text" })).toBeNull();
+			await fireEvent.click(button("Type"));
+			await rest(45, 200);
+			expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
+			await fireEvent.click(button("Paste"));
+			await waitFor(() => expect(sent("input")).toEqual([{ type: "input", session: "docs", data: "a\rb" }]));
+			expect(screen.queryByRole("button", { name: "Paste" })).toBeNull();
+		});
+
+		it("says so when the browser does not allow it", async () => {
+			clipboard.readText.mockRejectedValueOnce(new Error("denied"));
+			await connected();
+			await fireEvent.click(button(/^docs/));
+			await fireEvent.click(button("Type"));
+			await rest(45, 200);
+			await fireEvent.click(button("Paste"));
+			await screen.findByText(/Allow this page to read the clipboard/);
+			expect(sent("input")).toEqual([]);
+		});
+	});
+
 	describe("files (FR-30)", () => {
 		const entry = (name: string, folder = false, size = 5) => ({ name, folder, size, modified: 0 });
 		/** Answers the newest request of this type. */
@@ -450,6 +560,21 @@ describe("the terminals (FR-29)", () => {
 			clicked.mockRestore();
 		});
 
+		it("lets the queue wait for Type instead of failing", async () => {
+			await connected();
+			await fireEvent.click(button("Type"));
+			await fireEvent.click(button("Files"));
+			await shows("/home/me", []);
+			await waitFor(() => expect(button("Upload")).toBeEnabled());
+			const files = ["a.txt", "b.txt"].map((name) => new File(["1"], name));
+			await fireEvent.change(screen.getByLabelText("Files to upload"), { target: { files } });
+			FakeSocket.last.onmessage({ data: '{"type":"typing","on":false}' });
+			await waitFor(() => expect(screen.getAllByText("Waits for Type")).toHaveLength(2));
+			expect(sent("upload")).toHaveLength(1);
+			await fireEvent.click(within(screen.getByRole("dialog", { name: "Files" })).getByRole("button", { name: "Type" }));
+			await waitFor(() => expect(sent("upload").map(({ name }) => name)).toEqual(["a.txt", "a.txt"]));
+		});
+
 		it("uploads files one after the other and says what became of each", async () => {
 			const requests: FakeRequest[] = [];
 			class FakeRequest {
@@ -494,7 +619,7 @@ describe("the terminals (FR-29)", () => {
 			// Its name was taken, and the folder is read again.
 			requests[0].ends(200, '{"name":"a (1).txt"}');
 			await screen.findByText("a (1).txt");
-			await waitFor(() => expect(sent("browse")).toHaveLength(2));
+			await waitFor(() => expect(sent("browse").map(({ auto }) => auto)).toEqual([false, true]));
 
 			await waitFor(() => expect(sent("upload")).toHaveLength(2));
 			await answer("upload", { type: "ticket", ticket: "t2" });

@@ -178,6 +178,11 @@ pub fn run() {
             commands::remote_remove_device,
             commands::remote_deliver_snapshot,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_, event| {
+            if let tauri::RunEvent::Exit = event {
+                remote_access::remove_unfinished();
+            }
+        });
 }

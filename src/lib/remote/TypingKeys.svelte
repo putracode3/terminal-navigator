@@ -126,12 +126,18 @@
 		}
 	}
 
+	/** As one block; with `compose` it can still be changed before it is sent. */
+	export function paste(text: string) {
+		if (compose) return write(draft + text);
+		clear();
+		send(pasted(text, modes().bracketedPasteMode));
+	}
+
 	function onPaste(e: ClipboardEvent) {
 		if (compose) return;
 		e.preventDefault();
-		clear();
 		const text = e.clipboardData?.getData("text/plain");
-		if (text) send(pasted(text, modes().bracketedPasteMode));
+		if (text) paste(text);
 	}
 </script>
 

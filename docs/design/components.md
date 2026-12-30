@@ -1052,13 +1052,19 @@ The groups (numbers are history, not order; where a group says what it sits betw
 
 **Not open (v3.39, FR-29):** below the tabs, the projects without a terminal, their sidebar folder on the right. Beside the heading is the "Type" toggle. Off: rows disabled at 70% opacity, "Turn on Type to open one of these on your computer." On: "Opening one runs its setup commands on your computer." After a tap "Opening…" until the terminal is there; after 10 seconds "{name} did not open. Check your computer, then try again."
 
-**Files (v3.47, FR-30):** a group "Computer" with the row "Files" (`folder` icon; "Uploading…" while files are on their way) between the tabs and "Not open", and a `folder` button, 44px, "Files of {tab}", in each tab's heading before "✕". Both open a native modal `<dialog>` over the whole page on plain `--color-background`: a long list to read, so no glass.
+**Files (v3.47, FR-30):** a group "Computer" with the row "Files" (`folder` icon; "Uploading…" while files are on their way, "Uploads wait for Type" while they do) between the tabs and "Not open", and a `folder` button, 44px, "Files of {tab}", in each tab's heading before "✕". Both open a native modal `<dialog>` over the whole page on plain `--color-background`: a long list to read, so no glass.
 - Bar: "Folder above" (`up`; absent at the top), folder name `--text-lg` over its path in `--text-xs` `--color-text-muted`, ✕ "Close files". Below: `Button` (secondary) `upload` "Upload", and the toggle "Hidden" ("Show hidden files", `aria-pressed`).
 - Rows: at least 52px, icon, name (wraps, never cut), size and date in `--text-xs`. Then "{n} more are not shown." or "This folder is empty."
 - A file: `left` "Back to the folder", image preview if there is one, size and date, `Button` (primary) "Download". Android's Back goes from a file to its folder, then out.
 - Type off: only "Turn on Type to see the files on your computer." and the `Button` "Type".
-- Uploads: a strip at the bottom on `--color-surface`, at most 40% high: name, `<progress>` in `--color-primary`, or "Waiting", "Uploaded" or why it failed with "Try again"; ✕ cancels or clears.
+- Uploads: a strip at the bottom on `--color-surface`, at most 40% high: name, `<progress>` in `--color-primary`, or "Waiting", "Waits for Type", "Uploaded" or why it failed with "Try again"; ✕ cancels or clears.
 - ❌ Don't start a download by tapping a row → ✅ show the file first; a tap while scrolling would fetch gigabytes.
+- Names are shown with "�" for characters that are invisible or turn the text around (v3.48).
+
+**Choosing text (v3.48, FR-31):** a finger resting for half a second chooses the word below it.
+- Handles: a drop of `--space-5` in `--color-text`, edged with `--color-background` so that it stands out on any text, hanging below the letters with its corner at the end it moves; 44px to touch. On the last line it moves up as far as needed; at the side of the screen it hangs to the other side.
+- Bar: one capsule of glass, centred, above the choice or, without room, below it: `Button` (ghost) "Copy" and, while Type is on, "Paste". "Copied" replaces them for a second, then all of it goes. Why no icon in the row of keys: a phone 360px wide has no room for an eighth key.
+- A tap elsewhere puts it away and does nothing else.
 
 **Writing on its side (v3.40, FR-29):** why: a phone on its side is about 393px high; Chrome's bar and the keyboard leave some 113px, less than our bar and keys together (136px).
 - The row of keys becomes field, Ctrl, Esc, Tab, ←, ↓, ↑, →, `Button` (primary) "Send". The field: 44px high, solid `--color-background` (no glass on glass), `--border-width-sm` `--color-border-strong`, focused `--color-text`, `--font-family-mono` at `--text-base`; empty it says "Type for {pane}" in `--color-text-muted`.

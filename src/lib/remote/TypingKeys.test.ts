@@ -66,7 +66,22 @@ it("pastes as one block", async () => {
 	expect(send).toHaveBeenCalledExactlyOnceWith("\x1b[200~a\rb\x1b[201~");
 });
 
+it("pastes what the terminal's own button read", () => {
+	cleanup();
+	const { component } = render(TypingKeys, { send, modes: () => modes });
+	component.paste("a\nb");
+	expect(send).toHaveBeenCalledExactlyOnceWith("a\rb");
+});
+
 describe("writing first (phone on its side)", () => {
+	it("puts a paste into the field, to be looked at first", async () => {
+		cleanup();
+		const { component } = render(TypingKeys, { send, modes: () => modes, compose: true, draft: "ls " });
+		component.paste("/tmp");
+		expect(field().value).toBe(" ls /tmp");
+		expect(send).not.toHaveBeenCalled();
+	});
+
 	const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 	const sent = () => send.mock.calls.flat();
 

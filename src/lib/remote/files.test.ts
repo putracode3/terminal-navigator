@@ -1,9 +1,14 @@
 import { expect, it } from "vitest";
-import { hasPreview, nameOf, pathIn, sizeText } from "./files.svelte";
+import { hasPreview, nameOf, pathIn, shown, sizeText } from "./files.svelte";
 
 it("puts paths together and takes them apart", () => {
 	expect([pathIn("/", "a"), pathIn("/home", "a")]).toEqual(["/a", "/home/a"]);
 	expect([nameOf("/"), nameOf("/home/me")]).toEqual(["/", "me"]);
+});
+
+it("shows what a name hides", () => {
+	expect(shown("a\u202egnp.sh\n")).toBe("a\ufffdgnp.sh\ufffd");
+	expect(shown("👩‍💻 résumé 漢字.txt")).toBe("👩‍💻 résumé 漢字.txt");
 });
 
 it("writes sizes short", () => {

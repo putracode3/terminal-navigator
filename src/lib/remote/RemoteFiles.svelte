@@ -4,7 +4,7 @@
 	import Button from "$lib/components/Button.svelte";
 	import Icon from "./Icon.svelte";
 	import type { RemoteConnection } from "./connection.svelte";
-	import { hasPreview, nameOf, pathIn, reasonOf, sizeText, type Entry, type Failure, type Listing, type Place, type Uploads } from "./files.svelte";
+	import { hasPreview, nameOf, pathIn, reasonOf, shown, sizeText, type Entry, type Failure, type Listing, type Place, type Uploads } from "./files.svelte";
 
 	let { connection, uploads, start, onClose }: {
 		connection: RemoteConnection;
@@ -39,12 +39,12 @@
 
 	/** Only the newest request may change what is shown. */
 	let newest = 0;
-	async function browse(next: Place) {
+	async function browse(next: Place, auto = false) {
 		place = next;
 		const mine = ++newest;
 		loading = true;
 		try {
-			const found = await connection.browse(next, hidden);
+			const found = await connection.browse(next, hidden, auto);
 			if (mine !== newest) return;
 			// From here on this folder, wherever the terminal goes.
 			place = { folder: found.path };
@@ -80,7 +80,7 @@
 	onMount(() => {
 		dialog.showModal();
 		uploads.onDone = (folder) => {
-			if (folder === listing?.path) void browse({ folder });
+			if (folder === listing?.path) void browse({ folder }, true);
 		};
 		return () => (uploads.onDone = undefined);
 	});
@@ -150,8 +150,8 @@
 			<Button variant="ghost" ariaLabel="Folder above" onclick={() => browse({ folder: parent })}><Icon name="up" /></Button>
 		{/if}
 		<div class="title">
-			<h1 id="files-title">{file ? file.entry.name : listing ? nameOf(listing.path) : "Files"}</h1>
-			{#if !file && listing}<p class="path" use:atEnd={listing.path}>{listing.path}</p>{/if}
+			<h1 id="files-title">{file ? shown(file.entry.name) : listing ? shown(nameOf(listing.path)) : "Files"}</h1>
+			{#if !file && listing}<p class="path" use:atEnd={listing.path}>{shown(listing.path)}</p>{/if}
 		</div>
 		<Button variant="ghost" ariaLabel="Close files" onclick={close}><Icon name="close" /></Button>
 	</header>
@@ -164,7 +164,7 @@
 	{:else if file}
 		<div class="file">
 			{#if preview}
-				<img src={preview} alt="Preview of {file.entry.name}" onerror={() => (preview = null)} />
+				<img src={preview} alt="Preview of {shown(file.entry.name)}" onerror={() => (preview = null)} />
 			{/if}
 			<p>{about(file.entry)}</p>
 			{#if fileFailure}<p class="failed" role="alert">{TEXTS[fileFailure]}</p>{/if}
@@ -197,7 +197,7 @@
 					<li>
 						<button type="button" onclick={() => choose(entry)}>
 							<Icon name={entry.folder ? "folder" : "file"} />
-							<span class="name">{entry.name}</span>
+							<span class="name">{shown(entry.name)}</span>
 							<span class="about">{about(entry)}</span>
 						</button>
 					</li>
@@ -219,7 +219,7 @@
 							<progress aria-label="Uploading {name}" max={size || 1} value={sent}></progress>
 						{:else}
 							<span class:failed={state !== "waiting" && state !== "done"} role="status">
-								{state === "waiting" ? "Waiting" : state === "done" ? "Uploaded" : TEXTS[state]}
+								{state === "waiting" ? (connection.typing ? "Waiting" : "Waits for Type") : state === "done" ? "Uploaded" : TEXTS[state]}
 							</span>
 						{/if}
 					</div>

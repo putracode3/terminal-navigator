@@ -130,6 +130,14 @@
 		keys?.focus();
 	}
 
+	/** Into the pane it was asked for in, which is then the one typed into. */
+	function paste(session: string, text: string) {
+		chosen = session;
+		flushSync();
+		keys?.paste(text);
+		keys?.focus();
+	}
+
 	function split(session: string) {
 		connection.splitPane(session);
 		// The new pane is typed into, and only a tap can open the keyboard.
@@ -175,6 +183,7 @@
 					active={pane.session === active}
 					{short}
 					onTap={() => tap(pane.session)}
+					onPaste={(text) => paste(pane.session, text)}
 					onSplit={() => split(pane.session)}
 					onEnlarge={() => enlarge(pane.session)}
 					onClose={() => (toClose = pane.session)}

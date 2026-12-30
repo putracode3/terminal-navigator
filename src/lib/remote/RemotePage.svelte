@@ -1,6 +1,6 @@
 <script lang="ts">
 	// FR-24 — the page a phone opens (ADR-0019).
-	import { onMount, tick } from "svelte";
+	import { onMount, tick, untrack } from "svelte";
 	import "./liquid.css";
 	import Button from "$lib/components/Button.svelte";
 	import RemoteDrawer from "./RemoteDrawer.svelte";
@@ -39,6 +39,10 @@
 			localStorage.setItem(COMPACT, on ? "1" : "0");
 		} catch {}
 	}
+
+	$effect(() => {
+		if (connection.typing) untrack(() => uploads.resume());
+	});
 
 	function showFiles(place: Place) {
 		if (upright) menuOpen = false;
@@ -126,7 +130,7 @@
 	{#if tab && shown}
 		<div class="open">
 			<RemoteDrawer bind:open={menuOpen} docked={!upright}>
-				<RemoteList {connection} current={{ tab: tab.id, session: shown.session }} onOpen={open} onFiles={showFiles} uploading={uploads.busy} />
+				<RemoteList {connection} current={{ tab: tab.id, session: shown.session }} onOpen={open} onFiles={showFiles} uploading={uploads.summary} />
 			</RemoteDrawer>
 			{#key tab.id}
 				<RemoteWorkspace
@@ -164,7 +168,7 @@
 		<div class="list">
 			<h1>Terminals</h1>
 			{#if gone}<p role="status">The terminal you were looking at was closed on the computer.</p>{/if}
-			<RemoteList {connection} onOpen={open} onFiles={showFiles} uploading={uploads.busy} glass />
+			<RemoteList {connection} onOpen={open} onFiles={showFiles} uploading={uploads.summary} glass />
 		</div>
 	{:else if connection.phase === "connected"}
 		<div class="liquid message"><p>No terminals are open on your computer.</p></div>

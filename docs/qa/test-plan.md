@@ -1,5 +1,5 @@
 # Test Plan — Terminal Navigator
-> Version 1.72 · 2026-12-29 · Mode context: files on the phone (FR-30); program status (FR-28); ask before closing (FR-27); show from anywhere (FR-26); git status in the project list (FR-25); remote access (FR-24); synchronized input (FR-23); command-finished notifications (FR-22); scrollback length (FR-21); find in terminal (FR-20); session file hardening (audit L11); git pre-flight bypasses (audit M4); pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
+> Version 1.73 · 2026-12-30 · Mode context: copy and paste on the phone (FR-31); files on the phone (FR-30); program status (FR-28); ask before closing (FR-27); show from anywhere (FR-26); git status in the project list (FR-25); remote access (FR-24); synchronized input (FR-23); command-finished notifications (FR-22); scrollback length (FR-21); find in terminal (FR-20); session file hardening (audit L11); git pre-flight bypasses (audit M4); pty output batching; per-session pty input queue; `sidebar.toggleActive` / `sidebar.clearSearch` shortcuts and conflict-safe keybinding backfill
 > Runner: `cargo test` (Rust, src-tauri) · Vitest (frontend, src) · CI: none yet (personal project, manual builds — see docs/ops/runbook.md §2 for the pre-flight gate that stands in for CI today)
 > Oracles: docs/prd-terminal-navigator.md (FR acceptance criteria) · docs/backend/architecture.md §9 (documented risks) · current behavior where neither specifies
 
@@ -350,6 +350,16 @@ Checked in a release build with its own `HOME`, D-Bus session and Xephyr, a stan
 
 **Not checked, needs a real phone:** where Android puts the download; choosing photos, and whether the connection survives the file chooser; Back from a file to its folder; a file of several GB on mobile data.
 
+**After the review of 2026-12-30:** the app closed in the middle of an upload (✕ in the title bar, 8 of 30 MB arrived): a hidden `.part` file before, nothing after. All of the library type-checks for `x86_64-pc-windows-gnu`; **not run** on Windows or macOS. Not tried: a disk that hangs, a crash or power cut during an upload (a `.part` file would stay).
+
+### 5.1k Copy and paste on the phone (FR-31)
+
+Same setup as §5.1j, with touch events sent to Chrome and its clipboard allowed. Seen: a path chosen by resting a finger on it and copied without Type; the end handle dragged past the start; the start handle dragged up over ten lines; a finger held at the top edge, which scrolled into the history (85 lines copied); these 85 lines pasted from an empty place, as one block the shell did not run; scrolling with a finger as before.
+
+Found this way and fixed: the start handle lay beside the screen when the choice began in the first column, and beneath the chosen letters after dragging. If keys do nothing in Xephyr, a modifier may be stuck from the real desktop: `xdotool keyup alt`.
+
+**Not checked, needs a real phone:** whether half a second feels right and Android's own long press stays away; vibration; the browser's question about the clipboard; pasting with the phone's keyboard open, and on its side; Safari.
+
 ### 5.1h Program status charter (FR-28)
 Run Claude Code in one project and look at another. While it works: a dot. When it has answered: "done", which goes on opening that terminal. When it asks for permission: "needs you". Kill it: the mark goes within 2 seconds.
 
@@ -397,10 +407,8 @@ Older entries: [`docs/archive/changelog.md`](../archive/changelog.md). Keep abou
 
 | Version | Date | Change |
 |---|---|---|
+| 1.73 | 2026-12-30 | Copy and paste on the phone (FR-31): 13 Vitest tests, §5.1k. FR-30 after review: 1 Rust and 2 Vitest tests more, §5.1j. |
 | 1.72 | 2026-12-29 | Files on the phone (FR-30): 15 Rust and 12 Vitest tests; new charter §5.1j. |
 | 1.71 | 2026-12-29 | Compact or scrolling panes on the phone: 4 new Vitest tests, §5.1i. |
 | 1.70 | 2026-12-29 | Closing a session from the phone: 3 new Vitest and 1 Rust test, §5.1i. |
 | 1.69 | 2026-12-29 | Panes that scroll on the phone: 6 new Vitest tests, §5.1i. |
-| 1.68 | 2026-12-29 | Settings categories: 6 new Vitest tests; all five categories, the arrow keys and a 640px window looked at in the real app. Found on the way and fixed: closing Settings while recording a shortcut left every other Rebind button disabled. |
-| 1.67 | 2026-12-29 | Panes added and closed from the phone: 9 Vitest and 1 Rust test, §5.1i. |
-| 1.66 | 2026-12-29 | Reload after an update: 1 Vitest and 1 Rust test, §5.1i. |

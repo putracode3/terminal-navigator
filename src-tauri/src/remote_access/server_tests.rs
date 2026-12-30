@@ -711,7 +711,7 @@ async fn a_phone_gets_nothing_about_files_before_unlocking() {
     let mut phone = f.phone().await;
     assert_eq!(next(&mut phone).await["type"], "workspace");
     for message in [
-        serde_json::json!({"type": "browse", "request": 1, "place": "home", "hidden": false}),
+        serde_json::json!({"type": "browse", "request": 1, "place": "home", "hidden": false, "auto": false}),
         serde_json::json!({"type": "download", "request": 1, "path": "/etc/hostname"}),
         serde_json::json!({"type": "upload", "request": 1, "folder": "/tmp", "name": "a", "size": 1}),
     ] {
@@ -726,16 +726,16 @@ async fn a_phone_looks_through_folders() {
     std::fs::create_dir(dir.path().join("sub")).unwrap();
     std::fs::write(dir.path().join("sub/a.txt"), "123").unwrap();
     for place in [serde_json::json!("home"), serde_json::json!({"pane": f.session})] {
-        let answer = ask(&mut phone, serde_json::json!({"type": "browse", "request": 7, "place": place, "hidden": false})).await;
+        let answer = ask(&mut phone, serde_json::json!({"type": "browse", "request": 7, "place": place, "hidden": false, "auto": false})).await;
         assert_eq!((&answer["type"], &answer["request"]), (&"folder".into(), &7.into()));
         assert_eq!(answer["path"], dir.path().to_str().unwrap());
         assert_eq!((&answer["entries"][0]["name"], &answer["entries"][0]["folder"]), (&"sub".into(), &true.into()));
     }
     let sub = dir.path().join("sub");
-    let answer = ask(&mut phone, serde_json::json!({"type": "browse", "request": 8, "place": {"folder": sub}, "hidden": false})).await;
+    let answer = ask(&mut phone, serde_json::json!({"type": "browse", "request": 8, "place": {"folder": sub}, "hidden": false, "auto": false})).await;
     assert_eq!((&answer["entries"][0]["name"], &answer["entries"][0]["size"]), (&"a.txt".into(), &3.into()));
     for place in [serde_json::json!({"folder": "/does/not/exist"}), serde_json::json!({"pane": Uuid::new_v4()})] {
-        let answer = ask(&mut phone, serde_json::json!({"type": "browse", "request": 9, "place": place, "hidden": false})).await;
+        let answer = ask(&mut phone, serde_json::json!({"type": "browse", "request": 9, "place": place, "hidden": false, "auto": false})).await;
         assert_eq!(answer, serde_json::json!({"type": "failed", "request": 9, "reason": "missing"}));
     }
 }
@@ -755,8 +755,8 @@ async fn a_file_is_downloaded_only_by_the_phone_that_asked() {
     assert_eq!(body, "x".repeat(300_000));
 
     assert!(f.request(&download_head(&ticket, "wrong"), "").await.starts_with("HTTP/1.1 401"));
-    assert!(f.request(&download_head(&ticket, &f.paired()), "").await.starts_with("HTTP/1.1 404"));
-    assert!(f.request(&upload_head(&ticket, &token), "a").await.starts_with("HTTP/1.1 404"), "not for the other direction");
+    assert!(f.request(&download_head(&ticket, &f.paired()), "").await.starts_with("HTTP/1.1 410"));
+    assert!(f.request(&upload_head(&ticket, &token), "a").await.starts_with("HTTP/1.1 410"), "not for the other direction");
     let answer = ask(&mut phone, serde_json::json!({"type": "download", "request": 2, "path": dir.path()})).await;
     assert_eq!(answer["type"], "failed", "a folder is not a file");
 }
@@ -767,8 +767,33 @@ async fn locking_takes_tickets_back() {
     let (mut phone, token, dir) = with_files(&f).await;
     let ticket = ticket_for(&mut phone, serde_json::json!({"type": "upload", "request": 1, "folder": dir.path(), "name": "a", "size": 1})).await;
     ask(&mut phone, serde_json::json!({"type": "lock"})).await;
-    assert!(f.request(&upload_head(&ticket, &token), "a").await.starts_with("HTTP/1.1 404"));
+    assert!(f.request(&upload_head(&ticket, &token), "a").await.starts_with("HTTP/1.1 410"));
     assert_eq!(count(&dir), 0);
+
+    // So does hanging up.
+    say(&mut phone, r#"{"type":"unlock"}"#).await;
+    assert_eq!(next(&mut phone).await["on"], true);
+    let ticket = ticket_for(&mut phone, serde_json::json!({"type": "upload", "request": 2, "folder": dir.path(), "name": "a", "size": 1})).await;
+    drop(phone);
+    eventually(|| f.shared.connected.lock().unwrap().is_empty().then_some(())).await;
+    assert!(f.request(&upload_head(&ticket, &token), "a").await.starts_with("HTTP/1.1 410"));
+}
+
+#[tokio::test]
+async fn what_the_page_asks_by_itself_does_not_keep_typing_unlocked() {
+    let f = Fixture::new().await;
+    let (mut phone, _, dir) = with_files(&f).await;
+    let begun = Instant::now();
+    loop {
+        let browse = serde_json::json!({"type": "browse", "request": 1, "place": "home", "hidden": false, "auto": true});
+        let upload = serde_json::json!({"type": "upload", "request": 1, "folder": dir.path(), "name": "a", "size": 1});
+        if [ask(&mut phone, browse).await, ask(&mut phone, upload).await].iter().any(|answer| answer["type"] == "typing") {
+            break;
+        }
+        assert!(begun.elapsed() < 5 * TYPING_LIMIT, "still unlocked");
+        tokio::time::sleep(TYPING_LIMIT / 10).await;
+    }
+    assert!(begun.elapsed() >= TYPING_LIMIT / 2);
 }
 
 #[tokio::test]
@@ -786,7 +811,7 @@ async fn an_uploaded_file_arrives_whole_and_replaces_nothing() {
     assert!(answer.starts_with("HTTP/1.1 200") && answer.ends_with(r#"{"name":"a (1).txt"}"#), "{answer}");
     assert_eq!(std::fs::read_to_string(dir.path().join("a (1).txt")).unwrap(), body);
     assert_eq!(std::fs::read_to_string(dir.path().join("a.txt")).unwrap(), "old");
-    assert!(f.request(&upload_head(&ticket, &token), "again").await.starts_with("HTTP/1.1 404"));
+    assert!(f.request(&upload_head(&ticket, &token), "again").await.starts_with("HTTP/1.1 410"));
     let answer = ask(&mut phone, serde_json::json!({"type": "upload", "request": 2, "folder": dir.path(), "name": "../a", "size": 1})).await;
     assert_eq!(answer["type"], "failed");
     let message = serde_json::json!({"type": "upload", "request": 3, "folder": dir.path(), "name": "a", "size": u64::MAX});

@@ -9,14 +9,14 @@
 	import type { Place } from "./files.svelte";
 	import { paneLabel, panesOf, type RemoteTab } from "./layout";
 
-	let { connection, current, onOpen, onFiles, uploading = false, glass = false }: {
+	let { connection, current, onOpen, onFiles, uploading, glass = false }: {
 		connection: RemoteConnection;
 		/** What is on screen; without `session`, the first pane of the tab. */
 		current?: { tab: string; session: string | null };
 		onOpen: (tab: RemoteTab, session: string | null) => void;
 		onFiles: (place: Place) => void;
-		/** Files are on their way to the computer. */
-		uploading?: boolean;
+		/** About files on their way to the computer. */
+		uploading?: string;
 		/** Each group is a piece of glass of its own. */
 		glass?: boolean;
 	} = $props();
@@ -74,7 +74,7 @@
 		<button type="button" class="row" onclick={() => onFiles("home")}>
 			<Icon name="folder" />
 			<span class="name">Files</span>
-			{#if uploading}<span role="status">Uploading…</span>{/if}
+			{#if uploading}<span role="status">{uploading}</span>{/if}
 		</button>
 	</div>
 </section>
